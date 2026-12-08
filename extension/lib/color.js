@@ -126,7 +126,22 @@
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   }
 
-  const api = { parse, toCss, rgbToOklch, oklchToRgb, luminance, contrast };
+  // rgb()/rgba() occurrences inside a computed CSS value (e.g. a gradient).
+  function extractColors(str) {
+    const out = [];
+    if (typeof str !== 'string') return out;
+    const re = /rgba?\([^()]*\)/gi;
+    let m;
+    while ((m = re.exec(str))) out.push({ css: m[0], index: m.index, length: m[0].length });
+    return out;
+  }
+
+  function replaceColors(str, fn) {
+    if (typeof str !== 'string') return str;
+    return str.replace(/rgba?\([^()]*\)/gi, (css) => fn(css));
+  }
+
+  const api = { extractColors, replaceColors, parse, toCss, rgbToOklch, oklchToRgb, luminance, contrast };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

@@ -17,7 +17,9 @@
     const t0 = Date.now();
     const html = doc.documentElement;
     const body = doc.body;
-    if (!html || !body) return { elements: 0, overrides: 0, uniqueColors: 0, ms: 0 };
+    if (!html || !body) {
+      return { elements: 0, overrides: 0, uniqueColors: 0, bgImagesRemoved: 0, gradientsMapped: 0, ms: 0 };
+    }
     revertBaseline(doc);
 
     const cache = new Map();
@@ -36,6 +38,10 @@
     const defaultBg = map('bg', { r: 255, g: 255, b: 255, a: 1 }, {});
     const effBg = new WeakMap();
     const jobs = [];
+    let bgImagesRemoved = 0;
+    let gradientsMapped = 0;
+    const vw = win.innerWidth || 0;
+    const defaultBgCss = Color.toCss({ r: defaultBg.r, g: defaultBg.g, b: defaultBg.b, a: 1 });
     const all = [html, body].concat(Array.from(body.querySelectorAll('*')));
 
     // Pass 1: read computed styles and decide the new values (no DOM writes).
@@ -53,6 +59,43 @@
         if (!m.same) writes.push(['background-color', m.css]);
         const mp = Color.parse(m.css);
         if (mp && mp.a > 0.5) bgEff = mp;
+      }
+      let bgWritten = false;
+      const img = cs.backgroundImage;
+      if (img && img !== 'none') {
+        const hasUrl = img.includes('url(');
+        const hasGrad = img.includes('gradient(');
+        if (hasGrad) {
+          const mapped = Color.replaceColors(img, (css) => {
+            const c = Color.parse(css);
+            if (!c) return css;
+            return mapCached('bg', css, c, null).css;
+          });
+          if (mapped !== img) {
+            writes.push(['background-image', mapped]);
+            gradientsMapped++;
+          }
+        } else if (hasUrl) {
+          const isRoot = el === html || el === body;
+          const tile = cs.backgroundRepeat.split(',').some((r) => r.trim() !== 'no-repeat');
+          let remove = isRoot;
+          if (!remove) {
+            const r = el.getBoundingClientRect();
+            // Icon sprites often keep the default `repeat`; only treat big boxes as tiles.
+            const bigTile = tile && r.width >= 64 && r.height >= 64;
+            const wideText = vw > 0 && r.width >= vw * 0.5 && (el.textContent || '').trim().length > 0;
+            remove = bigTile || wideText;
+          }
+          if (remove) {
+            writes.push(['background-image', 'none']);
+            bgImagesRemoved++;
+            if (!bg || bg.a === 0) {
+              writes.push(['background-color', defaultBgCss]);
+              bgWritten = true;
+              bgEff = defaultBg;
+            }
+          }
+        }
       }
       effBg.set(el, bgEff);
 
@@ -79,7 +122,7 @@
         // Canvas background: html's own color is mapped above; when html is
         // transparent, paint it with the mapped body bg (or the white-page default)
         // so the canvas never stays white even if body propagation misbehaves.
-        if (!bg || bg.a === 0) {
+        if ((!bg || bg.a === 0) && !bgWritten) {
           const bb = Color.parse(win.getComputedStyle(body).backgroundColor);
           const m = bb && bb.a > 0 ? map('bg', bb, {}) : defaultBg;
           writes.push(['background-color', Color.toCss({ r: m.r, g: m.g, b: m.b, a: 1 })]);
@@ -101,7 +144,7 @@
       }
     }
     html.setAttribute('data-dp-applied', 'baseline');
-    return { elements: all.length, overrides, uniqueColors: cache.size, ms: Date.now() - t0 };
+    return { elements: all.length, overrides, uniqueColors: cache.size, bgImagesRemoved, gradientsMapped, ms: Date.now() - t0 };
   }
 
   function revertBaseline(doc) {

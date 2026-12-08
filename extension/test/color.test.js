@@ -50,3 +50,21 @@ test('luminance and contrast', () => {
   assert.ok(Math.abs(C.contrast(K, W) - 21) < 1e-9);
   assert.strictEqual(C.contrast(W, W), 1);
 });
+
+test('extractColors / replaceColors', () => {
+  const g = 'linear-gradient(to right, rgb(255, 255, 255) 0%, rgba(0, 0, 0, 0.5) 100%)';
+  const ex = C.extractColors(g);
+  assert.strictEqual(ex.length, 2);
+  assert.strictEqual(ex[0].css, 'rgb(255, 255, 255)');
+  assert.strictEqual(ex[1].css, 'rgba(0, 0, 0, 0.5)');
+  for (const e of ex) assert.strictEqual(g.substr(e.index, e.length), e.css);
+  assert.strictEqual(
+    C.replaceColors(g, (c) => (c.startsWith('rgba') ? 'X' : 'Y')),
+    'linear-gradient(to right, Y 0%, X 100%)'
+  );
+  const url = 'url("a.png"), radial-gradient(circle, rgb(1, 2, 3), rgba(4, 5, 6, 0.1))';
+  assert.strictEqual(C.extractColors(url).length, 2);
+  assert.strictEqual(C.replaceColors(url, () => 'Z'), 'url("a.png"), radial-gradient(circle, Z, Z)');
+  assert.deepStrictEqual(C.extractColors('none'), []);
+  assert.strictEqual(C.replaceColors('none', () => 'Z'), 'none');
+});
