@@ -11,3 +11,4 @@ reports/**/*.png
 *.log
 .DS_Store
 Thumbs.db
+docs/.run.lock
