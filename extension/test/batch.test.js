@@ -1,0 +1,38 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const A = require('../lib/apply.js');
+
+test('splitBatch de-duplicates and keeps first-seen order', () => {
+  const a = {}, b = {}, c = {};
+  const { batch, rest } = A.splitBatch([a, b, a, c, b]);
+  assert.deepStrictEqual(batch, [a, b, c]);
+  assert.deepStrictEqual(rest, []);
+});
+
+test('splitBatch caps the batch and queues the rest', () => {
+  const items = Array.from({ length: 5000 }, (_, i) => ({ i }));
+  const { batch, rest } = A.splitBatch(items);
+  assert.strictEqual(batch.length, A.MAX_BATCH);
+  assert.strictEqual(rest.length, 3000);
+  assert.strictEqual(rest[0], items[2000]);
+  const again = A.splitBatch(rest, 2000);
+  assert.strictEqual(again.batch.length, 2000);
+  assert.strictEqual(again.rest.length, 1000);
+});
+
+test('collectFromRecords takes added elements and attribute targets, not text nodes', () => {
+  const el1 = { nodeType: 1 }, el2 = { nodeType: 1 }, txt = { nodeType: 3 }, el3 = { nodeType: 1 };
+  const out = A.collectFromRecords([
+    { type: 'childList', addedNodes: [el1, txt], target: {} },
+    { type: 'attributes', target: el2 },
+    { type: 'attributes', target: el1 },
+    { type: 'childList', addedNodes: [], removedNodes: [el3] },
+  ], new Set());
+  assert.deepStrictEqual(Array.from(out), [el1, el2]);
+});
+
+test('stopObserver is safe without a running observer', () => {
+  A.stopObserver();
+  assert.strictEqual(A.isObserving(), false);
+  assert.strictEqual(A.flushObserver(), null);
+});

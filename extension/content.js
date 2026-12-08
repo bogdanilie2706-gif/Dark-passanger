@@ -20,15 +20,45 @@
     }
   }
 
-  function runBaseline() {
+  function themeEnabled() {
     // Style element present means the theme is enabled for this site.
-    if (!notNative || !document.getElementById(STYLE_ID)) return;
+    return notNative && !!document.getElementById(STYLE_ID);
+  }
+
+  // Full pass over the current DOM, then watch for later changes.
+  function runBaseline() {
+    if (!themeEnabled()) return;
     try {
       DPApply.applyBaseline(document, window);
       DPApply.applyIconRules(document, window).catch(() => {});
+      DPApply.startObserver(document, window);
     } catch (e) {
       // Leave the page with only the anti-flash style.
     }
+  }
+
+  // Cached path (site known to be not natively dark): start the observer at document_start so
+  // elements are themed as the parser adds them; at DOMContentLoaded just flush what is queued
+  // (the observer saw every element, so no second full pass is needed).
+  function startEarly() {
+    let started = false;
+    try {
+      started = DPApply.startObserver(document, window);
+    } catch (e) {
+      started = false;
+    }
+    if (!started) {
+      whenDomReady(runBaseline);
+      return;
+    }
+    whenDomReady(() => {
+      if (!themeEnabled()) return;
+      try {
+        DPApply.flushObserver();
+      } catch (e) {
+        // ignore
+      }
+    });
   }
 
   function applyStyle() {
@@ -38,7 +68,9 @@
       el.textContent = EARLY_CSS;
       document.documentElement.appendChild(el);
     }
-    if (notNative) whenDomReady(runBaseline);
+    if (!notNative) return;
+    if (document.readyState === 'loading') startEarly();
+    else runBaseline();
   }
 
   function removeStyle() {
@@ -51,7 +83,17 @@
     }
   }
 
-  const DETECT_DELAY_MS = 300;
+  // First visit (no cache): detection needs the page's real look, so nothing is themed until
+  // DOMContentLoaded + DETECT_DELAY_MS. Until then the page shows the early dark html background
+  // behind its original (light) content; hiding the body to avoid that is not allowed (blank
+  // pages look broken). So the first-visit flash of light content lasts roughly until
+  // DOMContentLoaded plus this delay and is not eliminated, only shortened. Later visits use
+  // the cache and are themed while parsing.
+  const DETECT_DELAY_MS = 30;
+  // Extra wait (bounded) while the page's stylesheets are still loading: measuring before
+  // they arrive misses dark-scheme rules and the real look (seen on developer.mozilla.org).
+  const DETECT_MAX_WAIT_MS = 400;
+  const DETECT_POLL_MS = 25;
   let decided = false;
 
   function detectNative() {
@@ -82,7 +124,16 @@
   }
 
   function scheduleDetect() {
-    const run = () => setTimeout(detectNative, DETECT_DELAY_MS);
+    const sheetsPending = () =>
+      Array.from(document.querySelectorAll('link[rel~="stylesheet"]')).some((l) => !l.disabled && !l.sheet);
+    const run = () => {
+      const t0 = Date.now();
+      const tick = () => {
+        if (sheetsPending() && Date.now() - t0 < DETECT_MAX_WAIT_MS) setTimeout(tick, DETECT_POLL_MS);
+        else detectNative();
+      };
+      setTimeout(tick, DETECT_DELAY_MS);
+    };
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', run, { once: true });
     } else {

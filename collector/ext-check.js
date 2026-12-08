@@ -1,0 +1,148 @@
+// End-to-end check of the extension in the system Firefox (puppeteer-core, WebDriver BiDi).
+// Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark]
+// Visit 1 = detection path (no cache), visit 2 = cached path. Screenshots go to
+// out/<host>/ext-visit<N>-<ms>.png; prints data-dp-applied, #[data-dp-orig-style] and html bg per shot.
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { findFirefox, FIREFOX_SCHEME_PREF } from './browsers.js';
+import { hostDir } from './render.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const EXT_DIR = path.join(__dirname, '..', 'extension');
+const SHOT_TIMES = [100, 500, 2000, 4000, 8000];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export function parseArgs(argv) {
+  const urls = [];
+  const opts = { shots: 3, out: path.join(__dirname, 'out'), scheme: 'light' };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--shots') opts.shots = Math.min(SHOT_TIMES.length, Math.max(1, Number(argv[++i])));
+    else if (a === '--out') opts.out = argv[++i];
+    else if (a === '--scheme') opts.scheme = argv[++i];
+    else if (a.startsWith('--')) throw new Error(`Unknown option: ${a}`);
+    else urls.push(a);
+  }
+  if (!urls.length) throw new Error('Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark]');
+  if (!(opts.scheme in FIREFOX_SCHEME_PREF)) throw new Error('--scheme must be light or dark');
+  return { urls, opts };
+}
+
+const PROBE = `(() => ({
+  applied: document.documentElement.getAttribute('data-dp-applied'),
+  styled: document.querySelectorAll('[data-dp-orig-style]').length,
+  htmlBg: getComputedStyle(document.documentElement).backgroundColor,
+}))()`;
+
+const INJECT = `(() => {
+  const host = document.createElement('section');
+  host.id = 'dp-dyn';
+  for (let i = 0; i < 50; i++) {
+    const d = document.createElement('div');
+    d.innerHTML = '<p style="background:#fff;color:#222">dynamic</p>';
+    host.appendChild(d);
+  }
+  document.body.appendChild(host);
+})()`;
+
+const CHECK_DYN = `(() => {
+  const lum = (css) => {
+    const m = css.match(/[0-9.]+/g);
+    return m ? (0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]) / 255 : 1;
+  };
+  const ps = Array.from(document.querySelectorAll('#dp-dyn p'));
+  const dark = ps.filter((p) => lum(getComputedStyle(p).backgroundColor) < 0.35).length;
+  const lightText = ps.filter((p) => lum(getComputedStyle(p).color) > 0.5).length;
+  return { total: ps.length, dark, lightText, sample: ps.map((p) => getComputedStyle(p).backgroundColor).filter((v, i, a) => a.indexOf(v) === i).join(" / ") };
+})()`;
+
+async function probe(page) {
+  try {
+    return await page.evaluate(PROBE);
+  } catch (e) {
+    return null;
+  }
+}
+
+async function visit(browser, url, n, { shots, outDir }) {
+  // Fresh tab per visit so probes never read the previous document.
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1280, height: 800 });
+  const t0 = Date.now();
+  const nav = page.goto(url, { waitUntil: 'load', timeout: 45000 }).catch((e) => e);
+  const rows = [];
+  for (const target of SHOT_TIMES.slice(0, shots)) {
+    const wait = t0 + target - Date.now();
+    if (wait > 0) await sleep(wait);
+    const at = Date.now() - t0;
+    const info = await probe(page);
+    let file = `ext-visit${n}-${target}.png`;
+    try {
+      await page.screenshot({ path: path.join(outDir, file) });
+    } catch (e) {
+      file = `(screenshot failed: ${e.message})`;
+    }
+    rows.push({ target, at, info, file });
+    console.log(
+      `  visit ${n} @${String(target).padStart(4)}ms (actual ${at}ms): applied=${info ? info.applied : 'n/a'} ` +
+        `orig-style=${info ? info.styled : 'n/a'} htmlBg=${info ? info.htmlBg : 'n/a'}`,
+    );
+  }
+  const res = await nav;
+  if (res instanceof Error) console.log(`  visit ${n}: navigation warning: ${res.message}`);
+  return { rows, page };
+}
+
+async function main() {
+  const { urls, opts } = parseArgs(process.argv.slice(2));
+  const { default: puppeteer } = await import('puppeteer-core');
+  const browser = await puppeteer.launch({
+    browser: 'firefox',
+    executablePath: findFirefox(),
+    headless: true,
+    extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF[opts.scheme] },
+  });
+  let failed = false;
+  try {
+    if (typeof browser.installExtension !== 'function') throw new Error('browser.installExtension is not available in this puppeteer-core');
+    const id = await browser.installExtension(EXT_DIR);
+    console.log(`extension installed (id ${id})`);
+    let first = true;
+    for (const url of urls) {
+      const outDir = path.join(path.resolve(opts.out), hostDir(url));
+      await mkdir(outDir, { recursive: true });
+      console.log(url);
+      let page = null;
+      for (const n of [1, 2]) {
+        if (!first) await sleep(1100);
+        first = false;
+        const prev = page;
+        ({ page } = await visit(browser, url, n, { shots: opts.shots, outDir }));
+        if (prev) await prev.close();
+      }
+      // Dynamic content on the second (cached) visit.
+      if (await probe(page).then((p) => p && p.applied)) {
+        await page.evaluate(INJECT);
+        await sleep(300);
+        const d = await page.evaluate(CHECK_DYN);
+        const ok = d.total === 50 && d.dark === d.total && d.lightText === d.total;
+        if (!ok) failed = true;
+        console.log(`  dynamic: ${ok ? 'PASS' : 'FAIL'} (dark bg ${d.dark}/${d.total}, light text ${d.lightText}/${d.total}, sample bg ${d.sample})`);
+      } else {
+        console.log('  dynamic: skipped (extension not applied on this site)');
+      }
+      if (page) await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+  if (failed) process.exitCode = 1;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(`ext-check failed: ${err.message}`);
+    process.exitCode = 1;
+  });
+}

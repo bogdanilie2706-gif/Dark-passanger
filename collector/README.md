@@ -26,3 +26,8 @@ Tests: `npm test`
 ```
 node detect-check.js [urls-or-html-files...]
 ```
+
+## End-to-end extension check (system Firefox, light scheme; screenshots at 100/500/2000 ms per visit)
+```
+node ext-check.js <url>... [--shots 3] [--scheme light|dark]
+```
