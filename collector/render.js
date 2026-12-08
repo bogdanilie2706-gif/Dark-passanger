@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { firefox, chromium } from 'playwright';
+import { BROWSERS, openPage } from './browsers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -18,29 +18,21 @@ export function hostDir(url) {
   return name || 'site';
 }
 
-const LAUNCHERS = { firefox, chromium };
-
-async function shoot(launcher, url, scheme, { width, height, full, outDir, name }) {
-  const browser = await launcher.launch();
+async function shoot(url, scheme, { width, height, full, outDir, name }) {
+  const { page, version, close } = await openPage(name, scheme, { width, height });
   try {
-    const context = await browser.newContext({ colorScheme: scheme, viewport: { width, height } });
-    try {
-      const page = await context.newPage();
-      await page.goto(url, { waitUntil: 'load', timeout: 45000 });
-      await page.waitForTimeout(1500);
-      const info = await page.evaluate(() => ({
-        finalUrl: location.href,
-        htmlBg: getComputedStyle(document.documentElement).backgroundColor,
-        bodyBg: document.body ? getComputedStyle(document.body).backgroundColor : null,
-        prefersDark: matchMedia('(prefers-color-scheme: dark)').matches,
-      }));
-      await page.screenshot({ path: path.join(outDir, `${name}-${scheme}.png`), fullPage: !!full });
-      return info;
-    } finally {
-      await context.close();
-    }
+    await page.goto(url, { waitUntil: 'load', timeout: 45000 });
+    await sleep(1500);
+    const info = await page.evaluate(() => ({
+      finalUrl: location.href,
+      htmlBg: getComputedStyle(document.documentElement).backgroundColor,
+      bodyBg: document.body ? getComputedStyle(document.body).backgroundColor : null,
+      prefersDark: matchMedia('(prefers-color-scheme: dark)').matches,
+    }));
+    await page.screenshot({ path: path.join(outDir, `${name}-${scheme}.png`), fullPage: !!full });
+    return { ...info, version };
   } finally {
-    await browser.close();
+    await close();
   }
 }
 
@@ -53,7 +45,7 @@ export async function renderSite(url, opts = {}) {
     full = false,
   } = opts;
   const names = browser === 'both' ? ['firefox', 'chromium'] : [browser];
-  for (const n of names) if (!LAUNCHERS[n]) throw new Error(`Unknown browser: ${n}`);
+  for (const n of names) if (!BROWSERS.includes(n)) throw new Error(`Unknown browser: ${n}`);
   const outDir = path.join(path.resolve(out), hostDir(url));
   await mkdir(outDir, { recursive: true });
   const meta = {
@@ -71,7 +63,7 @@ export async function renderSite(url, opts = {}) {
     for (const scheme of ['light', 'dark']) {
       if (!first) await sleep(1100);
       first = false;
-      const { finalUrl, ...info } = await shoot(LAUNCHERS[name], url, scheme, { width, height, full, outDir, name });
+      const { finalUrl, ...info } = await shoot(url, scheme, { width, height, full, outDir, name });
       meta.finalUrl = finalUrl;
       meta.results[name][scheme] = info;
     }

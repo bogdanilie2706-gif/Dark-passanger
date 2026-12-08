@@ -5,8 +5,9 @@ Node + Playwright: renders sites light/dark and collects color pairs.
 ```
 cd collector
 npm install
-npx playwright install firefox chromium
+npx playwright install chromium
 ```
+Firefox renders use the **installed Firefox** (puppeteer-core over WebDriver BiDi), found in the standard install folder or via `FIREFOX_PATH`. Playwright's own Firefox build does not start on this machine (see `docs/DECISIONS.md`).
 
 ## Render a site (light + dark screenshots and meta.json into `out/<host>/`)
 ```
