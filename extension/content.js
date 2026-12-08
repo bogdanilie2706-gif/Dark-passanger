@@ -25,6 +25,7 @@
     if (!notNative || !document.getElementById(STYLE_ID)) return;
     try {
       DPApply.applyBaseline(document, window);
+      DPApply.applyIconRules(document, window).catch(() => {});
     } catch (e) {
       // Leave the page with only the anti-flash style.
     }

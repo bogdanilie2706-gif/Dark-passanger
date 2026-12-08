@@ -46,6 +46,7 @@ async function shootBaseline(url, { width, height, full, outDir, name }) {
     await sleep(1500);
     for (const src of sources) await page.evaluate(src);
     const stats = await page.evaluate('DPApply.applyBaseline(document, window)');
+    stats.icons = await page.evaluate('DPApply.applyIconRules(document, window)');
     await page.screenshot({ path: path.join(outDir, `${name}-baseline.png`), fullPage: !!full });
     return stats;
   } finally {
