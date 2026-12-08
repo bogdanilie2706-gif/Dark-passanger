@@ -1,0 +1,186 @@
+/* Native dark theme detection. Browser: global DPDetect. Node: module.exports. */
+(function (root) {
+  'use strict';
+
+  const DARK_RE = /prefers-color-scheme\s*:\s*dark/;
+  const NEG_PAREN_RE = /not\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)/g;
+  const DARK_LUM = 0.18;
+  const GRID_COLS = 6;
+  const GRID_ROWS = 8;
+
+  function mediaMentionsDark(text) {
+    if (typeof text !== 'string') return false;
+    const lower = text.toLowerCase().replace(NEG_PAREN_RE, ' ');
+    return lower.split(',').some((q) => {
+      if (/^\s*not\s/.test(q)) return false;
+      return DARK_RE.test(q);
+    });
+  }
+
+  function channel(c) {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  }
+
+  function relativeLuminance(rgb) {
+    return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
+  }
+
+  function parseRgb(str) {
+    if (typeof str !== 'string') return null;
+    const m = /^\s*rgba?\(\s*([^)]*)\)\s*$/i.exec(str);
+    if (!m) return null;
+    const parts = m[1].split(/[\s,/]+/).filter(Boolean);
+    if (parts.length < 3 || parts.length > 4) return null;
+    const nums = [];
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      const pct = p.endsWith('%');
+      const v = parseFloat(pct ? p.slice(0, -1) : p);
+      if (!Number.isFinite(v)) return null;
+      if (i === 3) nums.push(pct ? v / 100 : v);
+      else nums.push(pct ? (v * 255) / 100 : v);
+    }
+    return { r: nums[0], g: nums[1], b: nums[2], a: nums.length === 4 ? nums[3] : 1 };
+  }
+
+  function weightedLuminance(samples) {
+    let sum = 0;
+    let w = 0;
+    for (const s of samples || []) {
+      sum += s.lum * s.weight;
+      w += s.weight;
+    }
+    return w > 0 ? sum / w : 0;
+  }
+
+  function scanRules(rules, state, depth) {
+    if (!rules || depth > 20) return false;
+    for (const rule of Array.from(rules)) {
+      const cond = (rule.media && rule.media.mediaText) || rule.conditionText || '';
+      if (rule.media !== undefined || rule.conditionText !== undefined) {
+        if (mediaMentionsDark(cond)) return true;
+      }
+      if (rule.styleSheet && scanSheet(rule.styleSheet, state, depth + 1)) return true;
+      let inner = null;
+      try {
+        inner = rule.cssRules;
+      } catch (e) {
+        inner = null;
+      }
+      if (inner && scanRules(inner, state, depth + 1)) return true;
+    }
+    return false;
+  }
+
+  function scanSheet(sheet, state, depth) {
+    let rules;
+    try {
+      rules = sheet.cssRules;
+    } catch (e) {
+      state.skipped++;
+      return false;
+    }
+    return scanRules(rules, state, depth);
+  }
+
+  function hasDarkSchemeSupport(doc) {
+    const state = { skipped: 0 };
+    const done = (via) => ({ supported: true, via, skippedSheets: state.skipped });
+    for (const sheet of Array.from(doc.styleSheets || [])) {
+      if (sheet.media && mediaMentionsDark(sheet.media.mediaText)) return done('stylesheet media');
+      if (scanSheet(sheet, state, 0)) return done('@media rule');
+    }
+    const withMedia = doc.querySelectorAll('link[rel~="stylesheet"][media], style[media], source[media]');
+    for (const el of Array.from(withMedia)) {
+      if (mediaMentionsDark(el.getAttribute('media'))) return done('media attribute');
+    }
+    const metas = doc.querySelectorAll('meta[name="color-scheme" i]');
+    for (const m of Array.from(metas)) {
+      const tokens = (m.getAttribute('content') || '').toLowerCase().split(/\s+/).filter(Boolean);
+      if (tokens.includes('dark') && !tokens.includes('only')) return done('meta color-scheme');
+    }
+    return { supported: false, via: '', skippedSheets: state.skipped };
+  }
+
+  function metaAllowsDark(doc) {
+    const metas = doc.querySelectorAll('meta[name="color-scheme" i]');
+    return Array.from(metas).some((m) => {
+      const t = (m.getAttribute('content') || '').toLowerCase().split(/s+/);
+      return t.includes('dark') && !t.includes('only');
+    });
+  }
+
+  // Transparent page: the canvas is dark when the page opts in to a dark
+  // color-scheme (CSS or meta) and the browser prefers dark.
+  function canvasLum(doc, win) {
+    let prefersDark = false;
+    try {
+      prefersDark = win.matchMedia('(prefers-color-scheme: dark)').matches;
+    } catch (e) {
+      prefersDark = false;
+    }
+    if (!prefersDark) return 1;
+    const cs = (win.getComputedStyle(doc.documentElement).colorScheme || '').toLowerCase();
+    const optsIn = (/dark/.test(cs) && !/only/.test(cs)) || metaAllowsDark(doc);
+    return optsIn ? relativeLuminance([18, 18, 18]) : 1;
+  }
+
+  function backgroundLum(el, doc, win) {
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      const c = parseRgb(win.getComputedStyle(cur).backgroundColor);
+      if (c && c.a > 0.5) return relativeLuminance([c.r, c.g, c.b]);
+      cur = cur.parentElement;
+    }
+    const html = doc.documentElement;
+    const c = html && parseRgb(win.getComputedStyle(html).backgroundColor);
+    if (c && c.a > 0.5) return relativeLuminance([c.r, c.g, c.b]);
+    return canvasLum(doc, win);
+  }
+
+  function pageLooksDark(doc, win) {
+    const w = win.innerWidth || 1;
+    const h = win.innerHeight || 1;
+    const samples = [];
+    for (let i = 0; i < GRID_COLS; i++) {
+      for (let j = 0; j < GRID_ROWS; j++) {
+        const x = Math.floor(((i + 0.5) * w) / GRID_COLS);
+        const y = Math.floor(((j + 0.5) * h) / GRID_ROWS);
+        const el = doc.elementFromPoint(x, y) || doc.documentElement;
+        samples.push({ lum: backgroundLum(el, doc, win), weight: 1 });
+      }
+    }
+    const luminance = weightedLuminance(samples);
+    return { dark: luminance < DARK_LUM, luminance };
+  }
+
+  function shouldSkip(doc, win) {
+    const look = pageLooksDark(doc, win);
+    if (look.dark) return { skip: true, reason: 'already dark' };
+    const sup = hasDarkSchemeSupport(doc);
+    if (sup.supported) {
+      if (win.matchMedia('(prefers-color-scheme: dark)').matches) {
+        return { skip: true, reason: 'native dark theme' };
+      }
+      return { skip: false, reason: 'native dark exists but user prefers light' };
+    }
+    return { skip: false, reason: 'no native dark theme' };
+  }
+
+  const api = {
+    mediaMentionsDark,
+    relativeLuminance,
+    parseRgb,
+    weightedLuminance,
+    hasDarkSchemeSupport,
+    pageLooksDark,
+    shouldSkip,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  } else {
+    root.DPDetect = api;
+  }
+})(typeof self !== 'undefined' ? self : this);
