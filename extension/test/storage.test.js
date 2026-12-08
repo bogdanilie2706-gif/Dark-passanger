@@ -1,0 +1,87 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const S = require('../lib/storage.js');
+
+const DAY = 86400000;
+const NOW = 1_700_000_000_000;
+
+function fakeArea(initial = {}) {
+  const data = { ...initial };
+  return {
+    data,
+    async get(key) { return key in data ? { [key]: structuredClone(data[key]) } : {}; },
+    async set(obj) { for (const k of Object.keys(obj)) data[k] = structuredClone(obj[k]); },
+  };
+}
+
+test('cleanupSites removes old, keeps recent', () => {
+  const sites = {
+    old: { lastVisited: NOW - 31 * DAY },
+    recent: { lastVisited: NOW - 5 * DAY },
+  };
+  assert.deepStrictEqual(Object.keys(S.cleanupSites(sites, NOW)), ['recent']);
+});
+
+test('cleanupSites keeps entry exactly at boundary', () => {
+  const sites = {
+    edge: { lastVisited: NOW - 30 * DAY },
+    justOver: { lastVisited: NOW - 30 * DAY - 1 },
+  };
+  assert.deepStrictEqual(Object.keys(S.cleanupSites(sites, NOW)), ['edge']);
+});
+
+test('cleanupSites removes missing/invalid lastVisited', () => {
+  const sites = { a: {}, b: { lastVisited: 'x' }, c: null, d: { lastVisited: NOW } };
+  assert.deepStrictEqual(Object.keys(S.cleanupSites(sites, NOW)), ['d']);
+});
+
+test('cleanupSites does not mutate input and honors maxAgeDays', () => {
+  const sites = { a: { lastVisited: NOW - 2 * DAY }, b: { lastVisited: NOW } };
+  const copy = structuredClone(sites);
+  const out = S.cleanupSites(sites, NOW, 1);
+  assert.deepStrictEqual(sites, copy);
+  assert.notStrictEqual(out, sites);
+  assert.deepStrictEqual(Object.keys(out), ['b']);
+});
+
+test('invalidateForModel resets mapping on version change', () => {
+  const e = { enabled: false, mapping: { a: 1 }, modelVersion: 'v1', lastVisited: 1, manualTweaks: { x: 2 } };
+  const r = S.invalidateForModel(e, 'v2');
+  assert.strictEqual(r.mapping, null);
+  assert.strictEqual(r.modelVersion, 'v2');
+  assert.deepStrictEqual(r.manualTweaks, { x: 2 });
+  assert.strictEqual(r.enabled, false);
+  assert.strictEqual(e.modelVersion, 'v1');
+  assert.deepStrictEqual(e.mapping, { a: 1 });
+});
+
+test('invalidateForModel keeps mapping when version same', () => {
+  const e = { enabled: true, mapping: { a: 1 }, modelVersion: 'v1', lastVisited: 1, manualTweaks: {} };
+  assert.deepStrictEqual(S.invalidateForModel(e, 'v1'), e);
+});
+
+test('touchSite creates default entry then updates lastVisited', async () => {
+  const area = fakeArea();
+  const e1 = await S.touchSite(area, 'a.com', NOW);
+  assert.deepStrictEqual(e1, S.defaultEntry(NOW));
+  await S.setSite(area, 'a.com', { ...e1, enabled: false });
+  const e2 = await S.touchSite(area, 'a.com', NOW + 10);
+  assert.strictEqual(e2.lastVisited, NOW + 10);
+  assert.strictEqual(e2.enabled, false);
+  assert.strictEqual((await S.getSite(area, 'a.com', 0)).lastVisited, NOW + 10);
+});
+
+test('getSite returns default when missing', async () => {
+  const e = await S.getSite(fakeArea(), 'x.com', NOW);
+  assert.deepStrictEqual(e, S.defaultEntry(NOW));
+});
+
+test('runCleanup prunes stored sites', async () => {
+  const area = fakeArea({ sites: {
+    old: { lastVisited: NOW - 40 * DAY },
+    fresh: { lastVisited: NOW - DAY },
+  } });
+  await S.runCleanup(area, NOW);
+  assert.deepStrictEqual(Object.keys(area.data.sites), ['fresh']);
+});
