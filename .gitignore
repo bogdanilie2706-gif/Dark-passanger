@@ -1,0 +1,13 @@
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+# owner's saved pages (may contain personal data)
+test_pages/*
+!test_pages/README.md
+# large / generated data
+data/
+reports/**/*.png
+*.log
+.DS_Store
+Thumbs.db
