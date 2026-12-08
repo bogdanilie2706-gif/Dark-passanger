@@ -12,3 +12,5 @@ reports/**/*.png
 .DS_Store
 Thumbs.db
 docs/.run.lock
+web-ext-artifacts/
+collector/out/
