@@ -1,4 +1,4 @@
-/* global DPStorage, DPDetect, browser */
+/* global DPStorage, DPDetect, DPApply, browser */
 (function () {
   'use strict';
   const host = location.hostname;
@@ -6,22 +6,48 @@
 
   const STYLE_ID = 'dark-passenger-style';
 
-  // PLACEHOLDER theme: will be replaced by the model mapping.
-  const PLACEHOLDER_CSS =
-    'html{background:#121212 !important;color-scheme:dark}' +
-    'body{background:#121212 !important;color:#e6e6e6 !important}';
+  // Tiny anti-flash style; the real theme is the baseline mapping in DPApply.
+  const EARLY_CSS = 'html{background:#1b1b1b !important;color-scheme:dark}';
+
+  // True once we know the site is not natively dark (cached or detected).
+  let notNative = false;
+
+  function whenDomReady(fn) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', fn, { once: true });
+    } else {
+      fn();
+    }
+  }
+
+  function runBaseline() {
+    // Style element present means the theme is enabled for this site.
+    if (!notNative || !document.getElementById(STYLE_ID)) return;
+    try {
+      DPApply.applyBaseline(document, window);
+    } catch (e) {
+      // Leave the page with only the anti-flash style.
+    }
+  }
 
   function applyStyle() {
-    if (document.getElementById(STYLE_ID)) return;
-    const el = document.createElement('style');
-    el.id = STYLE_ID;
-    el.textContent = PLACEHOLDER_CSS;
-    document.documentElement.appendChild(el);
+    if (!document.getElementById(STYLE_ID)) {
+      const el = document.createElement('style');
+      el.id = STYLE_ID;
+      el.textContent = EARLY_CSS;
+      document.documentElement.appendChild(el);
+    }
+    if (notNative) whenDomReady(runBaseline);
   }
 
   function removeStyle() {
     const el = document.getElementById(STYLE_ID);
     if (el) el.remove();
+    try {
+      DPApply.revertBaseline(document);
+    } catch (e) {
+      // ignore
+    }
   }
 
   const DETECT_DELAY_MS = 300;
@@ -42,6 +68,10 @@
     const el2 = document.getElementById(STYLE_ID);
     if (el2) el2.media = '';
     if (verdict.skip) removeStyle();
+    else {
+      notNative = true;
+      runBaseline();
+    }
     DPStorage.getSite(browser.storage.local, host, Date.now()).then((entry) => {
       const next = { ...entry, native: verdict.skip };
       if (verdict.skip) next.nativeReason = verdict.reason;
@@ -64,6 +94,7 @@
       decided = true;
       return;
     }
+    if (entry.native === false) notNative = true;
     if (entry.enabled) applyStyle();
     if (entry.native === undefined) scheduleDetect();
     else decided = true;
@@ -74,6 +105,7 @@
     const oldE = (changes.sites.oldValue || {})[host];
     const newE = (changes.sites.newValue || {})[host];
     if (newE && newE.native === true) {
+      notNative = false;
       removeStyle();
       return;
     }

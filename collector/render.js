@@ -1,9 +1,10 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BROWSERS, openPage } from './browsers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const LIB_DIR = path.join(__dirname, '..', 'extension', 'lib');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Turn a URL into a safe folder name: hostname plus path slug (if path is not "/"). */
@@ -36,6 +37,22 @@ async function shoot(url, scheme, { width, height, full, outDir, name }) {
   }
 }
 
+async function shootBaseline(url, { width, height, full, outDir, name }) {
+  const sources = [];
+  for (const f of ['color.js', 'baseline.js', 'apply.js']) sources.push(await readFile(path.join(LIB_DIR, f), 'utf8'));
+  const { page, close } = await openPage(name, 'light', { width, height });
+  try {
+    await page.goto(url, { waitUntil: 'load', timeout: 45000 });
+    await sleep(1500);
+    for (const src of sources) await page.evaluate(src);
+    const stats = await page.evaluate('DPApply.applyBaseline(document, window)');
+    await page.screenshot({ path: path.join(outDir, `${name}-baseline.png`), fullPage: !!full });
+    return stats;
+  } finally {
+    await close();
+  }
+}
+
 export async function renderSite(url, opts = {}) {
   const {
     browser = 'firefox',
@@ -43,6 +60,7 @@ export async function renderSite(url, opts = {}) {
     width = 1280,
     height = 800,
     full = false,
+    baseline = true,
   } = opts;
   const names = browser === 'both' ? ['firefox', 'chromium'] : [browser];
   for (const n of names) if (!BROWSERS.includes(n)) throw new Error(`Unknown browser: ${n}`);
@@ -67,6 +85,10 @@ export async function renderSite(url, opts = {}) {
       meta.finalUrl = finalUrl;
       meta.results[name][scheme] = info;
     }
+    if (baseline) {
+      await sleep(1100);
+      meta.results[name].baseline = await shootBaseline(url, { width, height, full, outDir, name });
+    }
   }
   await writeFile(path.join(outDir, 'meta.json'), JSON.stringify(meta, null, 2));
   return { outDir, meta };
@@ -82,10 +104,11 @@ function parseArgs(argv) {
     else if (a === '--width') opts.width = Number(argv[++i]);
     else if (a === '--height') opts.height = Number(argv[++i]);
     else if (a === '--full') opts.full = true;
+    else if (a === '--no-baseline') opts.baseline = false;
     else if (a.startsWith('--')) throw new Error(`Unknown option: ${a}`);
     else url = a;
   }
-  if (!url) throw new Error('Usage: node render.js <url> [--browser firefox|chromium|both] [--out <dir>] [--width 1280] [--height 800] [--full]');
+  if (!url) throw new Error('Usage: node render.js <url> [--browser firefox|chromium|both] [--out <dir>] [--width 1280] [--height 800] [--full] [--no-baseline]');
   return { url, opts };
 }
 

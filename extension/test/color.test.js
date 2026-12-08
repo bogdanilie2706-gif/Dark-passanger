@@ -1,0 +1,52 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const C = require('../lib/color.js');
+
+test('parse', () => {
+  assert.deepStrictEqual(C.parse('rgb(1, 2, 3)'), { r: 1, g: 2, b: 3, a: 1 });
+  assert.deepStrictEqual(C.parse('rgba(10,20,30,0.5)'), { r: 10, g: 20, b: 30, a: 0.5 });
+  assert.deepStrictEqual(C.parse('rgb(10 20 30)'), { r: 10, g: 20, b: 30, a: 1 });
+  assert.deepStrictEqual(C.parse('rgb(10 20 30 / 0.25)'), { r: 10, g: 20, b: 30, a: 0.25 });
+  assert.deepStrictEqual(C.parse('rgb(10 20 30 / 50%)'), { r: 10, g: 20, b: 30, a: 0.5 });
+  assert.deepStrictEqual(C.parse('#fff'), { r: 255, g: 255, b: 255, a: 1 });
+  assert.deepStrictEqual(C.parse('#1a0dab'), { r: 26, g: 13, b: 171, a: 1 });
+  assert.deepStrictEqual(C.parse('#00000080'), { r: 0, g: 0, b: 0, a: 0.502 });
+  assert.deepStrictEqual(C.parse('transparent'), { r: 0, g: 0, b: 0, a: 0 });
+  assert.strictEqual(C.parse('currentcolor'), null);
+  assert.strictEqual(C.parse('oklch(0.5 0.1 200)'), null);
+  assert.strictEqual(C.parse('rgb(1,2)'), null);
+  assert.strictEqual(C.parse(null), null);
+});
+
+test('toCss', () => {
+  assert.strictEqual(C.toCss({ r: 1, g: 2, b: 3, a: 1 }), 'rgb(1, 2, 3)');
+  assert.strictEqual(C.toCss({ r: 1, g: 2, b: 3, a: 0.12345 }), 'rgba(1, 2, 3, 0.123)');
+});
+
+test('oklch round trip', () => {
+  for (let i = 0; i < 50; i++) {
+    const c = {
+      r: Math.floor(Math.random() * 256),
+      g: Math.floor(Math.random() * 256),
+      b: Math.floor(Math.random() * 256),
+    };
+    const back = C.oklchToRgb(C.rgbToOklch(c));
+    assert.ok(Math.abs(back.r - c.r) <= 1 && Math.abs(back.g - c.g) <= 1 && Math.abs(back.b - c.b) <= 1, JSON.stringify([c, back]));
+  }
+});
+
+test('oklch known values and gamut clamp', () => {
+  const w = C.rgbToOklch({ r: 255, g: 255, b: 255 });
+  assert.ok(Math.abs(w.l - 1) < 1e-3);
+  assert.ok(C.rgbToOklch({ r: 0, g: 0, b: 0 }).l < 1e-6);
+  const o = C.oklchToRgb({ l: 0.5, c: 0.5, h: 150 });
+  for (const k of ['r', 'g', 'b']) assert.ok(o[k] >= 0 && o[k] <= 255);
+});
+
+test('luminance and contrast', () => {
+  const W = { r: 255, g: 255, b: 255 };
+  const K = { r: 0, g: 0, b: 0 };
+  assert.ok(Math.abs(C.contrast(W, K) - 21) < 1e-9);
+  assert.ok(Math.abs(C.contrast(K, W) - 21) < 1e-9);
+  assert.strictEqual(C.contrast(W, W), 1);
+});
