@@ -1,10 +1,10 @@
-// Usage: node detect-check.js [urls-or-html-files...]
-// Runs extension/lib/detect.js in Chromium (dark color scheme) and prints one verdict line per site.
+// Usage: node detect-check.js [--browser chromium|firefox] [urls-or-html-files...]
+// Runs extension/lib/detect.js with the dark color scheme and prints one verdict line per site.
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { chromium } from 'playwright';
+import { BROWSERS, openPage } from './browsers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DETECT_JS = path.resolve(__dirname, '../extension/lib/detect.js');
@@ -13,7 +13,7 @@ const DEFAULTS = [
   'https://www.youtube.com/',
   'https://developer.mozilla.org/en-US/',
   'https://school.moodledemo.net/',
-  'https://danluu.com/',
+  'https://paulgraham.com/articles.html',
 ];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -56,20 +56,19 @@ async function robotsAllows(url) {
   }
 }
 
-async function check(browser, arg) {
+async function check(browserName, arg) {
   const url = toUrl(arg);
+  if (!URL.canParse(url)) return `${arg}\tERROR not a URL or existing file`;
   if (!(await robotsAllows(url))) return `${arg}\tSKIPPED (robots.txt disallows)`;
-  const context = await browser.newContext({ colorScheme: 'dark', viewport: { width: 1280, height: 800 } });
+  let close = async () => {};
   try {
-    const page = await context.newPage();
+    const opened = await openPage(browserName, 'dark', { width: 1280, height: 800 });
+    close = opened.close;
+    const { page } = opened;
     await page.goto(url, { waitUntil: 'load', timeout: 45000 });
-    await page.waitForTimeout(1500);
-    try {
-      await page.addScriptTag({ path: DETECT_JS });
-    } catch {
-      // Trusted Types / CSP pages reject script tags; evaluate the source directly instead.
-      await page.evaluate(await readFile(DETECT_JS, 'utf8'));
-    }
+    await sleep(1500);
+    // Evaluate the source directly (works with CSP / Trusted Types, and in both drivers).
+    await page.evaluate(await readFile(DETECT_JS, 'utf8'));
     const r = await page.evaluate(() => ({
       verdict: DPDetect.shouldSkip(document, window),
       look: DPDetect.pageLooksDark(document, window),
@@ -80,18 +79,20 @@ async function check(browser, arg) {
   } catch (e) {
     return `${arg}\tERROR ${String(e.message).split('\n')[0]}`;
   } finally {
-    await context.close();
+    await close();
   }
 }
 
 const args = process.argv.slice(2);
+let browserName = 'chromium';
+const bi = args.indexOf('--browser');
+if (bi !== -1) {
+  browserName = args[bi + 1];
+  args.splice(bi, 2);
+}
+if (!BROWSERS.includes(browserName)) throw new Error(`Unknown browser: ${browserName}`);
 const list = args.length ? args : DEFAULTS;
-const browser = await chromium.launch();
-try {
-  for (let i = 0; i < list.length; i++) {
-    if (i) await sleep(1000);
-    console.log(await check(browser, list[i]));
-  }
-} finally {
-  await browser.close();
+for (let i = 0; i < list.length; i++) {
+  if (i) await sleep(1000);
+  console.log(await check(browserName, list[i]));
 }
