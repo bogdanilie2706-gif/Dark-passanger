@@ -1,7 +1,17 @@
 /* global DPStorage, DPDetect, DPApply, browser */
 (function () {
   'use strict';
-  const host = location.hostname;
+  const isTop = window === window.top;
+  // about:blank / srcdoc frames have no hostname: use the (same-origin) parent's.
+  function siteHost() {
+    if (location.hostname) return location.hostname;
+    try {
+      return window.parent.location.hostname || '';
+    } catch (e) {
+      return '';
+    }
+  }
+  const host = siteHost();
   if (!host) return;
 
   const STYLE_ID = 'dark-passenger-style';
@@ -115,6 +125,8 @@
       notNative = true;
       if (enabled && !DPApply.isObserving()) runBaseline();
     }
+    // Only the top frame records the verdict: a small transparent frame must not overwrite the site's.
+    if (!isTop) return;
     DPStorage.getSite(browser.storage.local, host, Date.now()).then((entry) => {
       const next = { ...entry, native: verdict.skip };
       if (verdict.skip) next.nativeReason = verdict.reason;

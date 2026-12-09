@@ -31,6 +31,7 @@
         iconSeen: new WeakSet(),
         origBg: new WeakMap(), // element -> original opaque background luminance, or null
         origCanvas: null, // original canvas luminance (html transparent), read before our early style
+        shadowRoots: new Set(), // open shadow roots found so far (their content is themed too)
       };
       states.set(doc, st);
     }
@@ -74,6 +75,38 @@
   function drainRecords() {
     if (!active) return;
     collectFromRecords(active.mo.takeRecords(), active.roots);
+    for (const mo of active.shadowMos.values()) collectFromRecords(mo.takeRecords(), active.roots);
+  }
+
+  function observeAll(a) {
+    a.mo.observe(a.doc.documentElement, observeOpts());
+    for (const [root, mo] of a.shadowMos) mo.observe(root, observeOpts());
+  }
+
+  /** Remember an open shadow root; when the observer runs, watch it too (own observer, same callback). */
+  function registerShadow(doc, sr) {
+    getState(doc).shadowRoots.add(sr);
+    const a = active;
+    if (!a || a.doc !== doc || a.shadowMos.has(sr)) return;
+    const mo = new a.win.MutationObserver(a.onRecords);
+    a.shadowMos.set(sr, mo);
+    if (a.pausedDepth === 0) mo.observe(sr, observeOpts()); // else resumed by withPaused
+  }
+
+  /**
+   * Append the content of open shadow roots (recursively) after the given elements.
+   * Roots seen for the first time are registered (and observed); known ones are not re-queued.
+   */
+  function withShadows(doc, list) {
+    const st = getState(doc);
+    const out = list.slice();
+    for (let i = 0; i < out.length; i++) {
+      const sr = out[i].shadowRoot;
+      if (!sr || st.shadowRoots.has(sr)) continue;
+      registerShadow(doc, sr);
+      for (const d of Array.from(sr.querySelectorAll('*'))) out.push(d);
+    }
+    return out;
   }
 
   /** Run fn with the observer disconnected so our own writes never come back as mutations. */
@@ -82,12 +115,13 @@
     drainRecords();
     const a = active;
     a.mo.disconnect();
+    for (const mo of a.shadowMos.values()) mo.disconnect();
     a.pausedDepth++;
     try {
       return fn();
     } finally {
       a.pausedDepth--;
-      if (active === a && a.pausedDepth === 0) a.mo.observe(a.doc.documentElement, observeOpts());
+      if (active === a && a.pausedDepth === 0) observeAll(a);
     }
   }
 
@@ -104,14 +138,21 @@
     st.written.delete(el);
   }
 
+  // Parent element, crossing a shadow root boundary to its host.
+  function parentOf(el) {
+    if (el.parentElement) return el.parentElement;
+    const rn = el.getRootNode ? el.getRootNode() : null;
+    return rn && rn.host ? rn.host : null;
+  }
+
   // Effective background for `el`'s parent: nearest ancestor with a cached value, else
   // computed by walking ancestors' computed backgrounds (mapped).
   function parentBg(st, win, el, map, defaultBg) {
     const chain = [];
-    let p = el.parentElement;
+    let p = parentOf(el);
     while (p && !st.effBg.has(p)) {
       chain.push(p);
-      p = p.parentElement;
+      p = parentOf(p);
     }
     let eff = p ? st.effBg.get(p) : defaultBg;
     for (let i = chain.length - 1; i >= 0; i--) {
@@ -355,23 +396,28 @@
       }
       let pseudoOverrides = 0;
       if (pseudoJobs.length) {
-        const rules = [];
+        const byRoot = new Map(); // style container (html or shadow root) -> rules
         for (const [el, pseudo, decls] of pseudoJobs) {
           let id = el.getAttribute('data-dp-id');
           if (id === null) {
             id = String(++st.nextId);
             el.setAttribute('data-dp-id', id);
           }
-          rules.push(`[data-dp-id="${id}"]${pseudo}{${decls.map(([p, v]) => `${p}:${v} !important`).join(';')}}`);
+          const rn = el.getRootNode ? el.getRootNode() : null;
+          const box = rn && rn.host ? rn : html; // document styles don't reach into shadow trees
+          if (!byRoot.has(box)) byRoot.set(box, []);
+          byRoot.get(box).push(`[data-dp-id="${id}"]${pseudo}{${decls.map(([p, v]) => `${p}:${v} !important`).join(';')}}`);
           pseudoOverrides += decls.length;
         }
-        let ps = doc.getElementById(PSEUDO_STYLE_ID);
-        if (!ps) {
-          ps = doc.createElement('style');
-          ps.id = PSEUDO_STYLE_ID;
-          html.appendChild(ps);
+        for (const [box, rules] of byRoot) {
+          let ps = (box === html ? doc : box).getElementById(PSEUDO_STYLE_ID);
+          if (!ps) {
+            ps = doc.createElement('style');
+            ps.id = PSEUDO_STYLE_ID;
+            box.appendChild(ps);
+          }
+          ps.appendChild(doc.createTextNode((ps.textContent ? '\n' : '') + rules.join('\n')));
         }
-        ps.appendChild(doc.createTextNode((ps.textContent ? '\n' : '') + rules.join('\n')));
       }
       if (html.getAttribute('data-dp-applied') !== 'baseline') html.setAttribute('data-dp-applied', 'baseline');
       stats.overrides = overrides;
@@ -392,23 +438,29 @@
     }
     revertBaseline(doc);
     getState(doc).htmlDone = true;
-    const all = [html, body].concat(Array.from(body.querySelectorAll('*')));
+    const all = withShadows(doc, [html, body].concat(Array.from(body.querySelectorAll('*'))));
     return applyToElements(doc, win, all, mapFn);
   }
 
-  function revertBaseline(doc) {
-    stopObserver();
-    states.delete(doc);
-    const els = doc.querySelectorAll('[data-dp-orig-style]');
-    for (const el of Array.from(els)) {
+  // Undo our changes inside one root (document or shadow root).
+  function cleanRoot(root) {
+    for (const el of Array.from(root.querySelectorAll('[data-dp-orig-style]'))) {
       const orig = el.dataset[ATTR];
       if (orig === NONE) el.removeAttribute('style');
       else el.setAttribute('style', orig);
       delete el.dataset[ATTR];
     }
-    const ps = doc.getElementById(PSEUDO_STYLE_ID);
+    const ps = root.getElementById(PSEUDO_STYLE_ID);
     if (ps) ps.remove();
-    for (const el of Array.from(doc.querySelectorAll('[data-dp-id]'))) el.removeAttribute('data-dp-id');
+    for (const el of Array.from(root.querySelectorAll('[data-dp-id]'))) el.removeAttribute('data-dp-id');
+  }
+
+  function revertBaseline(doc) {
+    stopObserver();
+    const st = states.get(doc);
+    states.delete(doc);
+    cleanRoot(doc);
+    if (st) for (const sr of st.shadowRoots) cleanRoot(sr);
     if (doc.documentElement) doc.documentElement.removeAttribute('data-dp-applied');
   }
 
@@ -445,19 +497,37 @@
     }
   }
 
-  function expandRoots(roots) {
+  function expandRoots(doc, roots) {
     const out = [];
     for (const r of roots) {
       if (!r.isConnected) continue;
       out.push(r);
       if (r.querySelectorAll) for (const d of Array.from(r.querySelectorAll('*'))) out.push(d);
     }
-    return out;
+    return withShadows(doc, out);
   }
 
+  // Ancestor chain through shadow hosts, outermost first.
+  function hostChain(el) {
+    const chain = [];
+    for (let cur = el; cur; ) {
+      chain.unshift(cur);
+      const rn = cur.getRootNode ? cur.getRootNode() : null;
+      cur = rn && rn.host ? rn.host : null;
+    }
+    return chain;
+  }
+
+  // Document order that treats a shadow tree as sitting right after its host.
   function docOrder(a, b) {
     if (a === b) return 0;
-    return a.compareDocumentPosition(b) & 4 ? -1 : 1;
+    const ca = hostChain(a);
+    const cb = hostChain(b);
+    let i = 0;
+    while (i < ca.length && i < cb.length && ca[i] === cb[i]) i++;
+    if (i === ca.length) return -1;
+    if (i === cb.length) return 1;
+    return ca[i].compareDocumentPosition(cb[i]) & 4 ? -1 : 1;
   }
 
   function flush(force) {
@@ -482,7 +552,7 @@
     a.waitSince = 0;
     const roots = Array.from(a.roots);
     a.roots.clear();
-    let list = a.carry.concat(expandRoots(roots));
+    let list = a.carry.concat(expandRoots(a.doc, roots));
     a.carry = [];
     if (!st.htmlDone && a.doc.body && html) {
       list.unshift(html);
@@ -525,6 +595,8 @@
       doc,
       win,
       mo: null,
+      shadowMos: new Map(), // shadow root -> its MutationObserver
+      onRecords: null,
       roots: new Set(),
       carry: [],
       scheduled: false,
@@ -533,11 +605,12 @@
       failedLinks: new WeakSet(),
       sheetListener: null,
     };
-    a.mo = new win.MutationObserver((records) => {
+    a.onRecords = (records) => {
       if (active !== a) return;
       collectFromRecords(records, a.roots);
       scheduleFlush();
-    });
+    };
+    a.mo = new win.MutationObserver(a.onRecords);
     // A stylesheet that finishes loading after we themed elements changes their computed
     // colors: re-queue the whole body.
     a.sheetListener = (e) => {
@@ -550,7 +623,8 @@
     doc.addEventListener('load', a.sheetListener, true);
     doc.addEventListener('error', a.sheetListener, true);
     active = a;
-    a.mo.observe(html, observeOpts());
+    for (const sr of getState(doc).shadowRoots) registerShadow(doc, sr); // found by an earlier full pass
+    observeAll(a);
     if (doc.body) {
       a.roots.add(doc.body);
       scheduleFlush();
@@ -563,6 +637,8 @@
     if (!a) return;
     active = null;
     a.mo.disconnect();
+    for (const mo of a.shadowMos.values()) mo.disconnect();
+    a.shadowMos.clear();
     a.doc.removeEventListener('load', a.sheetListener, true);
     a.doc.removeEventListener('error', a.sheetListener, true);
   }
@@ -650,7 +726,7 @@
 
   const api = {
     applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels,
-    startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

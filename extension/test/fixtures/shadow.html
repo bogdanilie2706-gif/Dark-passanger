@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Shadow DOM + iframe fixture</title>
+<style>body{background:#fff;color:#111;font:16px sans-serif;padding:1em}</style>
+<h1>Light page</h1>
+<p>Normal light paragraph in the document.</p>
+
+<my-card></my-card>
+
+<h2>Same-origin iframe (srcdoc)</h2>
+<iframe style="width:400px;height:120px;border:1px solid #888"
+  srcdoc="<body style='background:#fff;color:#222;font:16px sans-serif'><p>Light text inside a same-origin iframe.</p></body>"></iframe>
+
+<script>
+customElements.define('my-card', class extends HTMLElement {
+  constructor() {
+    super();
+    const sr = this.attachShadow({ mode: 'open' });
+    sr.innerHTML = `
+      <style>
+        .card{background:#f5f5f5;color:#222;border:1px solid #ccc;padding:1em;margin:1em 0}
+        .card::before{content:"before: ";background:#ffe;color:#900}
+      </style>
+      <div class="card">Light card inside an open shadow root.</div>`;
+    setTimeout(() => {
+      const d = document.createElement('div');
+      d.className = 'card';
+      d.textContent = 'Added later inside the shadow root (observer check).';
+      sr.appendChild(d);
+    }, 1500);
+  }
+});
+</script>

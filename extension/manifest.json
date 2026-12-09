@@ -20,7 +20,8 @@
       "matches": ["<all_urls>"],
       "js": ["lib/storage.js", "lib/detect.js", "lib/color.js", "lib/baseline.js", "lib/apply.js", "content.js"],
       "run_at": "document_start",
-      "all_frames": false
+      "all_frames": true,
+      "match_about_blank": true
     }
   ],
   "action": {

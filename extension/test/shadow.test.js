@@ -1,0 +1,141 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const A = require('../lib/apply.js');
+
+// ---- minimal fake DOM ----
+function makeStyle() {
+  const m = new Map();
+  return {
+    setProperty: (p, v) => m.set(p, v),
+    getPropertyValue: (p) => m.get(p) || '',
+    removeProperty: (p) => m.delete(p),
+    map: m,
+  };
+}
+
+function makeRoot(host) {
+  const root = {
+    host, nodeType: 11, children: [], styleEl: null,
+    querySelectorAll(sel) {
+      const all = [];
+      const walk = (n) => n.children.forEach((c) => { all.push(c); walk(c); });
+      walk(root);
+      if (sel === '*') return all;
+      if (sel === '[data-dp-orig-style]') return all.filter((e) => e.dataset.dpOrigStyle !== undefined);
+      if (sel === '[data-dp-id]') return all.filter((e) => e.attrs.has('data-dp-id'));
+      return [];
+    },
+    getElementById: (id) => (root.styleEl && root.styleEl.id === id ? root.styleEl : null),
+    appendChild(n) { root.styleEl = n; n.parentNode = root; n.remove = () => { root.styleEl = null; }; },
+  };
+  return root;
+}
+
+function makeEl(name, root, props = {}) {
+  const el = {
+    localName: name, nodeType: 1, isConnected: true, namespaceURI: null, textContent: '',
+    children: [], attrs: new Map(), dataset: {}, style: makeStyle(), parentElement: null, shadowRoot: null,
+    props,
+    closest: () => null,
+    getBoundingClientRect: () => ({ width: 10, height: 10 }),
+    getRootNode: () => root,
+    getAttribute(k) { return el.attrs.has(k) ? el.attrs.get(k) : null; },
+    setAttribute(k, v) { el.attrs.set(k, String(v)); },
+    hasAttribute: (k) => el.attrs.has(k),
+    removeAttribute(k) { el.attrs.delete(k); },
+  };
+  root.children.push(el);
+  return el;
+}
+
+function makeDoc() {
+  const docRoot = makeRoot(null);
+  docRoot.host = undefined;
+  const html = makeEl('html', docRoot);
+  const body = makeEl('body', docRoot);
+  const styles = new Map();
+  const removeStyle = (id) => styles.delete(id);
+  const doc = Object.assign(docRoot, {
+    documentElement: html, body,
+    getElementById: (id) => styles.get(id) || null,
+    appendChild() {},
+    createElement: () => ({
+      id: '', textContent: '', parentNode: null,
+      appendChild(t) { this.textContent += t.text; },
+      remove() { removeStyle(this.id); },
+    }),
+    createTextNode: (text) => ({ text }),
+  });
+  html.appendChild = (s) => { styles.set(s.id, s); };
+  const win = {
+    innerWidth: 1000,
+    getComputedStyle(el, pseudo) {
+      const p = el.props;
+      if (pseudo) return pseudo === '::before' && p.before ? p.before : { content: 'none' };
+      return Object.assign({
+        backgroundColor: 'rgba(0, 0, 0, 0)', backgroundImage: 'none', backgroundRepeat: 'repeat',
+        color: 'rgb(0, 0, 0)', fill: 'none', stroke: 'none',
+        getPropertyValue: () => '0px',
+      }, p.cs || {});
+    },
+  };
+  return { doc, win, html, body, styles };
+}
+
+function shadowPage() {
+  const { doc, win, html, body, styles } = makeDoc();
+  const host = makeEl('my-card', doc);
+  const sr = makeRoot(host);
+  host.shadowRoot = sr;
+  const inner = makeEl('div', sr, {
+    cs: { backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(0, 0, 0)' },
+    before: { content: '"x"', backgroundColor: 'rgb(255, 255, 255)', color: 'rgb(0, 0, 0)', getPropertyValue: () => '0px' },
+  });
+  inner.parentElement = null;
+  return { doc, win, html, body, styles, host, sr, inner };
+}
+
+test('withShadows appends the content of open shadow roots and registers them', () => {
+  const { doc, html, body, host, sr, inner } = shadowPage();
+  const list = A.withShadows(doc, [html, body, host]);
+  assert.deepStrictEqual(list, [html, body, host, inner]);
+  // known root is not queued again
+  assert.deepStrictEqual(A.withShadows(doc, [host]), [host]);
+  A.revertBaseline(doc);
+  assert.ok(sr);
+});
+
+test('pseudo rules for shadow elements go into a style element inside the shadow root', () => {
+  const { doc, win, html, body, styles, host, sr, inner } = shadowPage();
+  const list = A.withShadows(doc, [html, body, host]);
+  const stats = A.applyToElements(doc, win, list);
+  assert.ok(inner.style.getPropertyValue('background-color'), 'inline override inside the shadow tree');
+  assert.ok(stats.pseudoOverrides > 0);
+  assert.ok(sr.styleEl, 'pseudo style lives in the shadow root');
+  assert.match(sr.styleEl.textContent, /\[data-dp-id="1"\]::before/);
+  assert.strictEqual(styles.has('dark-passenger-pseudo'), false, 'nothing leaks into the document style');
+  assert.strictEqual(inner.getAttribute('data-dp-id'), '1');
+});
+
+test('revertBaseline cleans inside shadow roots', () => {
+  const { doc, win, html, body, host, sr, inner } = shadowPage();
+  A.applyToElements(doc, win, A.withShadows(doc, [html, body, host]));
+  assert.ok(inner.dataset.dpOrigStyle !== undefined);
+  A.revertBaseline(doc);
+  assert.strictEqual(inner.dataset.dpOrigStyle, undefined);
+  assert.strictEqual(inner.hasAttribute('data-dp-id'), false);
+  assert.strictEqual(sr.styleEl, null);
+  assert.strictEqual(inner.hasAttribute('style'), false);
+});
+
+test('docOrder puts a host before its shadow content and orders siblings', () => {
+  const { doc, host, inner, body } = shadowPage();
+  assert.strictEqual(A.docOrder(host, inner), -1);
+  assert.strictEqual(A.docOrder(inner, host), 1);
+  assert.strictEqual(A.docOrder(inner, inner), 0);
+  const other = makeEl('p', doc);
+  other.compareDocumentPosition = () => 4;
+  host.compareDocumentPosition = (o) => (o === other ? 4 : 2);
+  assert.strictEqual(A.docOrder(inner, other), -1);
+  assert.ok(body);
+});
