@@ -187,8 +187,10 @@
     const prev = early ? early.media : '';
     if (early) early.media = 'not all';
     try {
+      const bgCss = win.getComputedStyle(html).backgroundColor;
       return {
-        lum: Detect.opaqueLum(win.getComputedStyle(html).backgroundColor),
+        bgCss,
+        lum: Detect.opaqueLum(bgCss),
         canvas: Detect.canvasLum(doc, win),
       };
     } finally {
@@ -269,17 +271,19 @@
         if (!el.isConnected) continue;
         if (el.closest && el.closest(SKIP_SEL)) continue;
         const cs = win.getComputedStyle(el);
+        // html's computed bg is our anti-flash gray while the early style is on: use its original.
+        let bgCss = cs.backgroundColor;
         if (el === html) {
           const h = readHtmlOriginal(doc, win);
           st.origBg.set(el, h.lum);
           st.origCanvas = h.canvas;
+          bgCss = h.bgCss;
         } else {
           st.origBg.set(el, Detect.opaqueLum(cs.backgroundColor));
         }
         let bgEff = parentBg(st, win, el, map, defaultBg);
         const writes = [];
 
-        const bgCss = cs.backgroundColor;
         const bg = Color.parse(bgCss);
         if (bg && bg.a > 0) {
           const m = mapCached('bg', bgCss, bg, null);
