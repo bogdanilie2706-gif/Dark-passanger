@@ -33,6 +33,7 @@ const PROBE = `(() => ({
   applied: document.documentElement.getAttribute('data-dp-applied'),
   styled: document.querySelectorAll('[data-dp-orig-style]').length,
   htmlBg: getComputedStyle(document.documentElement).backgroundColor,
+  ttfb: Math.round(performance.timing.responseStart - performance.timing.navigationStart),
 }))()`;
 
 const INJECT = `(() => {
@@ -86,7 +87,7 @@ async function visit(browser, url, n, { shots, outDir }) {
     rows.push({ target, at, info, file });
     console.log(
       `  visit ${n} @${String(target).padStart(4)}ms (actual ${at}ms): applied=${info ? info.applied : 'n/a'} ` +
-        `orig-style=${info ? info.styled : 'n/a'} htmlBg=${info ? info.htmlBg : 'n/a'}`,
+        `orig-style=${info ? info.styled : 'n/a'} htmlBg=${info ? info.htmlBg : 'n/a'} ttfb=${info ? info.ttfb : 'n/a'}`,
     );
   }
   const res = await nav;

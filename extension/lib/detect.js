@@ -7,6 +7,12 @@
   const DARK_LUM = 0.18;
   const GRID_COLS = 6;
   const GRID_ROWS = 8;
+  // Our own style elements never count as page signals.
+  const OWN_IDS = ['dark-passenger-style', 'dark-passenger-pseudo'];
+
+  function isOwn(node) {
+    return !!node && OWN_IDS.includes(node.id);
+  }
 
   function mediaMentionsDark(text) {
     if (typeof text !== 'string') return false;
@@ -88,11 +94,13 @@
     const state = { skipped: 0 };
     const done = (via) => ({ supported: true, via, skippedSheets: state.skipped });
     for (const sheet of Array.from(doc.styleSheets || [])) {
+      if (isOwn(sheet.ownerNode)) continue;
       if (sheet.media && mediaMentionsDark(sheet.media.mediaText)) return done('stylesheet media');
       if (scanSheet(sheet, state, 0)) return done('@media rule');
     }
     const withMedia = doc.querySelectorAll('link[rel~="stylesheet"][media], style[media], source[media]');
     for (const el of Array.from(withMedia)) {
+      if (isOwn(el)) continue;
       if (mediaMentionsDark(el.getAttribute('media'))) return done('media attribute');
     }
     const metas = doc.querySelectorAll('meta[name="color-scheme" i]');
@@ -126,6 +134,12 @@
     return optsIn ? relativeLuminance([18, 18, 18]) : 1;
   }
 
+  /** Luminance of a CSS color string when it is mostly opaque (alpha > 0.5), else null. */
+  function opaqueLum(css) {
+    const c = parseRgb(css);
+    return c && c.a > 0.5 ? relativeLuminance([c.r, c.g, c.b]) : null;
+  }
+
   function backgroundLum(el, doc, win) {
     let cur = el;
     while (cur && cur.nodeType === 1) {
@@ -139,33 +153,52 @@
     return canvasLum(doc, win);
   }
 
-  function pageLooksDark(doc, win) {
-    const w = win.innerWidth || 1;
-    const h = win.innerHeight || 1;
-    const samples = [];
+  /** Sample points [x, y] of the grid used for the look test, for a viewport {width, height}. */
+  function gridPoints(viewport) {
+    const w = (viewport && viewport.width) || 1;
+    const h = (viewport && viewport.height) || 1;
+    const pts = [];
     for (let i = 0; i < GRID_COLS; i++) {
       for (let j = 0; j < GRID_ROWS; j++) {
-        const x = Math.floor(((i + 0.5) * w) / GRID_COLS);
-        const y = Math.floor(((j + 0.5) * h) / GRID_ROWS);
-        const el = doc.elementFromPoint(x, y) || doc.documentElement;
-        samples.push({ lum: backgroundLum(el, doc, win), weight: 1 });
+        pts.push([Math.floor(((i + 0.5) * w) / GRID_COLS), Math.floor(((j + 0.5) * h) / GRID_ROWS)]);
       }
     }
-    const luminance = weightedLuminance(samples);
+    return pts;
+  }
+
+  /** Pure: samples are numbers (luminance) or {lum, weight}. Returns {dark, luminance}. */
+  function luminanceFromSamples(samples) {
+    const list = (samples || []).map((s) => (typeof s === 'number' ? { lum: s, weight: 1 } : s));
+    const luminance = weightedLuminance(list);
     return { dark: luminance < DARK_LUM, luminance };
   }
 
-  function shouldSkip(doc, win) {
-    const look = pageLooksDark(doc, win);
-    if (look.dark) return { skip: true, reason: 'already dark' };
-    const sup = hasDarkSchemeSupport(doc);
-    if (sup.supported) {
-      if (win.matchMedia('(prefers-color-scheme: dark)').matches) {
-        return { skip: true, reason: 'native dark theme' };
-      }
+  function pageLooksDark(doc, win) {
+    const pts = gridPoints({ width: win.innerWidth, height: win.innerHeight });
+    const samples = pts.map(([x, y]) => backgroundLum(doc.elementFromPoint(x, y) || doc.documentElement, doc, win));
+    return luminanceFromSamples(samples);
+  }
+
+  /** Pure verdict from the look test, dark-scheme support and the user's preference. */
+  function decide(looksDark, schemeSupported, prefersDark) {
+    if (looksDark) return { skip: true, reason: 'already dark' };
+    if (schemeSupported) {
+      if (prefersDark) return { skip: true, reason: 'native dark theme' };
       return { skip: false, reason: 'native dark exists but user prefers light' };
     }
     return { skip: false, reason: 'no native dark theme' };
+  }
+
+  function prefersDarkNow(win) {
+    try {
+      return win.matchMedia('(prefers-color-scheme: dark)').matches;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function shouldSkip(doc, win) {
+    return decide(pageLooksDark(doc, win).dark, hasDarkSchemeSupport(doc).supported, prefersDarkNow(win));
   }
 
   const api = {
@@ -176,6 +209,12 @@
     hasDarkSchemeSupport,
     pageLooksDark,
     shouldSkip,
+    gridPoints,
+    luminanceFromSamples,
+    decide,
+    prefersDarkNow,
+    opaqueLum,
+    canvasLum,
   };
 
   if (typeof module !== 'undefined' && module.exports) {

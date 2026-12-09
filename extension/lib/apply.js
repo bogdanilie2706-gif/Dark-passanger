@@ -5,6 +5,7 @@
   const inNode = typeof module !== 'undefined' && module.exports;
   const Color = inNode ? require('./color.js') : root.DPColor;
   const Baseline = inNode ? require('./baseline.js') : root.DPBaseline;
+  const Detect = inNode ? require('./detect.js') : root.DPDetect;
 
   const ATTR = 'dpOrigStyle';
   const NONE = '__none__';
@@ -12,6 +13,7 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PSEUDO_STYLE_ID = 'dark-passenger-pseudo';
   const SIDES = ['top', 'right', 'bottom', 'left'];
+  const EARLY_STYLE_ID = 'dark-passenger-style';
 
   // ---- per-document state (one document per content script) ----
   const states = new WeakMap();
@@ -27,6 +29,8 @@
         cacheMap: null,
         htmlDone: false,
         iconSeen: new WeakSet(),
+        origBg: new WeakMap(), // element -> original opaque background luminance, or null
+        origCanvas: null, // original canvas luminance (html transparent), read before our early style
       };
       states.set(doc, st);
     }
@@ -122,6 +126,49 @@
     return eff;
   }
 
+  // Our early style forces html background and color-scheme; read html's original values with it off.
+  function readHtmlOriginal(doc, win) {
+    const html = doc.documentElement;
+    const early = doc.getElementById(EARLY_STYLE_ID);
+    const prev = early ? early.media : '';
+    if (early) early.media = 'not all';
+    try {
+      return {
+        lum: Detect.opaqueLum(win.getComputedStyle(html).backgroundColor),
+        canvas: Detect.canvasLum(doc, win),
+      };
+    } finally {
+      if (early) early.media = prev;
+    }
+  }
+
+  /**
+   * The page's look before theming (same verdict as DPDetect.pageLooksDark on the unthemed page),
+   * from original backgrounds recorded in the read pass; elements not read yet are read now.
+   * Returns {dark, luminance}.
+   */
+  function originalLook(doc, win) {
+    const st = getState(doc);
+    const html = doc.documentElement;
+    if (!html) return Detect.luminanceFromSamples([1]);
+    if (st.origCanvas === null || !st.origBg.has(html)) {
+      const h = readHtmlOriginal(doc, win);
+      st.origBg.set(html, h.lum);
+      st.origCanvas = h.canvas;
+    }
+    const pts = Detect.gridPoints({ width: win.innerWidth, height: win.innerHeight });
+    const samples = pts.map(([x, y]) => {
+      for (let cur = doc.elementFromPoint(x, y) || html; cur && cur.nodeType === 1; cur = cur.parentElement) {
+        let lum;
+        if (st.origBg.has(cur)) lum = st.origBg.get(cur);
+        else lum = Detect.opaqueLum(win.getComputedStyle(cur).backgroundColor);
+        if (lum !== null) return lum;
+      }
+      return st.origCanvas;
+    });
+    return Detect.luminanceFromSamples(samples);
+  }
+
   /**
    * Theme `elements` (parents should come before children). Read pass first (computed styles,
    * including ::before/::after), then one write pass. Returns stats for this call.
@@ -168,6 +215,13 @@
         if (!el.isConnected) continue;
         if (el.closest && el.closest(SKIP_SEL)) continue;
         const cs = win.getComputedStyle(el);
+        if (el === html) {
+          const h = readHtmlOriginal(doc, win);
+          st.origBg.set(el, h.lum);
+          st.origCanvas = h.canvas;
+        } else {
+          st.origBg.set(el, Detect.opaqueLum(cs.backgroundColor));
+        }
         let bgEff = parentBg(st, win, el, map, defaultBg);
         const writes = [];
 
@@ -595,7 +649,7 @@
   }
 
   const api = {
-    applyBaseline, applyToElements, revertBaseline, applyIconRules, classifyIconPixels,
+    applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, MAX_BATCH,
   };
 

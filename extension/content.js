@@ -69,6 +69,7 @@
       document.documentElement.appendChild(el);
     }
     if (!notNative) return;
+    if (DPApply.isObserving()) return;
     if (document.readyState === 'loading') startEarly();
     else runBaseline();
   }
@@ -83,37 +84,36 @@
     }
   }
 
-  // First visit (no cache): detection needs the page's real look, so nothing is themed until
-  // DOMContentLoaded + DETECT_DELAY_MS. Until then the page shows the early dark html background
-  // behind its original (light) content; hiding the body to avoid that is not allowed (blank
-  // pages look broken). So the first-visit flash of light content lasts roughly until
-  // DOMContentLoaded plus this delay and is not eliminated, only shortened. Later visits use
-  // the cache and are themed while parsing.
+  // First visit (no cache): theme optimistically from document_start (observer, as for cached
+  // not-native sites). At DOMContentLoaded (plus a bounded wait for pending stylesheets) decide:
+  // dark-scheme support comes from the page's CSS/meta (our style elements are ignored), the
+  // "already looks dark" part from the original backgrounds DPApply recorded before writing.
+  // If the site turns out natively dark, the theme is reverted and the site cached as native.
+  // Wait (bounded) while the page's stylesheets are still loading: measuring before they
+  // arrive misses dark-scheme rules and the real look (seen on developer.mozilla.org).
   const DETECT_DELAY_MS = 30;
-  // Extra wait (bounded) while the page's stylesheets are still loading: measuring before
-  // they arrive misses dark-scheme rules and the real look (seen on developer.mozilla.org).
   const DETECT_MAX_WAIT_MS = 400;
   const DETECT_POLL_MS = 25;
   let decided = false;
 
-  function detectNative() {
+  function detectNative(enabled) {
     if (decided) return;
     decided = true;
-    const el = document.getElementById(STYLE_ID);
-    // Hide our own style while measuring, so we see the page's real look.
-    if (el) el.media = 'not all';
     let verdict;
     try {
-      verdict = DPDetect.shouldSkip(document, window);
+      DPApply.flushObserver(); // read anything still queued (or re-queued by late stylesheets)
+      const look = DPApply.originalLook(document, window);
+      const sup = DPDetect.hasDarkSchemeSupport(document);
+      verdict = DPDetect.decide(look.dark, sup.supported, DPDetect.prefersDarkNow(window));
     } catch (e) {
       verdict = { skip: false, reason: 'detect failed' };
     }
-    const el2 = document.getElementById(STYLE_ID);
-    if (el2) el2.media = '';
-    if (verdict.skip) removeStyle();
-    else {
+    if (verdict.skip) {
+      notNative = false;
+      removeStyle();
+    } else {
       notNative = true;
-      runBaseline();
+      if (enabled && !DPApply.isObserving()) runBaseline();
     }
     DPStorage.getSite(browser.storage.local, host, Date.now()).then((entry) => {
       const next = { ...entry, native: verdict.skip };
@@ -123,14 +123,14 @@
     });
   }
 
-  function scheduleDetect() {
+  function scheduleDetect(enabled) {
     const sheetsPending = () =>
       Array.from(document.querySelectorAll('link[rel~="stylesheet"]')).some((l) => !l.disabled && !l.sheet);
     const run = () => {
       const t0 = Date.now();
       const tick = () => {
         if (sheetsPending() && Date.now() - t0 < DETECT_MAX_WAIT_MS) setTimeout(tick, DETECT_POLL_MS);
-        else detectNative();
+        else detectNative(enabled);
       };
       setTimeout(tick, DETECT_DELAY_MS);
     };
@@ -146,9 +146,10 @@
       decided = true;
       return;
     }
-    if (entry.native === false) notNative = true;
+    // First visit: theme optimistically until detection decides.
+    if (entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
     if (entry.enabled) applyStyle();
-    if (entry.native === undefined) scheduleDetect();
+    if (entry.native === undefined) scheduleDetect(entry.enabled);
     else decided = true;
   });
 
