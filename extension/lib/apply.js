@@ -336,20 +336,16 @@
             }
           } else if (hasUrl) {
             const isRoot = el === html || el === body;
-            const tile = cs.backgroundRepeat.split(',').some((r) => r.trim() !== 'no-repeat');
-            let remove = isRoot;
-            if (!remove) {
-              const r = el.getBoundingClientRect();
-              const hasText = (el.textContent || '').trim().length > 0;
-              // A picture scaled to its box (cover/contain) is content, not a texture
-              // (e.g. Moodle course cards: `.card-img-top` with an image or a generated pattern).
-              const sized = /cover|contain/.test(cs.backgroundSize);
-              // Icon sprites often keep the default `repeat`; only treat big boxes *behind text* as tiles.
-              // A box with no text of its own is a picture/banner, keep it.
-              const bigTile = tile && !sized && hasText && r.width >= 64 && r.height >= 64;
-              const wideText = !sized && vw > 0 && r.width >= vw * 0.5 && hasText;
-              remove = bigTile || wideText;
-            }
+            const r = isRoot ? null : el.getBoundingClientRect();
+            const remove = shouldDropBgImage({
+              isRoot,
+              repeat: cs.backgroundRepeat,
+              size: cs.backgroundSize,
+              hasText: !isRoot && (el.textContent || '').trim().length > 0,
+              width: r ? r.width : 0,
+              height: r ? r.height : 0,
+              vw,
+            });
             if (remove) {
               writes.push(['background-image', 'none']);
               bgImagesRemoved++;
@@ -808,6 +804,21 @@
   }
 
   // Pure: classify RGBA pixels of a small image as a dark monochrome icon on transparency.
+  /**
+   * Whether a url() background image is dropped (a light texture behind text). Pure, unit-tested.
+   * Roots always drop. A picture scaled to its box (cover/contain) is content (Moodle course cards,
+   * `.card-img-top`). Icon sprites often keep the default `repeat`, so only big repeating boxes
+   * *behind text* count as tiles. A box with no text of its own is a picture/banner: keep it.
+   */
+  function shouldDropBgImage({ isRoot, repeat, size, hasText, width, height, vw }) {
+    if (isRoot) return true;
+    const tile = String(repeat || '').split(',').some((x) => x.trim() !== 'no-repeat');
+    const sized = /cover|contain/.test(String(size || ''));
+    const bigTile = tile && !sized && hasText && width >= 64 && height >= 64;
+    const wideText = !sized && vw > 0 && width >= vw * 0.5 && hasText;
+    return bigTile || wideText;
+  }
+
   function classifyIconPixels(data, w, h) {
     const total = w * h;
     let transparent = 0;
@@ -887,7 +898,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, isBodyText, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isLogoSized,
+    setMapFn, getMapFn, sheetColorSelectors, isBodyText, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
