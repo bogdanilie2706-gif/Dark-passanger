@@ -1,4 +1,5 @@
 // Predict dark colors on hold-out sites with invertL, baseline and the full model pipeline.
+// Dark Reader set: --pairs eval/data/darkreader-pairs.jsonl --out eval/data/predictions-dr.jsonl
 // node eval/predict.js [--pairs collector/data/pairs.jsonl] [--split model/data/split.json] [--out eval/data/predictions.jsonl]
 const fs = require('fs');
 const path = require('path');
@@ -41,7 +42,7 @@ const WHITE = [255, 255, 255, 1];
 const out = [];
 for (const [site, srows] of bySite) {
   // The extension sees rows without the dark field.
-  const visible = srows.map(({ dark, ...rest }) => rest);
+  const visible = srows.map(({ dark, darkreader, darkreaderBg, ...rest }) => rest);
   const mapping = theme.buildMapping(model, visible);
   const methods = {
     invertL: (role, c) => obj([...invertL([c.r, c.g, c.b]), c.a]),
@@ -61,6 +62,11 @@ for (const [site, srows] of bySite) {
       let bgDark = null;
       if (isText) { bgDark = fn('bg', obj(bgLight), {}); bg[name] = arr(bgDark); }
       pred[name] = arr(fn(role, obj(r.light), isText ? { bg: bgDark } : {}));
+    }
+    // Rows from collector/darkreader-pairs.js also carry Dark Reader's rendered colors.
+    if (r.darkreader) {
+      pred.darkreader = r.darkreader.slice(0, 3);
+      if (isText) bg.darkreader = (r.darkreaderBg || [0, 0, 0]).slice(0, 3);
     }
     const rec = { site, category: r.category, prop: r.prop, light: r.light, dark: r.dark, bgLight, large: fs_ >= 24 || (fs_ >= 18.66 && fw >= 700), pred };
     if (isText) rec.bg = bg;

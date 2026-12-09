@@ -51,18 +51,22 @@ def aggregate(rows, methods=METHODS):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--in", dest="inp", default=str(ROOT / "eval/data/predictions.jsonl"))
+    ap.add_argument("--name", default="metrics", help="output eval/data/<name>.json")
+    ap.add_argument("--title", default="Offline evaluation (5.1a)")
+    ap.add_argument("--append", action="store_true", help="append a section to eval/RESULTS.md instead of rewriting it")
     a = ap.parse_args(argv)
     rows = [json.loads(l) for l in Path(a.inp).read_text(encoding="utf-8").splitlines() if l.strip()]
-    res = aggregate(rows)
+    methods = [m for m in METHODS + ["darkreader"] if all(m in r["pred"] for r in rows)]
+    res = aggregate(rows, methods)
     model = json.loads((ROOT / "extension/model/model.json").read_text(encoding="utf-8"))
     meta = {"sites": len({r["site"] for r in rows}), "rows": len(rows), "textRows": sum("bg" in r for r in rows),
             "date": date.today().isoformat(), "model": f"{model.get('name')} {model.get('version')}"}
     out = ROOT / "eval/data"
     out.mkdir(parents=True, exist_ok=True)
-    (out / "metrics.json").write_text(json.dumps({"meta": meta, "methods": res}, indent=2), encoding="utf-8")
+    (out / f"{a.name}.json").write_text(json.dumps({"meta": meta, "methods": res}, indent=2), encoding="utf-8")
 
     f = lambda v, d=2: "-" if v is None else f"{v:.{d}f}"
-    lines = ["# Offline evaluation (5.1a)", "",
+    lines = [("## " if a.append else "# ") + a.title, "",
              "| method | site-mean ΔE | mean ΔE | median | bg | text | link | border | WCAG pass |", "|---|---|---|---|---|---|---|---|---|"]
     for m, v in res.items():
         if "mean" not in v:
@@ -73,7 +77,9 @@ def main(argv=None):
     lines += ["", f"Measured on {meta['sites']} hold-out sites, {meta['rows']} rows ({meta['textRows']} text/link rows for WCAG), {meta['date']}, model {meta['model']}.",
               "ΔE = CIEDE2000 between the method's dark color and the site's real dark color (lower = closer to the designers' theme).",
               "WCAG pass = text/link contrast against the method's own painted bg >= 4.5 (3.0 for large text)."]
-    (ROOT / "eval/RESULTS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    md = ROOT / "eval/RESULTS.md"
+    prev = md.read_text(encoding="utf-8") + "\n" if a.append and md.exists() else ""
+    md.write_text(prev + "\n".join(lines) + "\n", encoding="utf-8")
     sys.stdout.buffer.write(("\n".join(lines) + "\n").encode("utf-8"))
 
 
