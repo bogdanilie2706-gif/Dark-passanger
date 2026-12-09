@@ -359,6 +359,15 @@
             const mp = Color.parse(m.css);
             if (mp && mp.a > 0.5) pctx = mp;
           }
+          const pimg = ps.backgroundImage;
+          if (pimg && pimg.includes('gradient(')) {
+            // e.g. white fade overlays: ::after { background: linear-gradient(transparent, #fff) }
+            const mapped = Color.replaceColors(pimg, (css) => {
+              const c = Color.parse(css);
+              return c ? mapCached('bg', css, c, null).css : css;
+            });
+            if (mapped !== pimg) decls.push(['background-image', mapped]);
+          }
           const pcolCss = ps.color;
           const pcol = Color.parse(pcolCss);
           if (pcol && pcol.a > 0) {
@@ -678,12 +687,20 @@
     return { transparentFrac, avgL, avgC, invert };
   }
 
+  // Wide-but-short logo / wordmark: shown size (else natural size) at most 400x64.
+  function isLogoSized(rw, rh, nw, nh) {
+    const w = rw > 0 && rh > 0 ? rw : nw;
+    const h = rw > 0 && rh > 0 ? rh : nh;
+    return w > 0 && h > 0 && w <= 400 && h <= 64;
+  }
+
   // Returns 'inverted' | 'checked' | 'tainted' | 'skipped'.
   function applyIconToImage(doc, img) {
     if (!(img.complete && img.naturalWidth > 0)) return 'skipped';
     const r = img.getBoundingClientRect();
     const small = (r.width > 0 && r.height > 0 && r.width <= 48 && r.height <= 48) ||
-      (img.naturalWidth <= 64 && img.naturalHeight <= 64);
+      (img.naturalWidth <= 64 && img.naturalHeight <= 64) ||
+      isLogoSized(r.width, r.height, img.naturalWidth, img.naturalHeight);
     if (!small) return 'skipped';
     const scale = Math.min(1, 64 / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.max(1, Math.round(img.naturalWidth * scale));
@@ -725,7 +742,7 @@
   }
 
   const api = {
-    applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels,
+    applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isLogoSized,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 

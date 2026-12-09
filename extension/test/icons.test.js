@@ -38,3 +38,11 @@ test('dark colorful icon on transparency is not inverted', () => {
 test('fully transparent buffer is not inverted', () => {
   assert.strictEqual(A.classifyIconPixels(new Uint8ClampedArray(64), 4, 4).invert, false);
 });
+
+test('isLogoSized: wide-but-short wordmarks qualify, banners and photos do not', () => {
+  assert.strictEqual(A.isLogoSized(140, 22, 300, 47), true);
+  assert.strictEqual(A.isLogoSized(0, 0, 300, 47), true, 'not laid out: natural size');
+  assert.strictEqual(A.isLogoSized(1200, 60, 1200, 60), false);
+  assert.strictEqual(A.isLogoSized(300, 200, 300, 200), false);
+  assert.strictEqual(A.isLogoSized(0, 0, 0, 0), false);
+});

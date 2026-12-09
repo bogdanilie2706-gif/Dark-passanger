@@ -139,3 +139,17 @@ test('docOrder puts a host before its shadow content and orders siblings', () =>
   assert.strictEqual(A.docOrder(inner, other), -1);
   assert.ok(body);
 });
+
+test('pseudo-element gradients: fade to white maps to a fade to dark, keeping alpha', () => {
+  const { doc, win, html, body, styles, host, inner } = shadowPage();
+  inner.props.before = {
+    content: '""', backgroundColor: 'rgba(0, 0, 0, 0)', color: 'rgb(0, 0, 0)', getPropertyValue: () => '0px',
+    backgroundImage: 'linear-gradient(rgba(255, 255, 255, 0), rgb(255, 255, 255))',
+  };
+  A.applyToElements(doc, win, A.withShadows(doc, [html, body, host]));
+  const css = host.shadowRoot.styleEl.textContent;
+  const m = css.match(/background-image:linear-gradient\(rgba\((\d+), (\d+), (\d+), 0\), rgb\((\d+), (\d+), (\d+)\)\)/);
+  assert.ok(m, css);
+  assert.ok(Number(m[4]) < 100 && Number(m[1]) < 100, 'both stops are dark');
+  assert.ok(styles);
+});
