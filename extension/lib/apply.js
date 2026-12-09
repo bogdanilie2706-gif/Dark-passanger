@@ -327,9 +327,14 @@
             let remove = isRoot;
             if (!remove) {
               const r = el.getBoundingClientRect();
-              // Icon sprites often keep the default `repeat`; only treat big boxes as tiles.
-              const bigTile = tile && r.width >= 64 && r.height >= 64;
-              const wideText = vw > 0 && r.width >= vw * 0.5 && (el.textContent || '').trim().length > 0;
+              const hasText = (el.textContent || '').trim().length > 0;
+              // A picture scaled to its box (cover/contain) is content, not a texture
+              // (e.g. Moodle course cards: `.card-img-top` with an image or a generated pattern).
+              const sized = /cover|contain/.test(cs.backgroundSize);
+              // Icon sprites often keep the default `repeat`; only treat big boxes *behind text* as tiles.
+              // A box with no text of its own is a picture/banner, keep it.
+              const bigTile = tile && !sized && hasText && r.width >= 64 && r.height >= 64;
+              const wideText = !sized && vw > 0 && r.width >= vw * 0.5 && hasText;
               remove = bigTile || wideText;
             }
             if (remove) {
