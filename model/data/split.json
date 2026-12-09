@@ -2,17 +2,23 @@
   "testFraction": 0.2,
   "summary": {
     "test": {
-      "sites": 14,
-      "groups": 13,
-      "rows": 5826
+      "sites": 26,
+      "groups": 25,
+      "rows": 10836
     },
     "train": {
-      "sites": 65,
-      "groups": 57,
-      "rows": 47656
+      "sites": 125,
+      "groups": 115,
+      "rows": 82653
     }
   },
   "sites": {
+    "11ty.dev": {
+      "group": "11ty.dev",
+      "split": "train",
+      "category": "product",
+      "rows": 1124
+    },
     "adactio.com": {
       "group": "adactio.com",
       "split": "train",
@@ -24,6 +30,36 @@
       "split": "train",
       "category": "docs",
       "rows": 23
+    },
+    "ant.design": {
+      "group": "ant.design",
+      "split": "test",
+      "category": "design",
+      "rows": 399
+    },
+    "babeljs.io": {
+      "group": "babeljs.io",
+      "split": "train",
+      "category": "docs",
+      "rows": 410
+    },
+    "biomejs.dev": {
+      "group": "biomejs.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 313
+    },
+    "bitwarden.com": {
+      "group": "bitwarden.com",
+      "split": "train",
+      "category": "product",
+      "rows": 130
+    },
+    "bleepingcomputer.com": {
+      "group": "bleepingcomputer.com",
+      "split": "train",
+      "category": "news",
+      "rows": 9
     },
     "blog.cloudflare.com": {
       "group": "cloudflare.com",
@@ -37,6 +73,18 @@
       "category": "docs",
       "rows": 333
     },
+    "chakra-ui.com": {
+      "group": "chakra-ui.com",
+      "split": "train",
+      "category": "design",
+      "rows": 258
+    },
+    "cloudflare.com": {
+      "group": "cloudflare.com",
+      "split": "train",
+      "category": "design",
+      "rows": 9
+    },
     "code.visualstudio.com": {
       "group": "visualstudio.com",
       "split": "train",
@@ -49,11 +97,23 @@
       "category": "oss",
       "rows": 101
     },
+    "codesandbox.io": {
+      "group": "codesandbox.io",
+      "split": "train",
+      "category": "product",
+      "rows": 13
+    },
     "community.cloudflare.com": {
       "group": "cloudflare.com",
       "split": "train",
       "category": "community",
       "rows": 9
+    },
+    "contentful.com": {
+      "group": "contentful.com",
+      "split": "train",
+      "category": "design",
+      "rows": 163
     },
     "crates.io": {
       "group": "crates.io",
@@ -61,11 +121,23 @@
       "category": "docs",
       "rows": 245
     },
+    "cs50.harvard.edu": {
+      "group": "harvard.edu",
+      "split": "train",
+      "category": "gov-edu",
+      "rows": 180
+    },
     "curl.se": {
       "group": "curl.se",
       "split": "train",
       "category": "oss",
       "rows": 129
+    },
+    "cursor.com": {
+      "group": "cursor.com",
+      "split": "train",
+      "category": "product",
+      "rows": 201
     },
     "d3js.org": {
       "group": "d3js.org",
@@ -73,11 +145,29 @@
       "category": "docs",
       "rows": 1327
     },
+    "datatracker.ietf.org": {
+      "group": "ietf.org",
+      "split": "train",
+      "category": "gov-edu",
+      "rows": 2312
+    },
+    "date-fns.org": {
+      "group": "date-fns.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 1
+    },
     "developer.apple.com": {
       "group": "apple.com",
       "split": "train",
       "category": "docs",
-      "rows": 294
+      "rows": 498
+    },
+    "developer.hashicorp.com": {
+      "group": "hashicorp.com",
+      "split": "train",
+      "category": "design",
+      "rows": 163
     },
     "developer.mozilla.org": {
       "group": "mozilla.org",
@@ -107,13 +197,19 @@
       "group": "rust-lang.org",
       "split": "train",
       "category": "docs",
-      "rows": 2897
+      "rows": 3425
     },
     "docs.astro.build": {
       "group": "astro.build",
       "split": "train",
       "category": "docs",
-      "rows": 188
+      "rows": 2070
+    },
+    "docs.cypress.io": {
+      "group": "cypress.io",
+      "split": "train",
+      "category": "docs",
+      "rows": 708
     },
     "docs.deno.com": {
       "group": "deno.com",
@@ -155,19 +251,37 @@
       "group": "python.org",
       "split": "train",
       "category": "docs",
-      "rows": 1955
+      "rows": 4759
     },
     "docs.rs": {
       "group": "docs.rs",
       "split": "train",
       "category": "docs",
-      "rows": 148
+      "rows": 783
     },
     "docs.ruby-lang.org": {
       "group": "ruby-lang.org",
       "split": "train",
       "category": "docs",
       "rows": 2525
+    },
+    "docs.sentry.io": {
+      "group": "sentry.io",
+      "split": "train",
+      "category": "design",
+      "rows": 168
+    },
+    "docusaurus.io": {
+      "group": "docusaurus.io",
+      "split": "train",
+      "category": "product",
+      "rows": 276
+    },
+    "duckduckgo.com": {
+      "group": "duckduckgo.com",
+      "split": "train",
+      "category": "product",
+      "rows": 249
     },
     "esbuild.github.io": {
       "group": "esbuild.github.io",
@@ -181,17 +295,41 @@
       "category": "docs",
       "rows": 452
     },
+    "explained-from-first-principles.com": {
+      "group": "explained-from-first-principles.com",
+      "split": "train",
+      "category": "blog",
+      "rows": 235
+    },
     "fastapi.tiangolo.com": {
       "group": "tiangolo.com",
       "split": "train",
       "category": "docs",
       "rows": 309
     },
+    "fasterthanli.me": {
+      "group": "fasterthanli.me",
+      "split": "train",
+      "category": "blog",
+      "rows": 141
+    },
     "fedoraproject.org": {
       "group": "fedoraproject.org",
       "split": "train",
       "category": "oss",
       "rows": 136
+    },
+    "fonts.google.com": {
+      "group": "google.com",
+      "split": "train",
+      "category": "design",
+      "rows": 65
+    },
+    "freecodecamp.org": {
+      "group": "freecodecamp.org",
+      "split": "train",
+      "category": "gov-edu",
+      "rows": 272
     },
     "getbootstrap.com": {
       "group": "getbootstrap.com",
@@ -229,6 +367,18 @@
       "category": "docs",
       "rows": 1675
     },
+    "gobyexample.com": {
+      "group": "gobyexample.com",
+      "split": "test",
+      "category": "docs",
+      "rows": 100
+    },
+    "gohugo.io": {
+      "group": "gohugo.io",
+      "split": "train",
+      "category": "product",
+      "rows": 30
+    },
     "graphql.org": {
       "group": "graphql.org",
       "split": "train",
@@ -241,6 +391,24 @@
       "category": "docs",
       "rows": 3163
     },
+    "gwern.net": {
+      "group": "gwern.net",
+      "split": "test",
+      "category": "blog",
+      "rows": 623
+    },
+    "hono.dev": {
+      "group": "hono.dev",
+      "split": "test",
+      "category": "docs",
+      "rows": 403
+    },
+    "html.spec.whatwg.org": {
+      "group": "whatwg.org",
+      "split": "train",
+      "category": "gov-edu",
+      "rows": 1220
+    },
     "htmx.org": {
       "group": "htmx.org",
       "split": "train",
@@ -252,6 +420,12 @@
       "split": "train",
       "category": "docs",
       "rows": 36
+    },
+    "javascript.info": {
+      "group": "javascript.info",
+      "split": "test",
+      "category": "gov-edu",
+      "rows": 279
     },
     "jetbrains.com": {
       "group": "jetbrains.com",
@@ -270,6 +444,12 @@
       "split": "train",
       "category": "oss",
       "rows": 545
+    },
+    "kagi.com": {
+      "group": "kagi.com",
+      "split": "train",
+      "category": "product",
+      "rows": 380
     },
     "kde.org": {
       "group": "kde.org",
@@ -307,17 +487,65 @@
       "category": "docs",
       "rows": 292
     },
+    "learnxinyminutes.com": {
+      "group": "learnxinyminutes.com",
+      "split": "train",
+      "category": "gov-edu",
+      "rows": 2946
+    },
+    "lit.dev": {
+      "group": "lit.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 188
+    },
+    "loc.gov": {
+      "group": "loc.gov",
+      "split": "train",
+      "category": "gov-edu",
+      "rows": 9
+    },
+    "lucide.dev": {
+      "group": "lucide.dev",
+      "split": "test",
+      "category": "design",
+      "rows": 137
+    },
+    "lwn.net": {
+      "group": "lwn.net",
+      "split": "train",
+      "category": "news",
+      "rows": 273
+    },
+    "m3.material.io": {
+      "group": "material.io",
+      "split": "train",
+      "category": "design",
+      "rows": 196
+    },
     "meta.discourse.org": {
       "group": "discourse.org",
       "split": "train",
       "category": "community",
       "rows": 437
     },
+    "mochajs.org": {
+      "group": "mochajs.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 228
+    },
     "mongodb.com": {
       "group": "mongodb.com",
       "split": "test",
       "category": "docs",
-      "rows": 229
+      "rows": 364
+    },
+    "mui.com": {
+      "group": "mui.com",
+      "split": "train",
+      "category": "design",
+      "rows": 145
     },
     "neovim.io": {
       "group": "neovim.io",
@@ -349,11 +577,29 @@
       "category": "docs",
       "rows": 3767
     },
+    "nullprogram.com": {
+      "group": "nullprogram.com",
+      "split": "test",
+      "category": "blog",
+      "rows": 149
+    },
+    "nx.dev": {
+      "group": "nx.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 303
+    },
     "openstreetmap.org": {
       "group": "openstreetmap.org",
       "split": "train",
       "category": "oss",
       "rows": 63
+    },
+    "orm.drizzle.team": {
+      "group": "drizzle.team",
+      "split": "train",
+      "category": "docs",
+      "rows": 430
     },
     "palletsprojects.com": {
       "group": "palletsprojects.com",
@@ -367,11 +613,23 @@
       "category": "docs",
       "rows": 288
     },
+    "parceljs.org": {
+      "group": "parceljs.org",
+      "split": "test",
+      "category": "docs",
+      "rows": 161
+    },
     "pkg.go.dev": {
       "group": "go.dev",
       "split": "train",
       "category": "docs",
-      "rows": 2604
+      "rows": 5142
+    },
+    "planetscale.com": {
+      "group": "planetscale.com",
+      "split": "train",
+      "category": "design",
+      "rows": 112
     },
     "playwright.dev": {
       "group": "playwright.dev",
@@ -385,11 +643,23 @@
       "category": "docs",
       "rows": 112
     },
+    "polygon.com": {
+      "group": "polygon.com",
+      "split": "train",
+      "category": "news",
+      "rows": 464
+    },
     "postgresql.org": {
       "group": "postgresql.org",
       "split": "train",
       "category": "docs",
       "rows": 230
+    },
+    "preactjs.com": {
+      "group": "preactjs.com",
+      "split": "train",
+      "category": "docs",
+      "rows": 562
     },
     "prettier.io": {
       "group": "prettier.io",
@@ -397,11 +667,65 @@
       "category": "docs",
       "rows": 167
     },
+    "prisma.io": {
+      "group": "prisma.io",
+      "split": "train",
+      "category": "design",
+      "rows": 674
+    },
+    "producthunt.com": {
+      "group": "producthunt.com",
+      "split": "test",
+      "category": "design",
+      "rows": 9
+    },
+    "prometheus.io": {
+      "group": "prometheus.io",
+      "split": "train",
+      "category": "design",
+      "rows": 193
+    },
+    "propublica.org": {
+      "group": "propublica.org",
+      "split": "train",
+      "category": "news",
+      "rows": 422
+    },
+    "qwik.dev": {
+      "group": "qwik.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 214
+    },
+    "radix-ui.com": {
+      "group": "radix-ui.com",
+      "split": "train",
+      "category": "design",
+      "rows": 167
+    },
     "react.dev": {
       "group": "react.dev",
       "split": "train",
       "category": "docs",
-      "rows": 3450
+      "rows": 6146
+    },
+    "reactrouter.com": {
+      "group": "reactrouter.com",
+      "split": "train",
+      "category": "docs",
+      "rows": 306
+    },
+    "regex101.com": {
+      "group": "regex101.com",
+      "split": "train",
+      "category": "product",
+      "rows": 147
+    },
+    "render.com": {
+      "group": "render.com",
+      "split": "train",
+      "category": "design",
+      "rows": 457
     },
     "rollupjs.org": {
       "group": "rollupjs.org",
@@ -415,11 +739,29 @@
       "category": "oss",
       "rows": 228
     },
+    "rust-lang.github.io": {
+      "group": "rust-lang.github.io",
+      "split": "test",
+      "category": "docs",
+      "rows": 58
+    },
+    "sanity.io": {
+      "group": "sanity.io",
+      "split": "test",
+      "category": "design",
+      "rows": 241
+    },
     "scikit-learn.org": {
       "group": "scikit-learn.org",
       "split": "test",
       "category": "docs",
       "rows": 621
+    },
+    "shopify.dev": {
+      "group": "shopify.dev",
+      "split": "train",
+      "category": "design",
+      "rows": 191
     },
     "simonwillison.net": {
       "group": "simonwillison.net",
@@ -427,11 +769,35 @@
       "category": "blog",
       "rows": 728
     },
+    "squidfunk.github.io": {
+      "group": "squidfunk.github.io",
+      "split": "train",
+      "category": "product",
+      "rows": 167
+    },
+    "starlight.astro.build": {
+      "group": "astro.build",
+      "split": "train",
+      "category": "product",
+      "rows": 179
+    },
+    "storybook.js.org": {
+      "group": "js.org",
+      "split": "train",
+      "category": "design",
+      "rows": 285
+    },
     "svelte.dev": {
       "group": "svelte.dev",
       "split": "train",
       "category": "docs",
-      "rows": 197
+      "rows": 464
+    },
+    "swc.rs": {
+      "group": "swc.rs",
+      "split": "train",
+      "category": "docs",
+      "rows": 113
     },
     "swyx.io": {
       "group": "swyx.io",
@@ -439,17 +805,47 @@
       "category": "blog",
       "rows": 305
     },
+    "tanstack.com": {
+      "group": "tanstack.com",
+      "split": "train",
+      "category": "docs",
+      "rows": 175
+    },
+    "tc39.es": {
+      "group": "tc39.es",
+      "split": "test",
+      "category": "gov-edu",
+      "rows": 2015
+    },
     "threejs.org": {
       "group": "threejs.org",
       "split": "train",
       "category": "docs",
       "rows": 1503
     },
+    "trpc.io": {
+      "group": "trpc.io",
+      "split": "train",
+      "category": "docs",
+      "rows": 123
+    },
+    "typeorm.io": {
+      "group": "typeorm.io",
+      "split": "train",
+      "category": "docs",
+      "rows": 173
+    },
     "typescriptlang.org": {
       "group": "typescriptlang.org",
       "split": "train",
       "category": "docs",
-      "rows": 159
+      "rows": 2152
+    },
+    "vercel.com": {
+      "group": "vercel.com",
+      "split": "train",
+      "category": "design",
+      "rows": 586
     },
     "vite.dev": {
       "group": "vite.dev",
@@ -457,11 +853,35 @@
       "category": "docs",
       "rows": 534
     },
+    "vitepress.dev": {
+      "group": "vitepress.dev",
+      "split": "train",
+      "category": "product",
+      "rows": 134
+    },
+    "vitest.dev": {
+      "group": "vitest.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 496
+    },
     "vuejs.org": {
       "group": "vuejs.org",
       "split": "test",
       "category": "docs",
-      "rows": 487
+      "rows": 788
+    },
+    "webdriver.io": {
+      "group": "webdriver.io",
+      "split": "train",
+      "category": "docs",
+      "rows": 628
+    },
+    "webflow.com": {
+      "group": "webflow.com",
+      "split": "train",
+      "category": "design",
+      "rows": 358
     },
     "webkit.org": {
       "group": "webkit.org",
@@ -486,6 +906,18 @@
       "split": "train",
       "category": "docs",
       "rows": 1079
+    },
+    "zod.dev": {
+      "group": "zod.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 163
+    },
+    "zustand.docs.pmnd.rs": {
+      "group": "pmnd.rs",
+      "split": "train",
+      "category": "docs",
+      "rows": 213
     }
   }
 }

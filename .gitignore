@@ -16,3 +16,5 @@ docs/.run.lock
 web-ext-artifacts/
 collector/out/
 model/data/*.pkl
+# eval outputs (metrics.json and RESULTS.md stay tracked)
+eval/data/predictions.jsonl

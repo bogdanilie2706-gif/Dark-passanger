@@ -1,0 +1,81 @@
+"""Aggregate eval/data/predictions.jsonl: CIEDE2000 to the real dark theme + WCAG pass rate.
+
+    python eval/metrics.py [--in eval/data/predictions.jsonl]
+"""
+import argparse
+import json
+import sys
+from collections import defaultdict
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+import importlib.util  # model/metrics.py has the same module name as this file
+_spec = importlib.util.spec_from_file_location("model_metrics", ROOT / "model/metrics.py")
+_mm = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_mm)
+ciede2000, contrast, srgb_to_lab = _mm.ciede2000, _mm.contrast, _mm.srgb_to_lab
+
+METHODS = ["invertL", "baseline", "model"]
+PROPS = ["bg", "text", "link", "border"]
+
+
+def _rgb(c):
+    return np.asarray(c, dtype=float)[:3]
+
+
+def aggregate(rows, methods=METHODS):
+    """Per method: dE site-mean/mean/median, per-prop mean dE, WCAG pass rate (own bg), plus a light reference."""
+    res = {}
+    for m in methods:
+        de = np.array([float(ciede2000(srgb_to_lab(_rgb(r["pred"][m])), srgb_to_lab(_rgb(r["dark"])))) for r in rows])
+        sites = np.array([r["site"] for r in rows])
+        props = np.array([r["prop"] for r in rows])
+        txt = [r for r in rows if "bg" in r]
+        ok = [contrast(_rgb(r["pred"][m]), _rgb(r["bg"][m])) >= (3.0 if r["large"] else 4.5) for r in txt]
+        res[m] = {
+            "siteMean": float(np.mean([de[sites == s].mean() for s in np.unique(sites)])),
+            "mean": float(de.mean()),
+            "median": float(np.median(de)),
+            "perProp": {p: float(de[props == p].mean()) if (props == p).any() else None for p in PROPS},
+            "wcag": float(np.mean(ok)) if ok else None,
+        }
+    txt = [r for r in rows if "bg" in r]
+    ok = [contrast(_rgb(r["light"]), _rgb(r["bgLight"])) >= (3.0 if r["large"] else 4.5) for r in txt]
+    res["light (no theme)"] = {"wcag": float(np.mean(ok)) if ok else None}
+    return res
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--in", dest="inp", default=str(ROOT / "eval/data/predictions.jsonl"))
+    a = ap.parse_args(argv)
+    rows = [json.loads(l) for l in Path(a.inp).read_text(encoding="utf-8").splitlines() if l.strip()]
+    res = aggregate(rows)
+    model = json.loads((ROOT / "extension/model/model.json").read_text(encoding="utf-8"))
+    meta = {"sites": len({r["site"] for r in rows}), "rows": len(rows), "textRows": sum("bg" in r for r in rows),
+            "date": date.today().isoformat(), "model": f"{model.get('name')} {model.get('version')}"}
+    out = ROOT / "eval/data"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "metrics.json").write_text(json.dumps({"meta": meta, "methods": res}, indent=2), encoding="utf-8")
+
+    f = lambda v, d=2: "-" if v is None else f"{v:.{d}f}"
+    lines = ["# Offline evaluation (5.1a)", "",
+             "| method | site-mean ΔE | mean ΔE | median | bg | text | link | border | WCAG pass |", "|---|---|---|---|---|---|---|---|---|"]
+    for m, v in res.items():
+        if "mean" not in v:
+            lines.append(f"| {m} | - | - | - | - | - | - | - | {f(v['wcag'] * 100, 1)}% |")
+        else:
+            p = v["perProp"]
+            lines.append(f"| {m} | {f(v['siteMean'])} | {f(v['mean'])} | {f(v['median'])} | {f(p['bg'])} | {f(p['text'])} | {f(p['link'])} | {f(p['border'])} | {f(v['wcag'] * 100, 1)}% |")
+    lines += ["", f"Measured on {meta['sites']} hold-out sites, {meta['rows']} rows ({meta['textRows']} text/link rows for WCAG), {meta['date']}, model {meta['model']}.",
+              "ΔE = CIEDE2000 between the method's dark color and the site's real dark color (lower = closer to the designers' theme).",
+              "WCAG pass = text/link contrast against the method's own painted bg >= 4.5 (3.0 for large text)."]
+    (ROOT / "eval/RESULTS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    sys.stdout.buffer.write(("\n".join(lines) + "\n").encode("utf-8"))
+
+
+if __name__ == "__main__":
+    main()
