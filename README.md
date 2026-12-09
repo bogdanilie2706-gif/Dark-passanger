@@ -24,9 +24,9 @@ Hold-out evaluation on 26 sites the model never saw in training (`eval/RESULTS.m
 | Lightness inversion | 27.6 | 25.8 | 24.6 | 71.8% |
 | Rule-based baseline | 13.1 | 10.0 | 33.4 | 100% |
 | Dark Reader (default) | 11.4 | 9.8 | 21.4 | 97.2% |
-| **Dark Passenger** | **10.3** | **7.8** | **15.7** | **100%** |
+| **Dark Passenger** | **10.4** | **8.5** | **15.7** | **100%** |
 
-Dark Reader is still closer on the largest surfaces (page backgrounds weighted by area); that is the next thing to improve.
+Long paragraph text is deliberately a bit brighter than most designers make it (contrast 7:1 instead of 4.5:1), which costs a little ΔE. Dark Reader is still closer on the largest surfaces (page backgrounds weighted by area); that is the next thing to improve.
 
 ## Try it (development)
 
