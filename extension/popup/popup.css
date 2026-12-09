@@ -1,5 +1,5 @@
 body {
-  width: 260px;
+  width: 280px;
   margin: 0;
   padding: 14px;
   background: #1a1a1a;
@@ -11,3 +11,12 @@ h1 { font-size: 15px; margin: 0 0 10px; }
 .host.unavailable { color: #999; font-weight: normal; }
 .toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .toggle input:disabled + span { opacity: 0.5; }
+.status { font-size: 12px; color: #aaa; margin-bottom: 12px; }
+.tweak { margin: 14px 0; }
+.tweak label { display: block; font-size: 12px; margin-bottom: 6px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.row input[type=range] { flex: 1; min-width: 0; }
+button { background: #2b2b2b; color: #e6e6e6; border: 1px solid #444; border-radius: 4px; padding: 6px 10px; font: inherit; cursor: pointer; }
+button:disabled { opacity: 0.5; cursor: default; }
+button.link { background: none; border: none; color: #9ecbff; padding: 0; text-decoration: underline; font-size: 12px; }
+#regen { width: 100%; }

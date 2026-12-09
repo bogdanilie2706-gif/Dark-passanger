@@ -75,3 +75,39 @@ test('parseColor matches collector', () => {
   assert.deepStrictEqual(T.parseColor('transparent'), [0, 0, 0, 0]);
   assert.strictEqual(T.parseColor('lab(1 2 3)'), null);
 });
+
+test('withTweaks: no tweak returns same function', () => {
+  const f = () => ({ r: 1, g: 2, b: 3, a: 1 });
+  assert.strictEqual(T.withTweaks(f, null), f);
+  assert.strictEqual(T.withTweaks(f, {}), f);
+  assert.strictEqual(T.withTweaks(f, { bgL: 0 }), f);
+});
+
+test('withTweaks: lightens dark bg/border by ~bgL, leaves light untouched, keeps alpha', () => {
+  const inner = (role, rgba) => rgba;
+  const w = T.withTweaks(inner, { bgL: 0.05 });
+  const dark = { r: 30, g: 30, b: 34, a: 0.5 };
+  for (const role of ['bg', 'border']) {
+    const out = w(role, dark, {});
+    const dL = M.rgbToOklab([out.r, out.g, out.b])[0] - M.rgbToOklab([30, 30, 34])[0];
+    assert.ok(Math.abs(dL - 0.05) < 0.01, 'dL=' + dL);
+    assert.strictEqual(out.a, 0.5);
+  }
+  const light = { r: 240, g: 240, b: 240, a: 1 };
+  assert.deepStrictEqual(w('bg', light, {}), light);
+});
+
+test('withTweaks: negative bgL clamps at 0', () => {
+  const w = T.withTweaks((r, c) => c, { bgL: -0.1 });
+  const out = w('bg', { r: 5, g: 5, b: 5, a: 1 }, {});
+  assert.ok(M.rgbToOklab([out.r, out.g, out.b])[0] >= -0.001);
+  assert.ok(out.r <= 5);
+});
+
+test('withTweaks: text keeps contrast >= 4.5 against tweaked bg', () => {
+  const inner = (role, c) => (role === 'text' ? { r: 120, g: 120, b: 120, a: 1 } : c);
+  const w = T.withTweaks(inner, { bgL: 0.1 });
+  const bg = w('bg', { r: 40, g: 40, b: 40, a: 1 }, {});
+  const t = w('text', { r: 0, g: 0, b: 0, a: 1 }, { bg });
+  assert.ok(M.contrast([t.r, t.g, t.b], [bg.r, bg.g, bg.b]) >= 4.5);
+});

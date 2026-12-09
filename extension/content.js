@@ -34,9 +34,14 @@
   let hasMapping = false;
   let building = false;
 
-  function useMapping(mapping) {
-    DPApply.setMapFn(DPTheme.mapFnFromMapping(mapping, DPBaseline.mapColor), 'model');
-    hasMapping = true;
+  function currentMapFn(entry) {
+    const base = entry.mapping ? DPTheme.mapFnFromMapping(entry.mapping, DPBaseline.mapColor) : DPBaseline.mapColor;
+    return DPTheme.withTweaks(base, entry.manualTweaks);
+  }
+
+  function useEntry(entry) {
+    DPApply.setMapFn(currentMapFn(entry), entry.mapping ? 'model' : 'baseline');
+    hasMapping = !!entry.mapping;
   }
 
   function themeEnabled() {
@@ -108,9 +113,10 @@
     browser.runtime.sendMessage({ type: 'dp-build-mapping', rows }).then(async (res) => {
       if (!res || !res.mapping) return;
       const entry = await DPStorage.getSite(browser.storage.local, host, Date.now());
-      await DPStorage.setSite(browser.storage.local, host, { ...entry, mapping: res.mapping, modelVersion: res.version });
+      const next = { ...entry, mapping: res.mapping, modelVersion: res.version };
+      await DPStorage.setSite(browser.storage.local, host, next);
       if (entry.native === true || !themeEnabled()) return;
-      useMapping(res.mapping);
+      useEntry(next);
       DPApply.stopObserver();
       DPApply.applyBaseline(document, window);
       DPApply.applyIconRules(document, window).catch(() => {});
@@ -214,12 +220,10 @@
       decided = true;
       return;
     }
-    if (entry.mapping) {
-      try {
-        useMapping(entry.mapping);
-      } catch (e) {
-        hasMapping = false;
-      }
+    try {
+      useEntry(entry);
+    } catch (e) {
+      hasMapping = false;
     }
     // First visit: theme optimistically until detection decides.
     if (entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
@@ -237,6 +241,18 @@
       notNative = false;
       removeStyle();
       return;
+    }
+    const tweakKey = (e) => JSON.stringify((e && e.manualTweaks) || {});
+    if (newE && tweakKey(oldE) !== tweakKey(newE) && themeEnabled()) {
+      try {
+        useEntry(newE);
+        DPApply.stopObserver();
+        DPApply.applyBaseline(document, window);
+        DPApply.applyIconRules(document, window).catch(() => {});
+        DPApply.startObserver(document, window);
+      } catch (e) {
+        // ignore
+      }
     }
     const was = oldE ? oldE.enabled : undefined;
     const now = newE ? newE.enabled : undefined;

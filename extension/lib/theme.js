@@ -197,7 +197,26 @@
     };
   }
 
-  const api = { parseColor, collectRows, buildMapping, mapFnFromMapping, oklchClamp, ensureContrast };
+  /** Wrap mapFn with the user's manual tweaks (bgL: OKLab lightness shift of dark bg/border). */
+  function withTweaks(mapFn, tweaks) {
+    if (!tweaks || !tweaks.bgL) return mapFn;
+    const shift = tweaks.bgL;
+    return function (role, rgba, ctx) {
+      const out = mapFn(role, rgba, ctx);
+      if (role === 'text') {
+        if (!ctx || !ctx.bg) return out;
+        const rgb = ensureContrast([out.r, out.g, out.b], ctx.bg);
+        return { r: rgb[0], g: rgb[1], b: rgb[2], a: out.a };
+      }
+      if (role !== 'bg' && role !== 'border') return out;
+      const [L, a, b] = M.rgbToOklab([out.r, out.g, out.b]);
+      if (L >= 0.5) return out;
+      const rgb = M.oklabToRgb([Math.min(0.6, Math.max(0, L + shift)), a, b]);
+      return { r: rgb[0], g: rgb[1], b: rgb[2], a: out.a };
+    };
+  }
+
+  const api = { parseColor, collectRows, buildMapping, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
   if (inNode) module.exports = api;
   else root.DPTheme = api;
 })(typeof self !== 'undefined' ? self : this);

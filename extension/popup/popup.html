@@ -8,10 +8,19 @@
 <body>
   <h1>Dark Passenger</h1>
   <div id="host" class="host"></div>
+  <div id="status" class="status"></div>
   <label class="toggle">
     <input type="checkbox" id="enabled" disabled>
     <span>Dark theme on this site</span>
   </label>
+  <div class="tweak">
+    <label for="bgL">Background: darker &harr; lighter</label>
+    <div class="row">
+      <input type="range" id="bgL" min="-10" max="10" step="1" value="0" disabled>
+      <button type="button" id="reset" class="link" disabled>Reset</button>
+    </div>
+  </div>
+  <button type="button" id="regen" disabled>Regenerate theme</button>
   <script src="../lib/storage.js"></script>
   <script src="popup.js"></script>
 </body>
