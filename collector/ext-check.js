@@ -1,5 +1,5 @@
 // End-to-end check of the extension in the system Firefox (puppeteer-core, WebDriver BiDi).
-// Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark]
+// Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark] [--dyn-wait 300]
 // Visit 1 = detection path (no cache), visit 2 = cached path. Screenshots go to
 // out/<host>/ext-visit<N>-<ms>.png; prints data-dp-applied, #[data-dp-orig-style] and html bg per shot.
 import { mkdir } from 'node:fs/promises';
@@ -15,16 +15,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function parseArgs(argv) {
   const urls = [];
-  const opts = { shots: 3, out: path.join(__dirname, 'out'), scheme: 'light' };
+  const opts = { shots: 3, out: path.join(__dirname, 'out'), scheme: 'light', dynWait: 300 };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--shots') opts.shots = Math.min(SHOT_TIMES.length, Math.max(1, Number(argv[++i])));
     else if (a === '--out') opts.out = argv[++i];
     else if (a === '--scheme') opts.scheme = argv[++i];
+    else if (a === '--dyn-wait') opts.dynWait = Number(argv[++i]);
     else if (a.startsWith('--')) throw new Error(`Unknown option: ${a}`);
     else urls.push(a);
   }
-  if (!urls.length) throw new Error('Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark]');
+  if (!urls.length) throw new Error('Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark] [--dyn-wait 300]');
   if (!(opts.scheme in FIREFOX_SCHEME_PREF)) throw new Error('--scheme must be light or dark');
   return { urls, opts };
 }
@@ -55,7 +56,7 @@ const CHECK_DYN = `(() => {
   const ps = Array.from(document.querySelectorAll('#dp-dyn p'));
   const dark = ps.filter((p) => lum(getComputedStyle(p).backgroundColor) < 0.35).length;
   const lightText = ps.filter((p) => lum(getComputedStyle(p).color) > 0.5).length;
-  return { total: ps.length, dark, lightText, sample: ps.map((p) => getComputedStyle(p).backgroundColor).filter((v, i, a) => a.indexOf(v) === i).join(" / ") };
+  return { total: ps.length, dark, lightText, sample: ps.map((p) => getComputedStyle(p).backgroundColor).filter((v, i, a) => a.indexOf(v) === i).join(" / "), text: ps.map((p) => getComputedStyle(p).color).filter((v, i, a) => a.indexOf(v) === i).join(" / ") };
 })()`;
 
 async function probe(page) {
@@ -125,11 +126,11 @@ async function main() {
       // Dynamic content on the second (cached) visit.
       if (await probe(page).then((p) => p && p.applied)) {
         await page.evaluate(INJECT);
-        await sleep(300);
+        await sleep(opts.dynWait);
         const d = await page.evaluate(CHECK_DYN);
         const ok = d.total === 50 && d.dark === d.total && d.lightText === d.total;
         if (!ok) failed = true;
-        console.log(`  dynamic: ${ok ? 'PASS' : 'FAIL'} (dark bg ${d.dark}/${d.total}, light text ${d.lightText}/${d.total}, sample bg ${d.sample})`);
+        console.log(`  dynamic: ${ok ? 'PASS' : 'FAIL'} (dark bg ${d.dark}/${d.total}, light text ${d.lightText}/${d.total}, sample bg ${d.sample}, text ${d.text})`);
       } else {
         console.log('  dynamic: skipped (extension not applied on this site)');
       }
