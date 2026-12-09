@@ -279,7 +279,20 @@
 
     return withPaused(() => {
       // Elements we themed before (class/style changed): drop our overrides so we read their real look.
-      for (const el of elements) if (st.written.has(el)) restoreOwn(st, el);
+      // CSS transitions (e.g. Bootstrap buttons) would make the computed color report our previous
+      // *mapped* value right after removal, which then gets mapped again (colors drift on every
+      // re-theme, task 4.12). Freeze transitions on these elements until our new values are in.
+      const frozen = [];
+      for (const el of elements) {
+        if (!st.written.has(el)) continue;
+        restoreOwn(st, el);
+        if (el.style && !el.style.getPropertyValue('transition-property')) {
+          // Record the page's own style first, so a later revert never keeps our freeze.
+          el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+          el.style.setProperty('transition-property', 'none', 'important');
+          frozen.push(el);
+        }
+      }
 
       // Pass 1: read computed styles and decide the new values (no DOM writes).
       for (const el of elements) {
@@ -473,6 +486,15 @@
         }
       }
       if (html.getAttribute('data-dp-applied') !== currentLabel) html.setAttribute('data-dp-applied', currentLabel);
+      if (frozen.length) {
+        // Commit the new values with transitions still off, then give the page its transitions back.
+        for (const el of frozen) win.getComputedStyle(el).backgroundColor;
+        for (const el of frozen) {
+          el.style.removeProperty('transition-property');
+          if (el.getAttribute('style') !== null && el.getAttribute('style').trim() === '') el.removeAttribute('style');
+          if (!st.written.has(el)) delete el.dataset[ATTR];
+        }
+      }
       stats.overrides = overrides;
       stats.pseudoOverrides = pseudoOverrides;
       stats.uniqueColors = cache.size;
@@ -489,10 +511,22 @@
     if (!html || !body) {
       return { elements: 0, overrides: 0, uniqueColors: 0, bgImagesRemoved: 0, gradientsMapped: 0, ms: 0 };
     }
-    revertBaseline(doc);
-    getState(doc).htmlDone = true;
-    const all = withShadows(doc, [html, body].concat(Array.from(body.querySelectorAll('*'))));
-    return applyToElements(doc, win, all, mapFn);
+    stopObserver();
+    // A re-apply (e.g. baseline -> learned mapping) reverts our styles and reads the page again.
+    // With page transitions on, that read would return our old mapped colors (mapped twice, 4.12).
+    const freeze = doc.createElement('style');
+    freeze.textContent = '*,*::before,*::after{transition:none !important}';
+    html.appendChild(freeze);
+    try {
+      revertBaseline(doc);
+      getState(doc).htmlDone = true;
+      const all = withShadows(doc, [html, body].concat(Array.from(body.querySelectorAll('*'))));
+      const stats = applyToElements(doc, win, all, mapFn);
+      win.getComputedStyle(body).backgroundColor; // commit the new values before transitions return
+      return stats;
+    } finally {
+      freeze.remove();
+    }
   }
 
   // Undo our changes inside one root (document or shadow root).

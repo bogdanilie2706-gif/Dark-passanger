@@ -47,6 +47,7 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | Evaluate | `node eval/predict.js && model/.venv/Scripts/python.exe eval/metrics.py` |
 | Dark Reader comparison | `cd collector && node darkreader-pairs.js`, then `node eval/predict.js --pairs eval/data/darkreader-pairs.jsonl --out eval/data/predictions-dr.jsonl` and `eval/metrics.py --in … --append` |
 | End-to-end check in Firefox | `cd collector && node ext-check.js <url>` |
+| Re-theme stability check (4.12) | `cd collector && node retheme-check.js` |
 
 Tests: `cd extension && npm test`, `cd collector && npm test`, `cd model && .venv/Scripts/python.exe -m pytest`.
 

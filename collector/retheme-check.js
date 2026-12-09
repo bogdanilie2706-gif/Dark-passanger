@@ -1,0 +1,71 @@
+// Regression check for task 4.12: re-theming a subtree (e.g. Moodle toggles a class on <body>
+// while scrolling) must not change colors that were already themed. Bootstrap-style buttons with
+// `transition: background-color` used to drift darker on every re-theme (mapped twice).
+// Usage: node retheme-check.js   (exits 1 on drift)
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { findFirefox, FIREFOX_SCHEME_PREF } from './browsers.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const EXT_DIR = path.join(__dirname, '..', 'extension');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const PAGE = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>retheme</title><style>
+body{background:#fff;color:#212529;font:16px sans-serif}
+.btn{display:inline-block;padding:6px 12px;border:1px solid #0f6cbf;transition:color .15s,background-color .15s,border-color .15s}
+.btn-primary{background:#0f6cbf;color:#fff}
+.btn-light{background:#f8f9fa;color:#1d2125}
+.card{background:#f5f5f5;padding:8px;transition:background-color .3s}
+body.scrolled .note{font-weight:bold}
+</style></head><body><div class="card"><p>Course text</p>
+<a class="btn btn-primary" id="b1">Primary</a> <a class="btn btn-light" id="b2">Light</a>
+<p class="note">note</p></div></body></html>`;
+
+const READ = `(() => ['b1','b2'].map((id) => { const cs = getComputedStyle(document.getElementById(id)); return cs.backgroundColor + ' / ' + cs.color; })
+  .concat(getComputedStyle(document.querySelector('.card')).backgroundColor))()`;
+
+async function main() {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(PAGE);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const { default: puppeteer } = await import('puppeteer-core');
+  const browser = await puppeteer.launch({
+    browser: 'firefox',
+    executablePath: findFirefox(),
+    headless: true,
+    extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF.light },
+  });
+  let ok = true;
+  try {
+    await browser.installExtension(EXT_DIR);
+    const page = await browser.newPage();
+    await page.goto(url, { waitUntil: 'load' });
+    await sleep(1500);
+    const applied = await page.evaluate(`document.documentElement.getAttribute('data-dp-applied')`);
+    const first = await page.evaluate(READ);
+    console.log('applied:', applied, '\ninitial:', first.join(' | '));
+    if (!applied) ok = false;
+    for (let i = 1; i <= 5; i++) {
+      await page.evaluate(`document.body.classList.toggle('scrolled')`);
+      await sleep(400);
+      const now = await page.evaluate(READ);
+      const same = now.every((v, k) => v === first[k]);
+      console.log(`toggle ${i}: ${same ? 'same' : 'CHANGED ' + now.join(' | ')}`);
+      if (!same) ok = false;
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  console.log(ok ? 'PASS' : 'FAIL');
+  process.exit(ok ? 0 : 1);
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
