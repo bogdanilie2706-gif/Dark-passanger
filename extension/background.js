@@ -23,7 +23,7 @@ async function invalidateStale() {
     const res = await browser.storage.local.get('sites');
     const sites = (res && res.sites) || {};
     const out = {};
-    for (const host of Object.keys(sites)) out[host] = DPStorage.invalidateForModel(sites[host], model.version);
+    for (const host of Object.keys(sites)) out[host] = DPStorage.invalidateForModel(sites[host], DPTheme.mappingVersion(model));
     await browser.storage.local.set({ sites: out });
   } catch (e) {
     // Model unavailable: keep what is stored.

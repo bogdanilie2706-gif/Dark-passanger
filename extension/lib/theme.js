@@ -139,6 +139,10 @@
 
   const keyOf = (prop, light) => prop + '|' + light.join(',');
 
+  // Bump when buildMapping's logic changes, so cached per-site mappings are rebuilt (like a new model).
+  const MAPPING_REV = 2; // 2: page canvas surface + layout separation (4.9)
+  const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
+
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
   // How rows using the same light color are combined: 'uniform' (plain mean), 'area' (big surfaces
   // dominate, e.g. a page background over small inputs of the same color), 'sqrtArea' (in between).
@@ -161,6 +165,21 @@
       if (!e) { e = [0, 0, 0, 0]; acc.set(k, e); lightOf.set(k, row.light); }
       e[0] += w * lab[0]; e[1] += w * lab[1]; e[2] += w * lab[2]; e[3] += w;
     }
+    // The page canvas (html/body bg, or white when both are transparent) is not a row when body has
+    // no opaque bg of its own: its color was then mapped by the baseline or by small elements of the
+    // same color (HN: white inputs -> near-black page). Add it as one full-viewport surface (4.9).
+    const canvas = opts.canvas === false ? null : pageCanvasRow(rows);
+    if (canvas) {
+      const k = keyOf('bg', canvas.light);
+      const body = rows.some((r) => r.prop === 'bg' && r.ctx && r.ctx.depth === 0 && keyOf('bg', r.light) === k);
+      if (!body) {
+        const lab = M.predictVector(model, M.features(canvas, pal));
+        const w = weightOf(canvas);
+        let e = acc.get(k);
+        if (!e) { e = [0, 0, 0, 0]; acc.set(k, e); lightOf.set(k, canvas.light); }
+        e[0] += w * lab[0]; e[1] += w * lab[1]; e[2] += w * lab[2]; e[3] += w;
+      }
+    }
     const mapping = {};
     for (const [k, e] of acc) {
       const L = e[0] / e[3];
@@ -174,7 +193,88 @@
         mapping[k] = M.oklabToRgb([L, a, b]);
       }
     }
-    return { version: model.version, mapping, palette: pal, rows: rows.length };
+    if (opts.separate !== false) separateSurfaces(mapping, rows);
+    return { version: mappingVersion(model), mapping, palette: pal, rows: rows.length };
+  }
+
+  /** Synthetic bg row for the page canvas, from the shallowest rows' parent bg (null if no rows). */
+  function pageCanvasRow(rows) {
+    let top = null;
+    for (const r of rows) if (r.ctx && (!top || (r.ctx.depth || 0) < (top.ctx.depth || 0))) top = r;
+    if (!top || !top.ctx.parentBgLight) return null;
+    const base = top.ctx.parentBgLight;
+    if (base[3] !== undefined && base[3] < 1) return null;
+    return {
+      prop: 'bg',
+      light: base,
+      ctx: { ...top.ctx, bgLight: base, parentBgLight: base, areaFrac: 1, depth: 0, tag: 'body',
+        fontSize: 16, fontWeight: 400, isLink: false, isButton: false, isHeading: false, isInput: false, hasText: false },
+    };
+  }
+
+  // Layout separation (4.9): designers' dark themes keep big nested surfaces apart and make the inner
+  // one lighter ("elevation"): in the training data, for nested light surfaces (L >= 0.85) covering
+  // >= 5% of the viewport, the inner dark bg is lighter in 68% of pairs (median gap +0.045 OKLab L).
+  // The model maps similar light grays (HN: white page, #f6f6ef table) to the same dark gray, or
+  // flips them. Enforce inner >= outer + SEP_GAP: first darken the outer one (not below SEP_FLOOR),
+  // then lighten the inner one. Strongest (largest) pairs first; hue and chroma are kept.
+  // Near black an OKLab step of 0.03-0.08 is invisible on a real screen (HN: black page, rgb(5,1,1)
+  // table), so the inner surface is also lifted to at least SEP_INNER_MIN (about #141414).
+  const SEP_GAP = 0.03;
+  const SEP_INNER_MIN = 0.17;
+  const SEP_FLOOR = 0.14;
+  const SEP_MIN_AREA = 0.05;
+  const SEP_LIGHT_MIN = 0.85;
+
+  function separateSurfaces(mapping, rows) {
+    const edges = new Map();
+    for (const r of rows) {
+      if (r.prop !== 'bg' || !r.ctx || (r.ctx.areaFrac || 0) < SEP_MIN_AREA) continue;
+      const p = r.ctx.parentBgLight;
+      if (!p || (r.light[3] !== undefined && r.light[3] < 1)) continue;
+      const ck = keyOf('bg', r.light);
+      const pk = keyOf('bg', p);
+      if (ck === pk || !mapping[ck] || !mapping[pk]) continue;
+      if (M.rgbToOklab(r.light)[0] < SEP_LIGHT_MIN || M.rgbToOklab(p)[0] < SEP_LIGHT_MIN) continue;
+      const k = pk + '>' + ck;
+      const e = edges.get(k) || { pk, ck, w: 0 };
+      e.w = Math.max(e.w, r.ctx.areaFrac);
+      edges.set(k, e);
+    }
+    // A pair seen both ways (A in B and B in A) has no clear order: keep only the stronger direction.
+    const list = [...edges.values()].filter((e) => {
+      const rev = edges.get(e.ck + '>' + e.pk);
+      return !rev || e.w > rev.w || (e.w === rev.w && e.pk < e.ck);
+    }).sort((x, y) => y.w - x.w);
+    // Moving a near-neutral surface: take hue and (at most) chroma from its light color, so a lifted
+    // near-black does not turn into a visible tint (HN: rgb(5,1,1) -> rgb(23,12,12) brown-red).
+    const setL = (k, L) => {
+      const [, a, b] = M.rgbToOklab(mapping[k]);
+      let C = Math.hypot(a, b);
+      let h = Math.atan2(b, a);
+      const ll = M.rgbToOklab(k.slice(3).split(',').map(Number));
+      const lc = Math.hypot(ll[1], ll[2]);
+      if (lc <= CHROMA_ACCENT && L > M.rgbToOklab(mapping[k])[0]) {
+        C = Math.min(C, lc);
+        h = Math.atan2(ll[2], ll[1]);
+      }
+      mapping[k] = oklchClamp(L, C, h);
+    };
+    for (let pass = 0; pass < 3; pass++) {
+      let changed = false;
+      for (const { pk, ck } of list) {
+        const Lp = M.rgbToOklab(mapping[pk])[0];
+        const Lc = M.rgbToOklab(mapping[ck])[0];
+        if (Lc + 0.002 >= Math.max(Lp + SEP_GAP, SEP_INNER_MIN)) continue;
+        const down = Math.min(Lp + SEP_GAP - Lc, Lp - SEP_FLOOR);
+        const Lp2 = down > 0 ? Lp - down : Lp;
+        if (down > 0) setL(pk, Lp2);
+        const Lc2 = Math.max(Lc, Lp2 + SEP_GAP, SEP_INNER_MIN);
+        if (Lc2 > Lc + 0.002) setL(ck, Math.min(0.6, Lc2));
+        changed = true;
+      }
+      if (!changed) break;
+    }
   }
 
   /** Raise (dark bg) or lower (light bg) OKLCH lightness of rgb until contrast with bg >= 4.5. */
@@ -233,7 +333,7 @@
     };
   }
 
-  const api = { BODY_CONTRAST, textTarget, parseColor, collectRows, buildMapping, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
+  const api = { BODY_CONTRAST, textTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
   if (inNode) module.exports = api;
   else root.DPTheme = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -22,7 +22,8 @@ const hueDeg = (rgb) => {
 
 test('buildMapping: dark bg, light text, link keeps hue', () => {
   const r = T.buildMapping(model, rows);
-  assert.strictEqual(r.version, model.version);
+  assert.strictEqual(r.version, T.mappingVersion(model));
+  assert.ok(r.version.startsWith(model.version));
   assert.strictEqual(r.rows, 4);
   for (const k of ['bg|255,255,255,1', 'text|0,0,0,1', 'link|3,102,214,1', 'border|221,221,221,1']) {
     assert.ok(r.mapping[k], k);
@@ -144,4 +145,54 @@ test('isBodyText: paragraph yes, short/bold/link/heading no', () => {
   assert.strictEqual(A.isBodyText(el('a', long), cs()), false);
   assert.strictEqual(A.isBodyText(el('h2', long), cs('22px')), false);
   assert.strictEqual(A.isBodyText(el('p', long), cs('12px')), false);
+});
+
+// ---- 4.9 layout separation ----
+const Lof = (rgb) => M.rgbToOklab(rgb)[0];
+const sepRows = (childLight, area = 0.6, parent = [255, 255, 255, 1]) => [
+  { prop: 'bg', light: childLight, ctx: ctx({ areaFrac: area, depth: 2, parentBgLight: parent, bgLight: childLight }) },
+];
+
+test('separateSurfaces: inner big surface ends lighter than the page by the gap', () => {
+  const mapping = { 'bg|255,255,255,1': [40, 40, 40], 'bg|246,246,239,1': [40, 40, 40] };
+  T.separateSurfaces(mapping, sepRows([246, 246, 239, 1]));
+  const gap = Lof(mapping['bg|246,246,239,1']) - Lof(mapping['bg|255,255,255,1']);
+  assert.ok(gap >= 0.028, 'gap ' + gap);
+  // The page was darkened (not the content lifted) because it was above the floor.
+  assert.ok(Lof(mapping['bg|255,255,255,1']) < Lof([40, 40, 40]));
+});
+
+test('separateSurfaces: near-black page lifts the inner surface to a visible, neutral gray', () => {
+  const mapping = { 'bg|255,255,255,1': [0, 0, 0], 'bg|246,246,239,1': [5, 1, 1] };
+  T.separateSurfaces(mapping, sepRows([246, 246, 239, 1]));
+  const inner = mapping['bg|246,246,239,1'];
+  assert.ok(Lof(inner) >= 0.165, 'L ' + Lof(inner));
+  assert.ok(Math.max(...inner) - Math.min(...inner) <= 6, 'no red tint: ' + inner);
+  assert.deepStrictEqual(mapping['bg|255,255,255,1'], [0, 0, 0]);
+});
+
+test('separateSurfaces: small, dark or already separated surfaces are left alone', () => {
+  const m1 = { 'bg|255,255,255,1': [40, 40, 40], 'bg|246,246,239,1': [40, 40, 40] };
+  T.separateSurfaces(m1, sepRows([246, 246, 239, 1], 0.01));
+  assert.deepStrictEqual(m1['bg|246,246,239,1'], [40, 40, 40]);
+  const m2 = { 'bg|255,255,255,1': [40, 40, 40], 'bg|30,30,30,1': [60, 60, 60] };
+  T.separateSurfaces(m2, sepRows([30, 30, 30, 1]));
+  assert.deepStrictEqual(m2['bg|255,255,255,1'], [40, 40, 40]);
+  const m3 = { 'bg|255,255,255,1': [30, 30, 30], 'bg|246,246,239,1': [60, 60, 60] };
+  T.separateSurfaces(m3, sepRows([246, 246, 239, 1]));
+  assert.deepStrictEqual(m3, { 'bg|255,255,255,1': [30, 30, 30], 'bg|246,246,239,1': [60, 60, 60] });
+});
+
+test('buildMapping: transparent body -> the white canvas is mapped as a page surface', () => {
+  // Only a tiny white input and a big #f6f6ef table: the canvas key exists and the table is lighter.
+  const r = T.buildMapping(model, [
+    { prop: 'bg', light: [255, 255, 255, 1], ctx: ctx({ areaFrac: 0.001, depth: 6, tag: 'input', isInput: true, bgLight: [255, 255, 255, 1] }) },
+    { prop: 'bg', light: [246, 246, 239, 1], ctx: ctx({ areaFrac: 1.2, depth: 1, tag: 'table', bgLight: [246, 246, 239, 1] }) },
+    { prop: 'text', light: [0, 0, 0, 1], ctx: ctx({ depth: 5, tag: 'span', hasText: true, bgLight: [246, 246, 239, 1], parentBgLight: [246, 246, 239, 1] }) },
+  ]);
+  const page = r.mapping['bg|255,255,255,1'];
+  const table = r.mapping['bg|246,246,239,1'];
+  assert.ok(page && table);
+  assert.ok(Lof(table) >= Lof(page) + 0.028, `table ${table} page ${page}`);
+  assert.ok(T.pageCanvasRow([]) === null);
 });
