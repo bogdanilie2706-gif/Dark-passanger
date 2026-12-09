@@ -24,9 +24,9 @@ Hold-out evaluation on 26 sites the model never saw in training (`eval/RESULTS.m
 | Lightness inversion | 27.6 | 25.8 | 24.6 | 71.8% |
 | Rule-based baseline | 13.1 | 10.0 | 33.4 | 100% |
 | Dark Reader (default) | 11.4 | 9.8 | 21.4 | 97.2% |
-| **Dark Passenger** | **10.4** | **8.5** | **15.7** | **100%** |
+| **Dark Passenger** | **10.3** | **8.4** | **15.7** | **100%** |
 
-Long paragraph text is deliberately a bit brighter than most designers make it (contrast 7:1 instead of 4.5:1), which costs a little ΔE. Dark Reader is still closer on the largest surfaces (page backgrounds weighted by area); that is the next thing to improve.
+Long paragraph text is deliberately a bit brighter than most designers make it (contrast 7:1 instead of 4.5:1), which costs a little ΔE. Dark Reader is still a bit closer on the largest surfaces (page backgrounds weighted by area: ΔE 7.2 vs 8.0, was 9.2 before the big-surface prior); that is the next thing to improve.
 
 ## Try it (development)
 
@@ -48,6 +48,7 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | Dark Reader comparison | `cd collector && node darkreader-pairs.js`, then `node eval/predict.js --pairs eval/data/darkreader-pairs.jsonl --out eval/data/predictions-dr.jsonl` and `eval/metrics.py --in … --append` |
 | End-to-end check in Firefox | `cd collector && node ext-check.js <url>` |
 | Re-theme stability check (4.12) | `cd collector && node retheme-check.js` |
+| Big background surfaces, light → mapped dark | `cd collector && node bg-probe.js <url>` |
 
 Tests: `cd extension && npm test`, `cd collector && npm test`, `cd model && .venv/Scripts/python.exe -m pytest`.
 

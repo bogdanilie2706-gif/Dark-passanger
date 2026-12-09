@@ -140,7 +140,7 @@
   const keyOf = (prop, light) => prop + '|' + light.join(',');
 
   // Bump when buildMapping's logic changes, so cached per-site mappings are rebuilt (like a new model).
-  const MAPPING_REV = 2; // 2: page canvas surface + layout separation (4.9)
+  const MAPPING_REV = 3; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -151,6 +151,14 @@
     area: (r) => Math.max((r.ctx && r.ctx.areaFrac) || 0, 1e-4),
     sqrtArea: (r) => Math.sqrt(Math.max((r.ctx && r.ctx.areaFrac) || 0, 1e-4)),
   };
+
+  // Big light surfaces (page and content backgrounds, 5.1f): the model's lightness for them varies a
+  // lot between sites, while designers keep them in a narrow band. Shrink toward the band's center:
+  // L = target + keep * (L - target). null = off. target = median dark L of designers' surfaces
+  // covering >= half the viewport in the training data (0.223). keep 0.3 (not 0) so the model still
+  // moves the shade per site (owner decision); minArea 0.1 was best of 0.1/0.3/0.5 on the hold-out
+  // set: "bg by area" 9.25 -> 8.21, site-mean dE 10.44 -> 10.34 (see DECISIONS.md, 2026-12-10).
+  const BIG = { minArea: 0.1, lightMin: 0.85, target: 0.22, keep: 0.3 };
 
   function buildMapping(model, rows, opts = {}) {
     const weightOf = WEIGHTS[opts.weight || DEFAULT_WEIGHT];
@@ -180,13 +188,33 @@
         e[0] += w * lab[0]; e[1] += w * lab[1]; e[2] += w * lab[2]; e[3] += w;
       }
     }
+    // Biggest surface per color (viewport fractions), for the big-surface prior below.
+    const bigArea = new Map();
+    for (const r of rows) {
+      if (r.prop !== 'bg' || !r.ctx) continue;
+      const k = keyOf('bg', r.light);
+      bigArea.set(k, Math.max(bigArea.get(k) || 0, r.ctx.areaFrac || 0));
+    }
+    if (canvas) bigArea.set(keyOf('bg', canvas.light), Math.max(bigArea.get(keyOf('bg', canvas.light)) || 0, 1));
+    const big = opts.big === undefined ? BIG : opts.big;
     const mapping = {};
     for (const [k, e] of acc) {
-      const L = e[0] / e[3];
-      const a = e[1] / e[3];
-      const b = e[2] / e[3];
+      let L = e[0] / e[3];
+      let a = e[1] / e[3];
+      let b = e[2] / e[3];
       const ll = M.rgbToOklab(lightOf.get(k));
       const lc = Math.hypot(ll[1], ll[2]);
+      if (big && (bigArea.get(k) || 0) >= big.minArea && ll[0] >= big.lightMin) {
+        const L2 = big.target + big.keep * (L - big.target);
+        // A lifted near-black keeps an invisible tint that becomes visible (HN: rgb(25,14,13)):
+        // like separateSurfaces, take hue and at most the chroma of the light color.
+        if (L2 > L && lc <= CHROMA_ACCENT) {
+          const C = Math.min(Math.hypot(a, b), lc);
+          a = C * Math.cos(Math.atan2(ll[2], ll[1]));
+          b = C * Math.sin(Math.atan2(ll[2], ll[1]));
+        }
+        L = L2;
+      }
       if (lc > CHROMA_ACCENT) {
         mapping[k] = oklchClamp(L, lc, Math.atan2(ll[2], ll[1]));
       } else {

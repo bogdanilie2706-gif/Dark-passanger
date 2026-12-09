@@ -119,7 +119,7 @@ test('buildMapping: area weighting lets the big surface dominate a shared color'
   const all = [big, ...small];
   const pal = M.sitePalette(all);
   const bigL = M.predictVector(model, M.features(big, pal))[0];
-  const L = (w) => M.rgbToOklab(T.buildMapping(model, all, { weight: w }).mapping['bg|255,255,255,1'])[0];
+  const L = (w) => M.rgbToOklab(T.buildMapping(model, all, { weight: w, big: null, canvas: false, separate: false }).mapping['bg|255,255,255,1'])[0];
   assert.ok(Math.abs(L('area') - bigL) < 0.01, `area-weighted L ${L('area')} vs big ${bigL}`);
   assert.ok(Math.abs(L('area') - bigL) <= Math.abs(L('uniform') - bigL));
 });
@@ -195,4 +195,18 @@ test('buildMapping: transparent body -> the white canvas is mapped as a page sur
   assert.ok(page && table);
   assert.ok(Lof(table) >= Lof(page) + 0.028, `table ${table} page ${page}`);
   assert.ok(T.pageCanvasRow([]) === null);
+});
+
+// ---- 5.1f big-surface prior ----
+test('buildMapping: big light surfaces are pulled toward the designers\' page shade, small ones are not', () => {
+  const mk = (area, tag) => ({ prop: 'bg', light: [250, 250, 250, 1], ctx: ctx({ areaFrac: area, depth: 1, tag, bgLight: [250, 250, 250, 1] }) });
+  const off = T.buildMapping(model, [mk(0.8, 'main')], { big: null, separate: false, canvas: false });
+  const on = T.buildMapping(model, [mk(0.8, 'main')], { separate: false, canvas: false });
+  const Loff = Lof(off.mapping['bg|250,250,250,1']);
+  const Lon = Lof(on.mapping['bg|250,250,250,1']);
+  assert.ok(Math.abs(Lon - 0.22) <= Math.abs(Loff - 0.22) + 1e-3, `on ${Lon} off ${Loff}`);
+  assert.ok(Lon > Loff, `model predicts near black here; the prior lifts it: ${Lon} > ${Loff}`);
+  const small = T.buildMapping(model, [mk(0.02, 'div')], { separate: false, canvas: false });
+  const smallOff = T.buildMapping(model, [mk(0.02, 'div')], { big: null, separate: false, canvas: false });
+  assert.deepStrictEqual(small.mapping, smallOff.mapping);
 });

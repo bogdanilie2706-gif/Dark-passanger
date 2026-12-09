@@ -43,7 +43,8 @@ const out = [];
 for (const [site, srows] of bySite) {
   // The extension sees rows without the dark field.
   const visible = srows.map(({ dark, darkreader, darkreaderBg, ...rest }) => rest);
-  const mapping = theme.buildMapping(model, visible, { weight: opt('weight', undefined) });
+  // --map-opts '{"big":{...}}' overrides buildMapping options (experiments).
+  const mapping = theme.buildMapping(model, visible, { weight: opt('weight', undefined), ...JSON.parse(opt('map-opts', '{}')) });
   const methods = {
     invertL: (role, c) => obj([...invertL([c.r, c.g, c.b]), c.a]),
     baseline: baseline.mapColor,
