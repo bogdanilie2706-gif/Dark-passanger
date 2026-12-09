@@ -1,7 +1,7 @@
 // Collect (light color, context) -> dark color pairs per element for verified native-dark sites.
 // node pairs.js [--limit N] [--concurrency 2] [--browser chromium|firefox] [--out data/pairs.jsonl] [--sites sites.json]
 import { readFileSync, appendFileSync, existsSync, mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import path, { dirname } from 'node:path';
 import { openPage } from './browsers.js';
 import { robotsAllows } from './robots.js';
 import { buildRows, siteHost } from './pairs-lib.js';
@@ -151,4 +151,4 @@ async function main() {
   await Promise.all(Array.from({ length: Math.max(1, conc) }, worker));
 }
 
-if (process.argv[1]?.endsWith('pairs.js')) await main();
+if (process.argv[1] && path.basename(process.argv[1]) === 'pairs.js') await main();
