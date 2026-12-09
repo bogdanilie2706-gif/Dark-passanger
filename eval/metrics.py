@@ -35,7 +35,14 @@ def aggregate(rows, methods=METHODS):
         props = np.array([r["prop"] for r in rows])
         txt = [r for r in rows if "bg" in r]
         ok = [contrast(_rgb(r["pred"][m]), _rgb(r["bg"][m])) >= (3.0 if r["large"] else 4.5) for r in txt]
+        # Backgrounds weighted by on-screen area (capped at one viewport), mean over sites:
+        # how far off the surfaces you actually look at are.
+        isbg = props == "bg"
+        w = np.array([min(r.get("area", 0) or 0, 1.0) + 1e-4 for r in rows])
+        bg_sites = [s for s in np.unique(sites[isbg])]
+        bg_area = [np.average(de[isbg & (sites == s)], weights=w[isbg & (sites == s)]) for s in bg_sites]
         res[m] = {
+            "bgAreaSiteMean": float(np.mean(bg_area)) if bg_area else None,
             "siteMean": float(np.mean([de[sites == s].mean() for s in np.unique(sites)])),
             "mean": float(de.mean()),
             "median": float(np.median(de)),
@@ -67,14 +74,15 @@ def main(argv=None):
 
     f = lambda v, d=2: "-" if v is None else f"{v:.{d}f}"
     lines = [("## " if a.append else "# ") + a.title, "",
-             "| method | site-mean ΔE | mean ΔE | median | bg | text | link | border | WCAG pass |", "|---|---|---|---|---|---|---|---|---|"]
+             "| method | site-mean ΔE | mean ΔE | median | bg | bg by area | text | link | border | WCAG pass |", "|---|---|---|---|---|---|---|---|---|---|"]
     for m, v in res.items():
         if "mean" not in v:
-            lines.append(f"| {m} | - | - | - | - | - | - | - | {f(v['wcag'] * 100, 1)}% |")
+            lines.append(f"| {m} | - | - | - | - | - | - | - | - | {f(v['wcag'] * 100, 1)}% |")
         else:
             p = v["perProp"]
-            lines.append(f"| {m} | {f(v['siteMean'])} | {f(v['mean'])} | {f(v['median'])} | {f(p['bg'])} | {f(p['text'])} | {f(p['link'])} | {f(p['border'])} | {f(v['wcag'] * 100, 1)}% |")
+            lines.append(f"| {m} | {f(v['siteMean'])} | {f(v['mean'])} | {f(v['median'])} | {f(p["bg"])} | {f(v["bgAreaSiteMean"])} | {f(p["text"])} | {f(p['link'])} | {f(p['border'])} | {f(v['wcag'] * 100, 1)}% |")
     lines += ["", f"Measured on {meta['sites']} hold-out sites, {meta['rows']} rows ({meta['textRows']} text/link rows for WCAG), {meta['date']}, model {meta['model']}.",
+              "bg by area = background ΔE weighted by on-screen area (capped at one viewport), averaged over sites: the surfaces you actually look at.",
               "ΔE = CIEDE2000 between the method's dark color and the site's real dark color (lower = closer to the designers' theme).",
               "WCAG pass = text/link contrast against the method's own painted bg >= 4.5 (3.0 for large text)."]
     md = ROOT / "eval/RESULTS.md"

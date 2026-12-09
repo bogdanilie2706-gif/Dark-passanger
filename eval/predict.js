@@ -43,7 +43,7 @@ const out = [];
 for (const [site, srows] of bySite) {
   // The extension sees rows without the dark field.
   const visible = srows.map(({ dark, darkreader, darkreaderBg, ...rest }) => rest);
-  const mapping = theme.buildMapping(model, visible);
+  const mapping = theme.buildMapping(model, visible, { weight: opt('weight', undefined) });
   const methods = {
     invertL: (role, c) => obj([...invertL([c.r, c.g, c.b]), c.a]),
     baseline: baseline.mapColor,
@@ -68,7 +68,7 @@ for (const [site, srows] of bySite) {
       pred.darkreader = r.darkreader.slice(0, 3);
       if (isText) bg.darkreader = (r.darkreaderBg || [0, 0, 0]).slice(0, 3);
     }
-    const rec = { site, category: r.category, prop: r.prop, light: r.light, dark: r.dark, bgLight, large: fs_ >= 24 || (fs_ >= 18.66 && fw >= 700), pred };
+    const rec = { site, category: r.category, prop: r.prop, light: r.light, dark: r.dark, bgLight, area: ctx.areaFrac || 0, large: fs_ >= 24 || (fs_ >= 18.66 && fw >= 700), pred };
     if (isText) rec.bg = bg;
     out.push(rec);
   }

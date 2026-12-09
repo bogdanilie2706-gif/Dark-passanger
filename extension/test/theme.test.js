@@ -111,3 +111,14 @@ test('withTweaks: text keeps contrast >= 4.5 against tweaked bg', () => {
   const t = w('text', { r: 0, g: 0, b: 0, a: 1 }, { bg });
   assert.ok(M.contrast([t.r, t.g, t.b], [bg.r, bg.g, bg.b]) >= 4.5);
 });
+
+test('buildMapping: area weighting lets the big surface dominate a shared color', () => {
+  const big = { prop: 'bg', light: [255, 255, 255, 1], ctx: ctx({ areaFrac: 40, depth: 1, tag: 'div' }) };
+  const small = Array.from({ length: 20 }, () => ({ prop: 'bg', light: [255, 255, 255, 1], ctx: ctx({ areaFrac: 0.002, depth: 12, tag: 'input', isInput: true }) }));
+  const all = [big, ...small];
+  const pal = M.sitePalette(all);
+  const bigL = M.predictVector(model, M.features(big, pal))[0];
+  const L = (w) => M.rgbToOklab(T.buildMapping(model, all, { weight: w }).mapping['bg|255,255,255,1'])[0];
+  assert.ok(Math.abs(L('area') - bigL) < 0.01, `area-weighted L ${L('area')} vs big ${bigL}`);
+  assert.ok(Math.abs(L('area') - bigL) <= Math.abs(L('uniform') - bigL));
+});

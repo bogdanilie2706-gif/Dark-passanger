@@ -7,6 +7,7 @@
   const M = inNode ? require('./model.js') : root.DPModel;
 
   const CHROMA_ACCENT = 0.04;
+  const DEFAULT_WEIGHT = 'area'; // eval: site-mean dE 11.82 (uniform) -> 10.67 (area), see DECISIONS.md
   const MIN_CONTRAST = 4.5;
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE', 'BR', 'WBR']);
 
@@ -138,16 +139,26 @@
   const keyOf = (prop, light) => prop + '|' + light.join(',');
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
-  function buildMapping(model, rows) {
+  // How rows using the same light color are combined: 'uniform' (plain mean), 'area' (big surfaces
+  // dominate, e.g. a page background over small inputs of the same color), 'sqrtArea' (in between).
+  const WEIGHTS = {
+    uniform: () => 1,
+    area: (r) => Math.max((r.ctx && r.ctx.areaFrac) || 0, 1e-4),
+    sqrtArea: (r) => Math.sqrt(Math.max((r.ctx && r.ctx.areaFrac) || 0, 1e-4)),
+  };
+
+  function buildMapping(model, rows, opts = {}) {
+    const weightOf = WEIGHTS[opts.weight || DEFAULT_WEIGHT];
     const pal = M.sitePalette(rows);
     const acc = new Map();
     const lightOf = new Map();
     for (const row of rows) {
       const lab = M.predictVector(model, M.features(row, pal));
       const k = keyOf(row.prop, row.light);
+      const w = weightOf(row);
       let e = acc.get(k);
       if (!e) { e = [0, 0, 0, 0]; acc.set(k, e); lightOf.set(k, row.light); }
-      e[0] += lab[0]; e[1] += lab[1]; e[2] += lab[2]; e[3]++;
+      e[0] += w * lab[0]; e[1] += w * lab[1]; e[2] += w * lab[2]; e[3] += w;
     }
     const mapping = {};
     for (const [k, e] of acc) {
