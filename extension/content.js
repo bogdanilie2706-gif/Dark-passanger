@@ -1,4 +1,4 @@
-/* global DPStorage, DPDetect, DPApply, browser */
+/* global DPStorage, DPDetect, DPApply, DPTheme, DPBaseline, browser */
 (function () {
   'use strict';
   const isTop = window === window.top;
@@ -28,6 +28,15 @@
     } else {
       fn();
     }
+  }
+
+  // Learned mapping: built once per page load in the top frame, when none is cached.
+  let hasMapping = false;
+  let building = false;
+
+  function useMapping(mapping) {
+    DPApply.setMapFn(DPTheme.mapFnFromMapping(mapping, DPBaseline.mapColor), 'model');
+    hasMapping = true;
   }
 
   function themeEnabled() {
@@ -68,6 +77,48 @@
       } catch (e) {
         // ignore
       }
+    });
+  }
+
+  // Collect light-render rows (our theme switched off for one synchronous task), ask the
+  // background page for a mapping, store it and re-apply with the learned colors.
+  function buildLearned() {
+    if (!isTop || hasMapping || building || !themeEnabled()) return;
+    building = true;
+    let rows = [];
+    try {
+      DPApply.stopObserver();
+      DPApply.revertBaseline(document);
+      const early = document.getElementById(STYLE_ID);
+      const prev = early ? early.media : '';
+      if (early) early.media = 'not all';
+      try {
+        rows = DPTheme.collectRows(document, window);
+      } finally {
+        if (early) early.media = prev;
+      }
+    } catch (e) {
+      rows = [];
+    }
+    runBaseline();
+    if (!rows.length) {
+      building = false;
+      return;
+    }
+    browser.runtime.sendMessage({ type: 'dp-build-mapping', rows }).then(async (res) => {
+      if (!res || !res.mapping) return;
+      const entry = await DPStorage.getSite(browser.storage.local, host, Date.now());
+      await DPStorage.setSite(browser.storage.local, host, { ...entry, mapping: res.mapping, modelVersion: res.version });
+      if (entry.native === true || !themeEnabled()) return;
+      useMapping(res.mapping);
+      DPApply.stopObserver();
+      DPApply.applyBaseline(document, window);
+      DPApply.applyIconRules(document, window).catch(() => {});
+      DPApply.startObserver(document, window);
+    }).catch(() => {
+      // Stay on the baseline.
+    }).finally(() => {
+      building = false;
     });
   }
 
@@ -123,7 +174,8 @@
       removeStyle();
     } else {
       notNative = true;
-      if (enabled && !DPApply.isObserving()) runBaseline();
+      if (enabled && isTop && !hasMapping) buildLearned();
+      else if (enabled && !DPApply.isObserving()) runBaseline();
     }
     // Only the top frame records the verdict: a small transparent frame must not overwrite the site's.
     if (!isTop) return;
@@ -135,14 +187,14 @@
     });
   }
 
-  function scheduleDetect(enabled) {
+  function scheduleAfterSheets(fn) {
     const sheetsPending = () =>
       Array.from(document.querySelectorAll('link[rel~="stylesheet"]')).some((l) => !l.disabled && !l.sheet);
     const run = () => {
       const t0 = Date.now();
       const tick = () => {
         if (sheetsPending() && Date.now() - t0 < DETECT_MAX_WAIT_MS) setTimeout(tick, DETECT_POLL_MS);
-        else detectNative(enabled);
+        else fn();
       };
       setTimeout(tick, DETECT_DELAY_MS);
     };
@@ -153,16 +205,28 @@
     }
   }
 
+  function scheduleDetect(enabled) {
+    scheduleAfterSheets(() => detectNative(enabled));
+  }
+
   DPStorage.touchSite(browser.storage.local, host, Date.now()).then((entry) => {
     if (entry.native === true) {
       decided = true;
       return;
+    }
+    if (entry.mapping) {
+      try {
+        useMapping(entry.mapping);
+      } catch (e) {
+        hasMapping = false;
+      }
     }
     // First visit: theme optimistically until detection decides.
     if (entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
     if (entry.enabled) applyStyle();
     if (entry.native === undefined) scheduleDetect(entry.enabled);
     else decided = true;
+    if (entry.native === false && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);
   });
 
   browser.storage.onChanged.addListener((changes, areaName) => {

@@ -15,6 +15,19 @@
   const SIDES = ['top', 'right', 'bottom', 'left'];
   const EARLY_STYLE_ID = 'dark-passenger-style';
 
+  // ---- current map function (baseline unless a learned mapping is set) ----
+  let currentMapFn = null;
+  let currentLabel = 'baseline';
+
+  function setMapFn(fn, label) {
+    currentMapFn = fn || null;
+    currentLabel = fn ? label || 'baseline' : 'baseline';
+  }
+
+  function getMapFn() {
+    return currentMapFn;
+  }
+
   // ---- per-document state (one document per content script) ----
   const states = new WeakMap();
 
@@ -215,7 +228,7 @@
    * including ::before/::after), then one write pass. Returns stats for this call.
    */
   function applyToElements(doc, win, elements, mapFn) {
-    const map = mapFn || Baseline.mapColor;
+    const map = mapFn || currentMapFn || Baseline.mapColor;
     const t0 = Date.now();
     const html = doc.documentElement;
     const body = doc.body;
@@ -428,7 +441,7 @@
           ps.appendChild(doc.createTextNode((ps.textContent ? '\n' : '') + rules.join('\n')));
         }
       }
-      if (html.getAttribute('data-dp-applied') !== 'baseline') html.setAttribute('data-dp-applied', 'baseline');
+      if (html.getAttribute('data-dp-applied') !== currentLabel) html.setAttribute('data-dp-applied', currentLabel);
       stats.overrides = overrides;
       stats.pseudoOverrides = pseudoOverrides;
       stats.uniqueColors = cache.size;
@@ -742,7 +755,7 @@
   }
 
   const api = {
-    applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isLogoSized,
+    setMapFn, getMapFn, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isLogoSized,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
