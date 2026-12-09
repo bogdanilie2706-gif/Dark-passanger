@@ -2,8 +2,56 @@
 
 A Firefox extension that gives websites a dark theme **learned from real, designer-made dark themes**, instead of blindly inverting colors.
 
-- Leaves sites that already have a native dark theme alone.
-- For the rest, a small model (trained on light/dark pairs from hundreds of dual-theme sites) predicts each color's dark version, keeping brand colors and readable contrast.
-- Themes are cached per site.
+| Light | Dark Passenger |
+|---|---|
+| ![Wikipedia, light](docs/img/wikipedia-light.png) | ![Wikipedia, Dark Passenger](docs/img/wikipedia-dark-passenger.png) |
+| ![paulgraham.com, light](docs/img/paulgraham-light.png) | ![paulgraham.com, Dark Passenger](docs/img/paulgraham-dark-passenger.png) |
 
-🚧 Work in progress. See `docs/TASKS.md` for the roadmap.
+## How it works
+
+1. **Skip sites that already have a dark theme.** If a page supports `prefers-color-scheme: dark` or already looks dark, the extension leaves it alone.
+2. **Learn from those sites.** A collector renders ~150 sites that ship their own dark theme in light and dark mode, matches elements across the two renders and records *(light color + context → the designer's dark color)*: ~93k pairs.
+3. **Small model.** A gradient-boosted tree model (scikit-learn `HistGradientBoostingRegressor`, 600 small trees) predicts the dark color in OKLab from 36 features: the color itself, its role (background / text / link / border), the element type, the background behind it, its size, and a summary of the site's palette. It is exported to plain JSON and runs inside the extension (no network, no data collection).
+4. **One mapping per site.** On a site's first visit the extension reads the page's colors once, the model predicts a dark version of each color (big surfaces weigh more than small widgets), brand colors keep their hue, and text is lightened until it passes WCAG contrast. The mapping is cached per site, so later visits are themed while the page loads.
+5. **Rules for the rest.** Images and photos are left alone; small dark icons on transparent backgrounds are inverted; colors the mapping has never seen (content added later) fall back to a rule-based theme.
+
+## Results
+
+Hold-out evaluation on 26 sites the model never saw in training (`eval/RESULTS.md`). ΔE is the CIEDE2000 color distance to the site's **real** dark theme (lower = closer to what the designers chose); WCAG pass is the share of text that meets the contrast minimum.
+
+| method | site-mean ΔE | text ΔE | border ΔE | WCAG pass |
+|---|---|---|---|---|
+| Lightness inversion | 27.6 | 25.8 | 24.6 | 71.8% |
+| Rule-based baseline | 13.1 | 10.0 | 33.4 | 100% |
+| Dark Reader (default) | 11.4 | 9.8 | 21.4 | 97.2% |
+| **Dark Passenger** | **10.3** | **7.8** | **15.7** | **100%** |
+
+Dark Reader is still closer on the largest surfaces (page backgrounds weighted by area); that is the next thing to improve.
+
+## Try it (development)
+
+```
+cd extension
+npm install
+npx web-ext run --source-dir .
+```
+or load `extension/manifest.json` from `about:debugging` → *This Firefox* → *Load Temporary Add-on*. Requires Firefox 142+.
+
+## Reproduce
+
+| Step | Command |
+|---|---|
+| Find sites with a native dark theme | `cd collector && node sites-check.js` |
+| Collect light → dark color pairs | `node pairs.js` |
+| Split by site, train, export | `cd model && .venv/Scripts/python.exe split.py && .venv/Scripts/python.exe train.py && .venv/Scripts/python.exe export.py` |
+| Evaluate | `node eval/predict.js && model/.venv/Scripts/python.exe eval/metrics.py` |
+| Dark Reader comparison | `cd collector && node darkreader-pairs.js`, then `node eval/predict.js --pairs eval/data/darkreader-pairs.jsonl --out eval/data/predictions-dr.jsonl` and `eval/metrics.py --in … --append` |
+| End-to-end check in Firefox | `cd collector && node ext-check.js <url>` |
+
+Tests: `cd extension && npm test`, `cd collector && npm test`, `cd model && .venv/Scripts/python.exe -m pytest`.
+
+## Project layout
+
+`extension/` the Firefox add-on · `collector/` Playwright/puppeteer tools (site checks, color pairs, screenshots, reports) · `model/` features, training, export · `eval/` metrics · `docs/` roadmap, decisions, run log.
+
+🚧 Work in progress: see `docs/TASKS.md`.
