@@ -31,3 +31,9 @@ node detect-check.js [urls-or-html-files...]
 ```
 node ext-check.js <url>... [--shots 3] [--scheme light|dark]
 ```
+
+## Verify native-dark sites (system Firefox, light vs dark render) into `sites.json`
+```
+node sites-check.js [--limit N] [--concurrency 2] [--in sites-candidates.txt] [--out sites.json] [--recheck]
+```
+Resumes from the existing `sites.json`; `verified: true` = light luminance >= 0.6 and dark <= 0.25.

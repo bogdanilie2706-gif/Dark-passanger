@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BROWSERS, openPage } from './browsers.js';
+import { robotsAllows } from './robots.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DETECT_JS = path.resolve(__dirname, '../extension/lib/detect.js');
@@ -21,39 +22,6 @@ function toUrl(arg) {
   if (/^[a-z][a-z0-9+.-]+:\/\//i.test(arg)) return arg;
   if (existsSync(arg)) return pathToFileURL(path.resolve(arg)).href;
   return arg;
-}
-
-/** Minimal robots.txt check for "User-agent: *" Disallow rules. */
-async function robotsAllows(url) {
-  const u = new URL(url);
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return true;
-  try {
-    const res = await fetch(u.origin + '/robots.txt', { signal: AbortSignal.timeout(15000) });
-    if (!res.ok) return true;
-    let star = false;
-    let allowed = true;
-    let bestLen = -1;
-    for (const raw of (await res.text()).split(/\r?\n/)) {
-      const line = raw.replace(/#.*/, '').trim();
-      const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(line);
-      if (!m) continue;
-      const k = m[1].toLowerCase();
-      if (k === 'user-agent') star = m[2].trim() === '*';
-      else if (star && (k === 'disallow' || k === 'allow') && m[2]) {
-        const p = m[2].trim();
-        const esc = p.replace(/[.+?^{}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
-        const re = new RegExp('^' + esc);
-        const target = u.pathname + u.search;
-        if (re.test(target) && p.length >= bestLen) {
-          bestLen = p.length;
-          allowed = k === 'allow';
-        }
-      }
-    }
-    return allowed;
-  } catch {
-    return true;
-  }
 }
 
 async function check(browserName, arg) {
