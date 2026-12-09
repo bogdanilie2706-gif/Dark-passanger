@@ -44,3 +44,10 @@ node pairs.js [--limit N] [--concurrency 2] [--browser chromium|firefox] [--out 
 node pairs-stats.js [--in data/pairs.jsonl] [--out data/pairs-stats.json]
 ```
 One JSONL row per (site, element, property bg|text|border|link) with light/dark rgba and context features; one `{"meta":true,...}` line per finished site (match counts; also the resume marker, by URL). Only colors, numbers and tag names are stored. `data/*.jsonl` is git-ignored, `data/pairs-stats.json` may be committed. Max 3000 elements per render; page loads are spaced >= 1 s per host and robots.txt is respected.
+
+## Morning report (screenshots + HTML)
+```
+node report-shots.js [--only host,host] [--out out/report]
+node report.js [--date YYYY-MM-DD] [--out out/report]
+```
+`report-shots.js` reads `report-sites.json` (owner-editable: `noDark` = sites without their own dark theme, `ownDark` = hold-out sites with one; each entry `{url, label}`) and, in Firefox at 1280x800 (viewport shots), writes per site into `out/report/<host>/`: `light.png`, `baseline.png` (rule-based theme injected), `darkreader.png`, `dp.png` (real extension, second visit), and for `ownDark` also `real-dark.png`, plus `meta.json` (`applied`, `failed: {file: reason}`). Page loads are spaced >= 1.1 s per host and robots.txt is respected. `report.js` builds `reports/<date>/index.html` + `img/` (frames that failed show a "screenshot failed" placeholder; ratings are saved per site to the artifact database).

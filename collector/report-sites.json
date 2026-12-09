@@ -1,0 +1,55 @@
+{
+  "_comment": "Owner-editable. noDark: sites without their own dark theme. ownDark: hold-out sites WITH a native dark theme (test).",
+  "noDark": [
+    {
+      "url": "https://school.moodledemo.net/",
+      "label": "University LMS (Moodle demo) · no dark theme"
+    },
+    {
+      "url": "https://news.ycombinator.com/",
+      "label": "Tech news forum · no dark theme"
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/Firefox",
+      "label": "Encyclopedia · no dark theme for logged-out readers"
+    },
+    {
+      "url": "https://paulgraham.com/articles.html",
+      "label": "Personal essays · no dark theme"
+    },
+    {
+      "url": "https://www.gnu.org/philosophy/free-sw.html",
+      "label": "Free-software foundation pages · no dark theme"
+    },
+    {
+      "url": "https://lwn.net/",
+      "label": "Linux news site · no dark theme"
+    }
+  ],
+  "ownDark": [
+    {
+      "url": "https://vuejs.org/guide/introduction.html",
+      "label": "JavaScript framework docs · has its own dark theme"
+    },
+    {
+      "url": "https://docs.djangoproject.com/en/6.1/intro/tutorial01/",
+      "label": "Python web framework docs · has its own dark theme"
+    },
+    {
+      "url": "https://simonwillison.net/",
+      "label": "Personal tech blog · has its own dark theme"
+    },
+    {
+      "url": "https://gwern.net/",
+      "label": "Long-form essays · has its own dark theme"
+    },
+    {
+      "url": "https://www.joshwcomeau.com/css/interactive-guide-to-flexbox/",
+      "label": "Developer blog and tutorials · has its own dark theme"
+    },
+    {
+      "url": "https://scikit-learn.org/stable/getting_started.html",
+      "label": "Machine-learning library docs · has its own dark theme"
+    }
+  ]
+}
