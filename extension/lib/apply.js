@@ -240,6 +240,11 @@
     return n >= BODY_MIN_CHARS;
   }
 
+  /** An inline link inside paragraph text reads as part of that text: it gets the paragraph's contrast target. */
+  function isInlineBodyLink(el, cs, parentIsBody) {
+    return !!parentIsBody && /^a$/.test(el.localName || '') && cs.display === 'inline';
+  }
+
   /**
    * Theme `elements` (parents should come before children). Read pass first (computed styles,
    * including ::before/::after), then one write pass. Returns stats for this call.
@@ -363,7 +368,7 @@
         // inherit the color inherit the flag, so a paragraph is never two-toned.
         const pEl = parentOf(el);
         const inherits = pEl && st.textColor.get(pEl) === cs.color;
-        const isBody = isBodyText(el, cs) || (inherits && st.bodyText.get(pEl) === true);
+        const isBody = isBodyText(el, cs) || (inherits && st.bodyText.get(pEl) === true) || isInlineBodyLink(el, cs, !!pEl && st.bodyText.get(pEl) === true);
         st.textColor.set(el, cs.color);
         st.bodyText.set(el, isBody);
         const addText = (prop, css) => {
@@ -898,7 +903,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, isBodyText, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized,
+    setMapFn, getMapFn, sheetColorSelectors, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 

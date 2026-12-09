@@ -147,6 +147,14 @@ test('isBodyText: paragraph yes, short/bold/link/heading no', () => {
   assert.strictEqual(A.isBodyText(el('p', long), cs('12px')), false);
 });
 
+test('isInlineBodyLink: inline link in paragraph text only (4.7)', () => {
+  const a = { localName: 'a' };
+  assert.strictEqual(A.isInlineBodyLink(a, { display: 'inline' }, true), true);
+  assert.strictEqual(A.isInlineBodyLink(a, { display: 'inline' }, false), false);
+  assert.strictEqual(A.isInlineBodyLink(a, { display: 'block' }, true), false);
+  assert.strictEqual(A.isInlineBodyLink({ localName: 'span' }, { display: 'inline' }, true), false);
+});
+
 // ---- 4.9 layout separation ----
 const Lof = (rgb) => M.rgbToOklab(rgb)[0];
 const sepRows = (childLight, area = 0.6, parent = [255, 255, 255, 1]) => [
