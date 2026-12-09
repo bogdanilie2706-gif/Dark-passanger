@@ -15,12 +15,12 @@ WCAG pass = text/link contrast against the method's own painted bg >= 4.5 (3.0 f
 
 | method | site-mean ΔE | mean ΔE | median | bg | text | link | border | WCAG pass |
 |---|---|---|---|---|---|---|---|---|
-| invertL | 25.94 | 25.53 | 18.14 | 30.53 | 25.35 | 24.34 | 21.49 | 72.6% |
-| baseline | 12.68 | 10.94 | 6.77 | 19.83 | 9.33 | 7.64 | 32.94 | 100.0% |
-| model | 11.44 | 8.78 | 5.20 | 12.61 | 7.99 | 7.96 | 14.90 | 100.0% |
-| darkreader | 11.07 | 9.89 | 7.52 | 13.16 | 9.54 | 7.93 | 20.30 | 98.0% |
-| light (no theme) | - | - | - | - | - | - | - | 92.7% |
+| invertL | 27.56 | 26.51 | 19.27 | 29.88 | 25.76 | 26.84 | 24.60 | 71.8% |
+| baseline | 13.09 | 11.40 | 6.77 | 19.62 | 10.04 | 7.80 | 33.36 | 100.0% |
+| model | 11.89 | 9.37 | 5.41 | 12.63 | 8.81 | 8.16 | 16.59 | 99.9% |
+| darkreader | 11.39 | 10.19 | 7.52 | 13.24 | 9.82 | 8.21 | 21.36 | 97.2% |
+| light (no theme) | - | - | - | - | - | - | - | 91.2% |
 
-Measured on 24 hold-out sites, 9620 rows (8134 text/link rows for WCAG), 2026-12-09, model hgb_d6 ef53a04235.
+Measured on 26 hold-out sites, 10186 rows (8602 text/link rows for WCAG), 2026-12-09, model hgb_d6 ef53a04235.
 ΔE = CIEDE2000 between the method's dark color and the site's real dark color (lower = closer to the designers' theme).
 WCAG pass = text/link contrast against the method's own painted bg >= 4.5 (3.0 for large text).

@@ -60,7 +60,8 @@ async function render(browserName, scheme, url, withDarkReader) {
     const light = await page.evaluate(collectInPage, MAX);
     if (!withDarkReader) return { light };
     const src = readFileSync(require.resolve('darkreader/darkreader.js'), 'utf8');
-    await page.evaluate(`(() => { ${src}\n; DarkReader.setFetchMethod(window.fetch); DarkReader.enable({ brightness: 100, contrast: 100, sepia: 0 }); })()`);
+    // Hide AMD `define` while loading: on pages with an AMD loader the UMD bundle registers as a module, not a global.
+    await page.evaluate(`(() => { const d = window.define; window.define = undefined; try { ${src}\n; } finally { window.define = d; } DarkReader.setFetchMethod(window.fetch); DarkReader.enable({ brightness: 100, contrast: 100, sepia: 0 }); })()`);
     await sleep(2500);
     const dr = await page.evaluate(collectInPage, MAX);
     const active = await page.evaluate(() => !!document.querySelector('style.darkreader'));
@@ -77,13 +78,15 @@ async function main() {
   const out = opt('out', path.join(__dirname, '..', 'eval', 'data', 'darkreader-pairs.jsonl'));
   const split = JSON.parse(readFileSync(opt('split', path.join(__dirname, '..', 'model', 'data', 'split.json')), 'utf8')).sites;
   const limit = +opt('limit', 0) || Infinity;
+  const only = opt('only', '') ? new Set(opt('only', '').split(',')) : null; // e.g. --only a.com,b.org (appends)
   const seen = new Set();
   const todo = (await readSites(path.join(__dirname, 'sites.json')))
     .filter((s) => s.verified && split[siteHost(s.url)]?.split === 'test')
     .filter((s) => (seen.has(siteHost(s.url)) ? false : seen.add(siteHost(s.url)))) // one page per site
+    .filter((s) => !only || only.has(siteHost(s.url)))
     .slice(0, limit);
   mkdirSync(path.dirname(out), { recursive: true });
-  writeFileSync(out, '');
+  if (!only) writeFileSync(out, '');
   console.log(`${todo.length} test sites, browser ${browserName}`);
   for (const s of todo) {
     const site = siteHost(s.url);
