@@ -155,14 +155,29 @@ def read_rows(path):
     return rows
 
 
-def build(rows):
-    """Returns X (n×F), Y (n×3 OKLab dark), sites (n,) as numpy arrays."""
+def palettes(rows):
     by_site = defaultdict(list)
     for r in rows:
         by_site[r["site"]].append(r)
-    pals = {s: site_palette(rs) for s, rs in by_site.items()}
+    return {s: site_palette(rs) for s, rs in by_site.items()}
+
+
+def bg_row_for(r):
+    """Synthetic 'bg' row for the effective background behind r (to predict the dark bg a text sits on)."""
+    ctx = dict(r["ctx"])
+    ctx.update(tag="div", hasText=False, isLink=False, isButton=False, isHeading=False, isInput=False)
+    bg = ctx.get("bgLight") or [255, 255, 255, 1]
+    return {"site": r["site"], "prop": "bg", "light": bg, "dark": r.get("dark"), "ctx": ctx}
+
+
+def build(rows, pals=None):
+    """Returns X (n×F), Y (n×3 OKLab dark), sites (n,) as numpy arrays.
+
+    pals: site palettes (default: computed from rows). Pass them when rows are synthetic.
+    """
+    pals = pals or palettes(rows)
     X = np.array([row_features(r, pals[r["site"]]) for r in rows], dtype=np.float32)
-    Y = np.array([rgb_to_oklab(r["dark"]) for r in rows], dtype=np.float32)
+    Y = np.array([rgb_to_oklab(r["dark"]) if r.get("dark") else (0, 0, 0) for r in rows], dtype=np.float32)
     sites = np.array([r["site"] for r in rows])
     assert X.shape[1] == len(FEATURES)
     return X, Y, sites
