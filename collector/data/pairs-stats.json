@@ -1,0 +1,69 @@
+{
+  "sites": 5,
+  "rows": 11098,
+  "perProperty": {
+    "bg": 1204,
+    "link": 3123,
+    "text": 6444,
+    "border": 327
+  },
+  "perSite": {
+    "docs.python.org": 1955,
+    "developer.mozilla.org": 2107,
+    "doc.rust-lang.org": 2897,
+    "go.dev": 1535,
+    "pkg.go.dev": 2604
+  },
+  "perCategory": {
+    "docs": 11098
+  },
+  "matchRate": {
+    "docs.python.org": {
+      "lightElements": 2895,
+      "darkElements": 2895,
+      "matched": 2895,
+      "rate": 1
+    },
+    "developer.mozilla.org": {
+      "lightElements": 4428,
+      "darkElements": 4428,
+      "matched": 4428,
+      "rate": 1
+    },
+    "doc.rust-lang.org": {
+      "lightElements": 3509,
+      "darkElements": 3509,
+      "matched": 3509,
+      "rate": 1
+    },
+    "go.dev": {
+      "lightElements": 1549,
+      "darkElements": 1549,
+      "matched": 1549,
+      "rate": 1
+    },
+    "pkg.go.dev": {
+      "lightElements": 3000,
+      "darkElements": 3000,
+      "matched": 3000,
+      "rate": 1
+    }
+  },
+  "sanity": {
+    "bgDarkerShare": {
+      "n": 1192,
+      "share": 0.907,
+      "note": "opaque bg pairs where dark luminance < light"
+    },
+    "textLighterShare": {
+      "n": 6444,
+      "share": 0.963,
+      "note": "text pairs where dark luminance > light (informative only)"
+    },
+    "linkLighterShare": {
+      "n": 3123,
+      "share": 0.986,
+      "note": "link pairs where dark luminance > light (informative only)"
+    }
+  }
+}

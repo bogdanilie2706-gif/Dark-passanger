@@ -6,7 +6,8 @@ __pycache__/
 test_pages/*
 !test_pages/README.md
 # large / generated data
-data/
+/data/
+collector/data/*.jsonl
 reports/**/*.png
 *.log
 .DS_Store
