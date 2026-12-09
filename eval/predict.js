@@ -15,7 +15,7 @@ const pairsPath = path.resolve(ROOT, opt('pairs', 'collector/data/pairs.jsonl'))
 const splitPath = path.resolve(ROOT, opt('split', 'model/data/split.json'));
 const outPath = path.resolve(ROOT, opt('out', 'eval/data/predictions.jsonl'));
 
-const model = JSON.parse(fs.readFileSync(path.join(ROOT, 'extension/model/model.json'), 'utf8'));
+const model = JSON.parse(fs.readFileSync(path.resolve(ROOT, opt('model', 'extension/model/model.json')), 'utf8'));
 const split = JSON.parse(fs.readFileSync(splitPath, 'utf8')).sites;
 
 // Same filter as model/features.py read_rows.

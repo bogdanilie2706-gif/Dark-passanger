@@ -105,6 +105,9 @@ def main(argv=None):
     ap.add_argument("--split", default=str(ROOT / "model/data/split.json"))
     ap.add_argument("--out", default=str(ROOT / "model/data"))
     ap.add_argument("--quick", action="store_true")
+    ap.add_argument("--models", default="", help="comma-separated candidate names to train (default: all)")
+    ap.add_argument("--area-weight", default="sqrt", choices=["none", "sqrt", "log"],
+                    help="extra sample weight by element area (capped at one viewport), renormalized per site")
     a = ap.parse_args(argv)
 
     rows = read_rows(a.inp)
@@ -124,9 +127,20 @@ def main(argv=None):
     print(f"reference: light pages' own text contrast pass rate on test rows {(light_cr >= light_need).mean()*100:.1f}%")
     print(f"rows {len(rows)}: train {tr.sum()} ({len(np.unique(sites[tr]))} sites), test {te.sum()} ({len(np.unique(sites[te]))} sites)")
     w = site_weights(sites[tr])
+    if a.area_weight != "none":
+        area = np.array([min(r["ctx"].get("areaFrac", 0) or 0, 1.0) for r in rows])[tr]
+        f = np.sqrt(area + 1e-3) if a.area_weight == "sqrt" else np.log10(area + 1e-3) + 3.01
+        base = w
+        w = w * f
+        for s in np.unique(sites[tr]):  # keep each site's total weight unchanged
+            m_ = sites[tr] == s
+            w[m_] *= base[m_].sum() / w[m_].sum()
 
     results, fitted = {}, {}
+    wanted = set(filter(None, a.models.split(",")))
     for name, m in candidates(a.quick).items():
+        if wanted and name not in wanted and name != "invertL":
+            continue
         t = time.time()
         if isinstance(m, MultiOutputRegressor):
             m.fit(X[tr], Y[tr], sample_weight=w)
