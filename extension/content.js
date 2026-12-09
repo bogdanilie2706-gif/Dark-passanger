@@ -55,7 +55,7 @@
     try {
       DPApply.applyBaseline(document, window);
       DPApply.applyIconRules(document, window).catch(() => {});
-      DPApply.startObserver(document, window);
+      DPApply.startObserver(document, window, { initialPass: false });
     } catch (e) {
       // Leave the page with only the anti-flash style.
     }
@@ -120,7 +120,7 @@
       DPApply.stopObserver();
       DPApply.applyBaseline(document, window);
       DPApply.applyIconRules(document, window).catch(() => {});
-      DPApply.startObserver(document, window);
+      DPApply.startObserver(document, window, { initialPass: false });
     }).catch(() => {
       // Stay on the baseline.
     }).finally(() => {
@@ -249,7 +249,7 @@
         DPApply.stopObserver();
         DPApply.applyBaseline(document, window);
         DPApply.applyIconRules(document, window).catch(() => {});
-        DPApply.startObserver(document, window);
+        DPApply.startObserver(document, window, { initialPass: false });
       } catch (e) {
         // ignore
       }

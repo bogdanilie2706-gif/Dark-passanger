@@ -87,8 +87,38 @@
 
   function drainRecords() {
     if (!active) return;
-    collectFromRecords(active.mo.takeRecords(), active.roots);
-    for (const mo of active.shadowMos.values()) collectFromRecords(mo.takeRecords(), active.roots);
+    routeRecords(active, active.mo.takeRecords());
+    for (const mo of active.shadowMos.values()) routeRecords(active, mo.takeRecords());
+  }
+
+  // A class/style change on <html> or <body> means "re-read the whole page" (sites switch themes
+  // that way), but pages often toggle several such classes while loading (Wikipedia: 3 times in
+  // 2 s, each pass ~2-4 s on a slow CPU). Coalesce them: one full pass after a quiet period.
+  const ROOT_QUIET_MS = 600;
+  const ROOT_MAX_WAIT_MS = 2500;
+
+  function routeRecords(a, records) {
+    const rest = [];
+    for (const r of records) {
+      const t = r.target;
+      if (r.type === 'attributes' && t && (t === a.doc.documentElement || t === a.doc.body)) markRootDirty(a);
+      else rest.push(r);
+    }
+    collectFromRecords(rest, a.roots);
+  }
+
+  function markRootDirty(a) {
+    const now = Date.now();
+    if (!a.rootDirtySince) a.rootDirtySince = now;
+    if (a.rootTimer) a.win.clearTimeout(a.rootTimer);
+    const wait = Math.max(0, Math.min(ROOT_QUIET_MS, a.rootDirtySince + ROOT_MAX_WAIT_MS - now));
+    a.rootTimer = a.win.setTimeout(() => {
+      a.rootTimer = 0;
+      a.rootDirtySince = 0;
+      if (active !== a || !a.doc.body) return;
+      a.roots.add(a.doc.documentElement);
+      scheduleFlush();
+    }, wait);
   }
 
   function observeAll(a) {
@@ -523,6 +553,67 @@
     }
   }
 
+  // ---- late stylesheets: which elements can a newly loaded sheet recolor? ----
+  const COLOR_PROP = /^(color|background|background-color|background-image|border|border-(top|right|bottom|left)(-color)?|border-color|fill|stroke|--.*)$/;
+  const MAX_SHEET_SELECTORS = 1500;
+  const MAX_SHEET_TARGETS = 3000;
+
+  /**
+   * Selectors (pseudo-elements stripped, so they match the host element) of the rules in `sheet`
+   * that set a color-related property or a custom property; null when the sheet can't be read
+   * (cross-origin), uses @import / nested style rules, or has too many such rules.
+   */
+  function sheetColorSelectors(sheet) {
+    let rules;
+    try {
+      rules = sheet && sheet.cssRules;
+    } catch (e) {
+      return null;
+    }
+    if (!rules) return null;
+    const out = [];
+    const walk = (list) => {
+      for (const r of Array.from(list)) {
+        if (r.href !== undefined && r.styleSheet !== undefined) return false; // @import
+        if (r.selectorText !== undefined && r.style) {
+          if (r.cssRules && r.cssRules.length) return false; // CSS nesting: keep it simple
+          let hit = false;
+          for (let i = 0; i < r.style.length && !hit; i++) hit = COLOR_PROP.test(r.style[i]);
+          if (hit) {
+            const sel = r.selectorText.replace(/::?(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b(\([^)]*\))?/g, '').replace(/::[\w-]+(\([^)]*\))?/g, '');
+            out.push(sel.trim() || '*');
+          }
+        } else if (r.cssRules && !walk(r.cssRules)) {
+          return false; // @media / @supports / @layer: walk inside
+        }
+        if (out.length > MAX_SHEET_SELECTORS) return false;
+      }
+      return true;
+    };
+    return walk(rules) ? out : null;
+  }
+
+  /** Elements a newly loaded sheet can recolor (roots: their subtrees get re-read), or null for "everything". */
+  function sheetTargets(doc, sheet) {
+    const sels = sheetColorSelectors(sheet);
+    if (sels === null) return null;
+    const found = new Set();
+    for (const sel of sels) {
+      let list;
+      try {
+        list = doc.querySelectorAll(sel);
+      } catch (e) {
+        return null; // selector we can't evaluate: be safe
+      }
+      for (const el of Array.from(list)) {
+        if (el === doc.documentElement || el === doc.body) return null;
+        found.add(el);
+        if (found.size > MAX_SHEET_TARGETS) return null;
+      }
+    }
+    return Array.from(found);
+  }
+
   function expandRoots(doc, roots) {
     const out = [];
     for (const r of roots) {
@@ -613,7 +704,8 @@
     }
   }
 
-  function startObserver(doc, win) {
+  /** Watch for changes. opts.initialPass=false when a full pass (applyBaseline) has just run. */
+  function startObserver(doc, win, opts = {}) {
     stopObserver();
     const html = doc.documentElement;
     if (!html || typeof win.MutationObserver !== 'function') return false;
@@ -630,10 +722,12 @@
       waitSince: 0,
       failedLinks: new WeakSet(),
       sheetListener: null,
+      rootTimer: 0,
+      rootDirtySince: 0,
     };
     a.onRecords = (records) => {
       if (active !== a) return;
-      collectFromRecords(records, a.roots);
+      routeRecords(a, records);
       scheduleFlush();
     };
     a.mo = new win.MutationObserver(a.onRecords);
@@ -643,7 +737,12 @@
       const t = e.target;
       if (!t || t.localName !== 'link') return;
       if (e.type === 'error') a.failedLinks.add(t);
-      if (doc.body && getState(doc).htmlDone) a.roots.add(doc.body);
+      else if (doc.body && getState(doc).htmlDone) {
+        // Re-read only what the new sheet can recolor; whole body when we can't tell.
+        const targets = sheetTargets(doc, t.sheet);
+        if (targets === null) a.roots.add(doc.body);
+        else for (const el of targets) a.roots.add(el);
+      }
       scheduleFlush();
     };
     doc.addEventListener('load', a.sheetListener, true);
@@ -651,7 +750,7 @@
     active = a;
     for (const sr of getState(doc).shadowRoots) registerShadow(doc, sr); // found by an earlier full pass
     observeAll(a);
-    if (doc.body) {
+    if (doc.body && opts.initialPass !== false) {
       a.roots.add(doc.body);
       scheduleFlush();
     }
@@ -667,6 +766,7 @@
     a.shadowMos.clear();
     a.doc.removeEventListener('load', a.sheetListener, true);
     a.doc.removeEventListener('error', a.sheetListener, true);
+    if (a.rootTimer) a.win.clearTimeout(a.rootTimer);
   }
 
   /** Process everything queued right now (e.g. at DOMContentLoaded). Returns stats or null. */
@@ -759,7 +859,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isLogoSized,
+    setMapFn, getMapFn, sheetColorSelectors, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isLogoSized,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
