@@ -1,0 +1,128 @@
+{
+  "rows": 93489,
+  "trainRows": 82653,
+  "testRows": 10836,
+  "trainSites": 125,
+  "testSites": 26,
+  "features": [
+    "L",
+    "a",
+    "b",
+    "alpha",
+    "chroma",
+    "hueSin",
+    "hueCos",
+    "prop_bg",
+    "prop_text",
+    "prop_link",
+    "prop_border",
+    "tag_text",
+    "tag_code",
+    "tag_a",
+    "tag_heading",
+    "tag_control",
+    "tag_container",
+    "tag_other",
+    "bgL",
+    "bgA",
+    "bgB",
+    "parentL",
+    "contrastToBg",
+    "logArea",
+    "depth",
+    "fontSize",
+    "bold",
+    "isLink",
+    "isButton",
+    "isHeading",
+    "isInput",
+    "hasText",
+    "pageL",
+    "textL",
+    "siteChroma",
+    "siteChromaticFrac"
+  ],
+  "winner": "hgb_d6",
+  "results": {
+    "invertL": {
+      "dE_mean": 26.750355933318342,
+      "dE_median": 19.31282677027083,
+      "dE_siteMean": 27.47618884871971,
+      "dE_perProp": {
+        "bg": 28.997028419810125,
+        "border": 23.917701171978724,
+        "link": 27.79410902286958,
+        "text": 25.897116068156397
+      },
+      "wcag_pass": 0.6991520757625812,
+      "wcag_pass_fixed": 1.0,
+      "dE_text_fixed": 22.287012258583374,
+      "dE_text_raw": 26.572897612974934,
+      "fit_seconds": 0.0
+    },
+    "hgb_d6": {
+      "dE_mean": 10.107549346493895,
+      "dE_median": 6.602669608197733,
+      "dE_siteMean": 11.633149471652386,
+      "dE_perProp": {
+        "bg": 12.891963789370212,
+        "border": 16.69147084348455,
+        "link": 10.236825421885829,
+        "text": 8.901796833839205
+      },
+      "wcag_pass": 0.8764453254046911,
+      "wcag_pass_fixed": 0.9874463164849686,
+      "dE_text_fixed": 9.724615577225741,
+      "dE_text_raw": 9.377385148158202,
+      "fit_seconds": 21.1
+    },
+    "mlp_64x32": {
+      "dE_mean": 18.337830645758356,
+      "dE_median": 11.904107056446708,
+      "dE_siteMean": 18.00062789049368,
+      "dE_perProp": {
+        "bg": 25.405510691959456,
+        "border": 29.29453622510426,
+        "link": 13.659670001550074,
+        "text": 18.499481087636116
+      },
+      "wcag_pass": 0.5543442352163859,
+      "wcag_pass_fixed": 0.9492346657857064,
+      "dE_text_fixed": 22.803429290650097,
+      "dE_text_raw": 16.77535501523348,
+      "fit_seconds": 81.4
+    },
+    "hgb_leaf31": {
+      "dE_mean": 10.2360240048687,
+      "dE_median": 6.611634184322045,
+      "dE_siteMean": 11.63610641310975,
+      "dE_perProp": {
+        "bg": 12.916893061975408,
+        "border": 16.99753844351893,
+        "link": 10.273471500088919,
+        "text": 9.090097889167678
+      },
+      "wcag_pass": 0.7970487831736592,
+      "wcag_pass_fixed": 0.9941636383658188,
+      "dE_text_fixed": 10.015998685805354,
+      "dE_text_raw": 9.511660892287402,
+      "fit_seconds": 29.8
+    },
+    "mlp_128x64": {
+      "dE_mean": 17.0481233752946,
+      "dE_median": 11.651837320574584,
+      "dE_siteMean": 17.588563431505428,
+      "dE_perProp": {
+        "bg": 17.400641378302442,
+        "border": 23.221829553907007,
+        "link": 20.01498656627097,
+        "text": 14.843471153144453
+      },
+      "wcag_pass": 0.5933267261314833,
+      "wcag_pass_fixed": 0.9714789120140954,
+      "dE_text_fixed": 21.680245338246934,
+      "dE_text_raw": 16.68576301103062,
+      "fit_seconds": 50.5
+    }
+  }
+}

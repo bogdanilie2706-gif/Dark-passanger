@@ -1,0 +1,491 @@
+{
+  "testFraction": 0.2,
+  "summary": {
+    "test": {
+      "sites": 14,
+      "groups": 13,
+      "rows": 5826
+    },
+    "train": {
+      "sites": 65,
+      "groups": 57,
+      "rows": 47656
+    }
+  },
+  "sites": {
+    "adactio.com": {
+      "group": "adactio.com",
+      "split": "train",
+      "category": "blog",
+      "rows": 626
+    },
+    "angular.dev": {
+      "group": "angular.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 23
+    },
+    "blog.cloudflare.com": {
+      "group": "cloudflare.com",
+      "split": "train",
+      "category": "blog",
+      "rows": 305
+    },
+    "bun.sh": {
+      "group": "bun.sh",
+      "split": "train",
+      "category": "docs",
+      "rows": 333
+    },
+    "code.visualstudio.com": {
+      "group": "visualstudio.com",
+      "split": "train",
+      "category": "oss",
+      "rows": 200
+    },
+    "codeberg.org": {
+      "group": "codeberg.org",
+      "split": "test",
+      "category": "oss",
+      "rows": 101
+    },
+    "community.cloudflare.com": {
+      "group": "cloudflare.com",
+      "split": "train",
+      "category": "community",
+      "rows": 9
+    },
+    "crates.io": {
+      "group": "crates.io",
+      "split": "train",
+      "category": "docs",
+      "rows": 245
+    },
+    "curl.se": {
+      "group": "curl.se",
+      "split": "train",
+      "category": "oss",
+      "rows": 129
+    },
+    "d3js.org": {
+      "group": "d3js.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 1327
+    },
+    "developer.apple.com": {
+      "group": "apple.com",
+      "split": "train",
+      "category": "docs",
+      "rows": 294
+    },
+    "developer.mozilla.org": {
+      "group": "mozilla.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 2107
+    },
+    "discourse.nixos.org": {
+      "group": "nixos.org",
+      "split": "train",
+      "category": "community",
+      "rows": 160
+    },
+    "discuss.python.org": {
+      "group": "python.org",
+      "split": "train",
+      "category": "community",
+      "rows": 132
+    },
+    "djangoproject.com": {
+      "group": "djangoproject.com",
+      "split": "test",
+      "category": "oss",
+      "rows": 147
+    },
+    "doc.rust-lang.org": {
+      "group": "rust-lang.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 2897
+    },
+    "docs.astro.build": {
+      "group": "astro.build",
+      "split": "train",
+      "category": "docs",
+      "rows": 188
+    },
+    "docs.deno.com": {
+      "group": "deno.com",
+      "split": "train",
+      "category": "docs",
+      "rows": 367
+    },
+    "docs.djangoproject.com": {
+      "group": "djangoproject.com",
+      "split": "test",
+      "category": "docs",
+      "rows": 419
+    },
+    "docs.github.com": {
+      "group": "github.com",
+      "split": "train",
+      "category": "docs",
+      "rows": 161
+    },
+    "docs.gitlab.com": {
+      "group": "gitlab.com",
+      "split": "train",
+      "category": "docs",
+      "rows": 136
+    },
+    "docs.julialang.org": {
+      "group": "julialang.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 101
+    },
+    "docs.pytest.org": {
+      "group": "pytest.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 422
+    },
+    "docs.python.org": {
+      "group": "python.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 1955
+    },
+    "docs.rs": {
+      "group": "docs.rs",
+      "split": "train",
+      "category": "docs",
+      "rows": 148
+    },
+    "docs.ruby-lang.org": {
+      "group": "ruby-lang.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 2525
+    },
+    "esbuild.github.io": {
+      "group": "esbuild.github.io",
+      "split": "train",
+      "category": "docs",
+      "rows": 751
+    },
+    "eslint.org": {
+      "group": "eslint.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 452
+    },
+    "fastapi.tiangolo.com": {
+      "group": "tiangolo.com",
+      "split": "train",
+      "category": "docs",
+      "rows": 309
+    },
+    "fedoraproject.org": {
+      "group": "fedoraproject.org",
+      "split": "train",
+      "category": "oss",
+      "rows": 136
+    },
+    "getbootstrap.com": {
+      "group": "getbootstrap.com",
+      "split": "train",
+      "category": "docs",
+      "rows": 574
+    },
+    "git-scm.com": {
+      "group": "git-scm.com",
+      "split": "train",
+      "category": "docs",
+      "rows": 112
+    },
+    "github.com": {
+      "group": "github.com",
+      "split": "train",
+      "category": "oss",
+      "rows": 3769
+    },
+    "gitlab.com": {
+      "group": "gitlab.com",
+      "split": "train",
+      "category": "oss",
+      "rows": 797
+    },
+    "gnome.org": {
+      "group": "gnome.org",
+      "split": "train",
+      "category": "oss",
+      "rows": 73
+    },
+    "go.dev": {
+      "group": "go.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 1675
+    },
+    "graphql.org": {
+      "group": "graphql.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 196
+    },
+    "guides.rubyonrails.org": {
+      "group": "rubyonrails.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 3163
+    },
+    "htmx.org": {
+      "group": "htmx.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 2886
+    },
+    "huggingface.co": {
+      "group": "huggingface.co",
+      "split": "train",
+      "category": "docs",
+      "rows": 36
+    },
+    "jetbrains.com": {
+      "group": "jetbrains.com",
+      "split": "test",
+      "category": "docs",
+      "rows": 537
+    },
+    "joshwcomeau.com": {
+      "group": "joshwcomeau.com",
+      "split": "test",
+      "category": "blog",
+      "rows": 1773
+    },
+    "julialang.org": {
+      "group": "julialang.org",
+      "split": "train",
+      "category": "oss",
+      "rows": 545
+    },
+    "kde.org": {
+      "group": "kde.org",
+      "split": "train",
+      "category": "oss",
+      "rows": 199
+    },
+    "kentcdodds.com": {
+      "group": "kentcdodds.com",
+      "split": "train",
+      "category": "blog",
+      "rows": 176
+    },
+    "krita.org": {
+      "group": "krita.org",
+      "split": "train",
+      "category": "oss",
+      "rows": 176
+    },
+    "laravel.com": {
+      "group": "laravel.com",
+      "split": "train",
+      "category": "docs",
+      "rows": 518
+    },
+    "lea.verou.me": {
+      "group": "verou.me",
+      "split": "train",
+      "category": "blog",
+      "rows": 89
+    },
+    "learn.microsoft.com": {
+      "group": "microsoft.com",
+      "split": "test",
+      "category": "docs",
+      "rows": 292
+    },
+    "meta.discourse.org": {
+      "group": "discourse.org",
+      "split": "train",
+      "category": "community",
+      "rows": 437
+    },
+    "mongodb.com": {
+      "group": "mongodb.com",
+      "split": "test",
+      "category": "docs",
+      "rows": 229
+    },
+    "neovim.io": {
+      "group": "neovim.io",
+      "split": "test",
+      "category": "oss",
+      "rows": 153
+    },
+    "netflixtechblog.com": {
+      "group": "netflixtechblog.com",
+      "split": "train",
+      "category": "blog",
+      "rows": 19
+    },
+    "nextjs.org": {
+      "group": "nextjs.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 163
+    },
+    "nginx.org": {
+      "group": "nginx.org",
+      "split": "train",
+      "category": "oss",
+      "rows": 347
+    },
+    "nodejs.org": {
+      "group": "nodejs.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 3767
+    },
+    "openstreetmap.org": {
+      "group": "openstreetmap.org",
+      "split": "train",
+      "category": "oss",
+      "rows": 63
+    },
+    "palletsprojects.com": {
+      "group": "palletsprojects.com",
+      "split": "train",
+      "category": "oss",
+      "rows": 30
+    },
+    "pandas.pydata.org": {
+      "group": "pydata.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 288
+    },
+    "pkg.go.dev": {
+      "group": "go.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 2604
+    },
+    "playwright.dev": {
+      "group": "playwright.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 291
+    },
+    "pnpm.io": {
+      "group": "pnpm.io",
+      "split": "train",
+      "category": "docs",
+      "rows": 112
+    },
+    "postgresql.org": {
+      "group": "postgresql.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 230
+    },
+    "prettier.io": {
+      "group": "prettier.io",
+      "split": "test",
+      "category": "docs",
+      "rows": 167
+    },
+    "react.dev": {
+      "group": "react.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 3450
+    },
+    "rollupjs.org": {
+      "group": "rollupjs.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 218
+    },
+    "ruby-lang.org": {
+      "group": "ruby-lang.org",
+      "split": "train",
+      "category": "oss",
+      "rows": 228
+    },
+    "scikit-learn.org": {
+      "group": "scikit-learn.org",
+      "split": "test",
+      "category": "docs",
+      "rows": 621
+    },
+    "simonwillison.net": {
+      "group": "simonwillison.net",
+      "split": "test",
+      "category": "blog",
+      "rows": 728
+    },
+    "svelte.dev": {
+      "group": "svelte.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 197
+    },
+    "swyx.io": {
+      "group": "swyx.io",
+      "split": "train",
+      "category": "blog",
+      "rows": 305
+    },
+    "threejs.org": {
+      "group": "threejs.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 1503
+    },
+    "typescriptlang.org": {
+      "group": "typescriptlang.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 159
+    },
+    "vite.dev": {
+      "group": "vite.dev",
+      "split": "train",
+      "category": "docs",
+      "rows": 534
+    },
+    "vuejs.org": {
+      "group": "vuejs.org",
+      "split": "test",
+      "category": "docs",
+      "rows": 487
+    },
+    "webkit.org": {
+      "group": "webkit.org",
+      "split": "test",
+      "category": "blog",
+      "rows": 142
+    },
+    "wiki.archlinux.org": {
+      "group": "archlinux.org",
+      "split": "test",
+      "category": "wiki",
+      "rows": 30
+    },
+    "wiki.python.org": {
+      "group": "python.org",
+      "split": "train",
+      "category": "wiki",
+      "rows": 210
+    },
+    "ziglang.org": {
+      "group": "ziglang.org",
+      "split": "train",
+      "category": "docs",
+      "rows": 1079
+    }
+  }
+}
