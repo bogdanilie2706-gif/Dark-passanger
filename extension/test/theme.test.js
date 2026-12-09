@@ -122,3 +122,26 @@ test('buildMapping: area weighting lets the big surface dominate a shared color'
   assert.ok(Math.abs(L('area') - bigL) < 0.01, `area-weighted L ${L('area')} vs big ${bigL}`);
   assert.ok(Math.abs(L('area') - bigL) <= Math.abs(L('uniform') - bigL));
 });
+
+test('body text gets contrast >= 7, other text >= 4.5 (Q6)', () => {
+  const dim = [110, 110, 110];
+  const map = T.mapFnFromMapping({ 'text|34,34,34,1': dim }, () => { throw new Error('miss'); });
+  const bg = { r: 14, g: 16, b: 17, a: 1 };
+  const plain = map('text', { r: 34, g: 34, b: 34, a: 1 }, { bg });
+  const body = map('text', { r: 34, g: 34, b: 34, a: 1 }, { bg, body: true });
+  const cr = (o) => M.contrast([o.r, o.g, o.b], [bg.r, bg.g, bg.b]);
+  assert.ok(cr(plain) >= 4.5 && cr(plain) < 7, `plain ${cr(plain)}`);
+  assert.ok(cr(body) >= 7, `body ${cr(body)}`);
+});
+
+test('isBodyText: paragraph yes, short/bold/link/heading no', () => {
+  const el = (localName, text) => ({ localName, childNodes: [{ nodeType: 3, nodeValue: text }] });
+  const cs = (fontSize = '16px', fontWeight = '400') => ({ fontSize, fontWeight });
+  const long = 'This is a paragraph of text that is long enough to count.';
+  assert.strictEqual(A.isBodyText(el('p', long), cs()), true);
+  assert.strictEqual(A.isBodyText(el('span', '3 hours ago'), cs()), false);
+  assert.strictEqual(A.isBodyText(el('p', long), cs('16px', '700')), false);
+  assert.strictEqual(A.isBodyText(el('a', long), cs()), false);
+  assert.strictEqual(A.isBodyText(el('h2', long), cs('22px')), false);
+  assert.strictEqual(A.isBodyText(el('p', long), cs('12px')), false);
+});

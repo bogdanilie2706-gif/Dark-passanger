@@ -54,6 +54,8 @@ for (const [site, srows] of bySite) {
     const fs_ = ctx.fontSize === undefined ? 16 : ctx.fontSize;
     const fw = ctx.fontWeight === undefined ? 400 : ctx.fontWeight;
     const isText = r.prop === 'text' || r.prop === 'link';
+    // Body text (Q6) approximated without text length: paragraph-like tag, normal size and weight.
+    const body = r.prop === 'text' && ctx.hasText && fs_ >= 14 && fs_ < 24 && fw < 600 && ['p', 'li', 'dd', 'td', 'blockquote', 'div', 'span', 'article', 'section'].includes(ctx.tag);
     const role = isText ? 'text' : r.prop;
     const bgLight = ctx.bgLight || WHITE;
     const pred = {};
@@ -61,7 +63,7 @@ for (const [site, srows] of bySite) {
     for (const [name, fn] of Object.entries(methods)) {
       let bgDark = null;
       if (isText) { bgDark = fn('bg', obj(bgLight), {}); bg[name] = arr(bgDark); }
-      pred[name] = arr(fn(role, obj(r.light), isText ? { bg: bgDark } : {}));
+      pred[name] = arr(fn(role, obj(r.light), isText ? (body ? { bg: bgDark, body: true } : { bg: bgDark }) : {}));
     }
     // Rows from collector/darkreader-pairs.js also carry Dark Reader's rendered colors.
     if (r.darkreader) {

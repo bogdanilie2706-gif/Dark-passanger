@@ -45,6 +45,8 @@
         origBg: new WeakMap(), // element -> original opaque background luminance, or null
         origCanvas: null, // original canvas luminance (html transparent), read before our early style
         shadowRoots: new Set(), // open shadow roots found so far (their content is themed too)
+        textColor: new WeakMap(), // element -> original computed text color (to see what children inherit)
+        bodyText: new WeakMap(), // element -> is (or inherits) paragraph text
       };
       states.set(doc, st);
     }
@@ -87,38 +89,8 @@
 
   function drainRecords() {
     if (!active) return;
-    routeRecords(active, active.mo.takeRecords());
-    for (const mo of active.shadowMos.values()) routeRecords(active, mo.takeRecords());
-  }
-
-  // A class/style change on <html> or <body> means "re-read the whole page" (sites switch themes
-  // that way), but pages often toggle several such classes while loading (Wikipedia: 3 times in
-  // 2 s, each pass ~2-4 s on a slow CPU). Coalesce them: one full pass after a quiet period.
-  const ROOT_QUIET_MS = 600;
-  const ROOT_MAX_WAIT_MS = 2500;
-
-  function routeRecords(a, records) {
-    const rest = [];
-    for (const r of records) {
-      const t = r.target;
-      if (r.type === 'attributes' && t && (t === a.doc.documentElement || t === a.doc.body)) markRootDirty(a);
-      else rest.push(r);
-    }
-    collectFromRecords(rest, a.roots);
-  }
-
-  function markRootDirty(a) {
-    const now = Date.now();
-    if (!a.rootDirtySince) a.rootDirtySince = now;
-    if (a.rootTimer) a.win.clearTimeout(a.rootTimer);
-    const wait = Math.max(0, Math.min(ROOT_QUIET_MS, a.rootDirtySince + ROOT_MAX_WAIT_MS - now));
-    a.rootTimer = a.win.setTimeout(() => {
-      a.rootTimer = 0;
-      a.rootDirtySince = 0;
-      if (active !== a || !a.doc.body) return;
-      a.roots.add(a.doc.documentElement);
-      scheduleFlush();
-    }, wait);
+    collectFromRecords(active.mo.takeRecords(), active.roots);
+    for (const mo of active.shadowMos.values()) collectFromRecords(mo.takeRecords(), active.roots);
   }
 
   function observeAll(a) {
@@ -255,6 +227,19 @@
     return Detect.luminanceFromSamples(samples);
   }
 
+  const NOT_BODY_TAGS = /^(a|button|h[1-6]|label|input|select|textarea|option|small|code|pre|kbd|samp|time|figcaption|caption|th|nav|header|footer)$/;
+  const BODY_MIN_CHARS = 40;
+
+  /** Paragraph-like text: normal size and weight, not a control/heading/link, at least ~a line of its own text. */
+  function isBodyText(el, cs) {
+    if (NOT_BODY_TAGS.test(el.localName || '')) return false;
+    const fs = parseFloat(cs.fontSize) || 16;
+    if (fs < 14 || fs >= 24 || (parseInt(cs.fontWeight, 10) || 400) >= 600) return false;
+    let n = 0;
+    for (const c of Array.from(el.childNodes || [])) if (c.nodeType === 3) n += c.nodeValue.trim().length;
+    return n >= BODY_MIN_CHARS;
+  }
+
   /**
    * Theme `elements` (parents should come before children). Read pass first (computed styles,
    * including ::before/::after), then one write pass. Returns stats for this call.
@@ -270,12 +255,12 @@
       st.cacheMap = map;
     }
     const cache = st.cache;
-    const mapCached = (role, css, parsed, bg) => {
+    const mapCached = (role, css, parsed, bg, body) => {
       const bgCss = bg ? Color.toCss(bg) : '';
-      const key = role + '|' + css + '|' + bgCss;
+      const key = role + '|' + css + '|' + bgCss + (body ? '|B' : '');
       let v = cache.get(key);
       if (!v) {
-        v = map(role, parsed, { bg });
+        v = map(role, parsed, body ? { bg, body: true } : { bg });
         cache.set(key, Color.toCss(v) === css ? { same: true, css } : { same: false, css: Color.toCss(v) });
         v = cache.get(key);
       }
@@ -360,10 +345,17 @@
         }
         st.effBg.set(el, bgEff);
 
+        // Long paragraph text gets a higher contrast target (owner decision Q6); children that
+        // inherit the color inherit the flag, so a paragraph is never two-toned.
+        const pEl = parentOf(el);
+        const inherits = pEl && st.textColor.get(pEl) === cs.color;
+        const isBody = isBodyText(el, cs) || (inherits && st.bodyText.get(pEl) === true);
+        st.textColor.set(el, cs.color);
+        st.bodyText.set(el, isBody);
         const addText = (prop, css) => {
           const c = Color.parse(css);
           if (!c || c.a === 0) return;
-          const m = mapCached('text', css, c, bgEff);
+          const m = mapCached('text', css, c, bgEff, prop === 'color' && isBody);
           if (!m.same) writes.push([prop, m.css]);
         };
         addText('color', cs.color);
@@ -722,12 +714,10 @@
       waitSince: 0,
       failedLinks: new WeakSet(),
       sheetListener: null,
-      rootTimer: 0,
-      rootDirtySince: 0,
     };
     a.onRecords = (records) => {
       if (active !== a) return;
-      routeRecords(a, records);
+      collectFromRecords(records, a.roots);
       scheduleFlush();
     };
     a.mo = new win.MutationObserver(a.onRecords);
@@ -766,7 +756,6 @@
     a.shadowMos.clear();
     a.doc.removeEventListener('load', a.sheetListener, true);
     a.doc.removeEventListener('error', a.sheetListener, true);
-    if (a.rootTimer) a.win.clearTimeout(a.rootTimer);
   }
 
   /** Process everything queued right now (e.g. at DOMContentLoaded). Returns stats or null. */
@@ -859,7 +848,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isLogoSized,
+    setMapFn, getMapFn, sheetColorSelectors, isBodyText, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isLogoSized,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 

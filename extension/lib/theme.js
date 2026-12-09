@@ -9,6 +9,7 @@
   const CHROMA_ACCENT = 0.04;
   const DEFAULT_WEIGHT = 'area'; // eval: site-mean dE 11.82 (uniform) -> 10.67 (area), see DECISIONS.md
   const MIN_CONTRAST = 4.5;
+  const BODY_CONTRAST = 7; // owner decision Q6 (c): long body text gets WCAG AAA, the rest AA
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE', 'BR', 'WBR']);
 
   // Same as collector/pairs-lib.js parseColor.
@@ -177,16 +178,16 @@
   }
 
   /** Raise (dark bg) or lower (light bg) OKLCH lightness of rgb until contrast with bg >= 4.5. */
-  function ensureContrast(rgb, bg) {
+  function ensureContrast(rgb, bg, target = MIN_CONTRAST) {
     const bgArr = [bg.r, bg.g, bg.b];
-    if (M.contrast(rgb, bgArr) >= MIN_CONTRAST) return rgb;
+    if (M.contrast(rgb, bgArr) >= target) return rgb;
     const [L0, a, b] = M.rgbToOklab(rgb);
     const C = Math.hypot(a, b);
     const h = Math.atan2(b, a);
     const dir = M.rgbToOklab(bgArr)[0] < 0.6 ? 1 : -1;
     let L = L0;
     let out = rgb;
-    while (M.contrast(out, bgArr) < MIN_CONTRAST && (dir > 0 ? L < 0.98 : L > 0.02)) {
+    while (M.contrast(out, bgArr) < target && (dir > 0 ? L < 0.98 : L > 0.02)) {
       L = dir > 0 ? Math.min(0.98, L + 0.02) : Math.max(0.02, L - 0.02);
       out = oklchClamp(L, C, h);
     }
@@ -194,6 +195,11 @@
   }
 
   /** mapFn for DPApply from a stored mapping; misses go to `fallback` (the baseline). */
+  /** Contrast target for text: ctx.body marks long paragraph text (set by apply.js). */
+  function textTarget(ctx) {
+    return ctx && ctx.body ? BODY_CONTRAST : MIN_CONTRAST;
+  }
+
   function mapFnFromMapping(mapping, fallback) {
     return function (role, rgba, ctx) {
       const alpha = rgba.a === undefined ? 1 : Math.round(rgba.a * 1000) / 1000;
@@ -203,7 +209,7 @@
       else if (role === 'bg' || role === 'border') hit = mapping[role + '|' + light];
       if (!hit) return fallback(role, rgba, ctx);
       let rgb = hit;
-      if (role === 'text' && ctx && ctx.bg) rgb = ensureContrast(rgb, ctx.bg);
+      if (role === 'text' && ctx && ctx.bg) rgb = ensureContrast(rgb, ctx.bg, textTarget(ctx));
       return { r: rgb[0], g: rgb[1], b: rgb[2], a: rgba.a === undefined ? 1 : rgba.a };
     };
   }
@@ -216,7 +222,7 @@
       const out = mapFn(role, rgba, ctx);
       if (role === 'text') {
         if (!ctx || !ctx.bg) return out;
-        const rgb = ensureContrast([out.r, out.g, out.b], ctx.bg);
+        const rgb = ensureContrast([out.r, out.g, out.b], ctx.bg, textTarget(ctx));
         return { r: rgb[0], g: rgb[1], b: rgb[2], a: out.a };
       }
       if (role !== 'bg' && role !== 'border') return out;
@@ -227,7 +233,7 @@
     };
   }
 
-  const api = { parseColor, collectRows, buildMapping, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
+  const api = { BODY_CONTRAST, textTarget, parseColor, collectRows, buildMapping, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
   if (inNode) module.exports = api;
   else root.DPTheme = api;
 })(typeof self !== 'undefined' ? self : this);
