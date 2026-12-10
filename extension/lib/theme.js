@@ -137,7 +137,12 @@
 
   // Bump when buildMapping's logic changes, so cached per-site mappings are rebuilt (like a new model).
   const KEEP_DARK_BG_L = 0.4;
-  const MAPPING_REV = 5; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22)
+  const ACCENT_MIN_L = 0.4; // below: kept as dark bg
+  const ACCENT_MAX_L = 0.8; // above: pastel surfaces, mapped like light ones
+  const ACCENT_BAR_AREA = 0.005;
+  const ACCENT_DARKEN = 0.08;
+  const ACCENT_FLOOR_L = 0.32;
+  const MAPPING_REV = 6; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -220,6 +225,15 @@
         L = L2;
       }
       if (lc > CHROMA_ACCENT) {
+        // Accent surfaces (4.24, owner: bars on HN, simonwillison, gnu.org, Moodle too bright):
+        // never lighter than in the light theme (designers' median change is 0), and bars or
+        // buttons (>= 0.5% of the viewport) a bit darker; text on them gets its contrast fix.
+        if (k.startsWith('bg|') && ll[0] >= ACCENT_MIN_L && ll[0] < ACCENT_MAX_L && opts.accentDarken !== false) {
+          const area = bigArea.get(k) || 0;
+          let La = Math.min(L, ll[0]);
+          if (area >= ACCENT_BAR_AREA) La = Math.max(ACCENT_FLOOR_L, La - ACCENT_DARKEN);
+          L = La;
+        }
         mapping[k] = oklchClamp(L, lc, Math.atan2(ll[2], ll[1]));
       } else {
         mapping[k] = M.oklabToRgb([L, a, b]);
@@ -318,14 +332,22 @@
     const [L0, a, b] = M.rgbToOklab(rgb);
     const C = Math.hypot(a, b);
     const h = Math.atan2(b, a);
+    const walk = (dir) => {
+      let L = L0;
+      let out = rgb;
+      while (M.contrast(out, bgArr) < target && (dir > 0 ? L < 0.98 : L > 0.02)) {
+        L = dir > 0 ? Math.min(0.98, L + 0.02) : Math.max(0.02, L - 0.02);
+        out = oklchClamp(L, C, h);
+      }
+      return out;
+    };
     const dir = M.rgbToOklab(bgArr)[0] < 0.6 ? 1 : -1;
-    let L = L0;
-    let out = rgb;
-    while (M.contrast(out, bgArr) < target && (dir > 0 ? L < 0.98 : L > 0.02)) {
-      L = dir > 0 ? Math.min(0.98, L + 0.02) : Math.max(0.02, L - 0.02);
-      out = oklchClamp(L, C, h);
-    }
-    return out;
+    const out = walk(dir);
+    if (M.contrast(out, bgArr) >= target) return out;
+    // Mid-tone bg (vuejs green button): the usual direction can't reach the target; take the
+    // other one if it does better (white text on #059562 3.6:1 -> dark text 5:1).
+    const other = walk(-dir);
+    return M.contrast(other, bgArr) > M.contrast(out, bgArr) ? other : out;
   }
 
   /** mapFn for DPApply from a stored mapping; misses go to `fallback` (the baseline). */

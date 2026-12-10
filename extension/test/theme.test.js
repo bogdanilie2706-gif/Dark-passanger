@@ -242,3 +242,23 @@ test('buildMapping: backgrounds already dark in the light theme keep their color
   assert.deepStrictEqual(mapping['bg|12,75,51,1'], [12, 75, 51]);
   assert.ok(M.rgbToOklab(mapping['bg|255,255,255,1'])[0] < 0.4);
 });
+
+test('buildMapping: accent bars get darker than the light theme, small accents no lighter (4.24)', () => {
+  const T2 = require('../lib/theme.js');
+  const model = require('../model/model.json');
+  const ctx = { bgLight: [255, 102, 0, 1], parentBgLight: [255, 255, 255, 1], areaFrac: 0.03, depth: 3, tag: 'td', fontSize: 13, fontWeight: 400, isLink: false, isButton: false, isHeading: false, isInput: false, hasText: true };
+  const rows = [
+    { prop: 'bg', light: [255, 102, 0, 1], ctx },
+    { prop: 'bg', light: [15, 108, 191, 1], ctx: { ...ctx, bgLight: [15, 108, 191, 1], areaFrac: 0.001, tag: 'button', isButton: true } },
+    { prop: 'bg', light: [255, 255, 255, 1], ctx: { ...ctx, bgLight: [255, 255, 255, 1], areaFrac: 0.8, depth: 1, tag: 'main' } },
+  ];
+  const { mapping } = T2.buildMapping(model, rows);
+  const L = (rgb) => M.rgbToOklab(rgb)[0];
+  assert.ok(L(mapping['bg|255,102,0,1']) <= L([255, 102, 0]) - 0.075, 'bar darker');
+  assert.ok(L(mapping['bg|15,108,191,1']) <= L([15, 108, 191]) + 0.005, 'button not lighter');
+});
+
+test('ensureContrast: flips to dark text when light text cannot reach the target on a mid-tone bg', () => {
+  const out = T.ensureContrast([245, 249, 253], { r: 5, g: 149, b: 98 }, 4.5);
+  assert.ok(M.contrast(out, [5, 149, 98]) >= 4.5);
+});
