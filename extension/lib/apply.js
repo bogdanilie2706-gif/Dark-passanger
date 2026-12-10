@@ -396,6 +396,7 @@
     let bgImagesRemoved = 0;
     let gradientsMapped = 0;
     const vw = win.innerWidth || 0;
+    const svgShapes = new Map(); // svg root -> its light/colored shapes (4.31)
     const defaultBgCss = Color.toCss({ r: defaultBg.r, g: defaultBg.g, b: defaultBg.b, a: 1 });
     const stats = { elements: elements.length, overrides: 0, pseudoOverrides: 0, uniqueColors: 0, bgImagesRemoved: 0, gradientsMapped: 0, ms: 0 };
     if (!html) return stats;
@@ -560,7 +561,7 @@
               const m = mapCached('bg', cs.fill, c, null);
               if (!m.same) writes.push(['fill', m.css]);
             }
-          } else {
+          } else if (!glyphOnSvgShape(el, win, svgShapes, cs.fill)) {
             addText('fill', cs.fill);
           }
           addText('stroke', cs.stroke);
@@ -1067,6 +1068,63 @@
   const GRADIENT_EVEN_CONTRAST = 1.6; // light stops this close: one surface
   const GRADIENT_DARK_LUM = 0.18; // all mapped stops this dark: a dark surface for text contrast
   const SVG_SCENERY_AREA = 0.02; // share of the viewport: bigger SVG shapes are filled like backgrounds
+
+  // Task 4.31: python.org's "PYTHON is for EVERYONE." artwork is one SVG: dark letter paths drawn
+  // on top of light blue / orange / yellow chip paths. The chips keep their colors, so mapping the
+  // letters as text made white text on light chips. A dark glyph whose center lies on a light or
+  // colored shape drawn earlier in the same SVG keeps its color, like the artwork it belongs to.
+  const SVG_BACKDROP_L = 0.6;
+  const SVG_BACKDROP_C = 0.1;
+  const SVG_GLYPH_MAX_L = 0.5;
+
+  /** Pure: is a dark glyph (OKLab L, rect) drawn on one of these earlier shapes {rect, L, C}? */
+  function glyphOnShapes(glyphL, rect, shapes) {
+    if (!(glyphL < SVG_GLYPH_MAX_L)) return false;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    return shapes.some((s) => (s.L >= SVG_BACKDROP_L || s.C >= SVG_BACKDROP_C) &&
+      s.rect.width > rect.width * 0.5 && s.rect.height > rect.height * 0.5 &&
+      cx >= s.rect.left && cx <= s.rect.left + s.rect.width && cy >= s.rect.top && cy <= s.rect.top + s.rect.height);
+  }
+
+  /** Pure: >= 2 distinct saturated fills make an SVG a colored artwork (logo, badge, banner). */
+  function isMulticolorArtwork(fills) {
+    const keys = new Set();
+    for (const f of fills) if (f.C >= SVG_BACKDROP_C) keys.add(Math.round(f.h / 20));
+    return keys.size >= 2;
+  }
+
+  // True when this SVG element's fill must keep its original color (4.31): dark glyphs drawn on
+  // a light/colored shape, and every fill of a multicolor artwork except dark glyphs on nothing
+  // (those still need the text mapping to stay visible on the dark page).
+  function glyphOnSvgShape(el, win, cache, fillCss) {
+    const svg = el.ownerSVGElement;
+    if (!svg) return false;
+    const c = Color.parse(fillCss);
+    if (!c || c.a === 0) return false;
+    const L = Color.rgbToOklch(c).l;
+    let info = cache.get(svg);
+    if (!info) {
+      const shapes = [];
+      const fills = [];
+      for (const s of svg.querySelectorAll('path, rect, circle, ellipse, polygon')) {
+        const f = Color.parse(win.getComputedStyle(s).fill);
+        if (!f || f.a === 0) continue;
+        const o = Color.rgbToOklch(f);
+        fills.push({ C: o.c, h: o.h });
+        if (o.l < SVG_BACKDROP_L && o.c < SVG_BACKDROP_C) continue;
+        shapes.push({ node: s, rect: s.getBoundingClientRect(), L: o.l, C: o.c });
+      }
+      info = { shapes, multi: isMulticolorArtwork(fills) };
+      cache.set(svg, info);
+    }
+    const dark = L < SVG_GLYPH_MAX_L;
+    if (info.multi && !dark) return true;
+    if (!dark) return false;
+    // Only shapes drawn before the glyph (earlier in document order) can be under it.
+    const before = info.shapes.filter((s) => s.node !== el && (s.node.compareDocumentPosition(el) & 4));
+    return before.length > 0 && glyphOnShapes(L, el.getBoundingClientRect(), before);
+  }
   const HL_MIN_DL = 0.03;
   const HL_MAX_DL = 0.08;
   const HL_MAX_C = 0.06;
@@ -1291,7 +1349,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
