@@ -93,3 +93,20 @@ test('canvasLum: <meta name=color-scheme content="light dark"> + dark preference
   const light = { matchMedia: () => ({ matches: false }), getComputedStyle: () => ({ colorScheme: 'normal' }) };
   assert.strictEqual(D.canvasLum(doc, light), 1);
 });
+
+test('pageWideFromBlocks: innermost block wins, fallback elsewhere', () => {
+  const pts = D.pagePoints(300, 3000); // 3 cols x 30 rows
+  const dark = { left: 0, top: 0, right: 300, bottom: 3000, lum: 0.02 };
+  const lightSection = { left: 0, top: 2400, right: 300, bottom: 3000, lum: 0.9 }; // bottom 20%
+  const r = D.pageWideFromBlocks([dark, lightSection], pts, 0.02);
+  assert.ok(Math.abs(r.lightShare - 0.2) < 1e-9);
+  const none = D.pageWideFromBlocks([], pts, 1);
+  assert.strictEqual(none.lightShare, 1);
+});
+
+test('combineLook: a dark first screen with light sections below is not dark', () => {
+  const look = { dark: true, luminance: 0.03 };
+  assert.strictEqual(D.combineLook(look, { lightShare: 0.15, luminance: 0.2 }).dark, false);
+  assert.strictEqual(D.combineLook(look, { lightShare: 0.05, luminance: 0.06 }).dark, true);
+  assert.strictEqual(D.combineLook({ dark: false, luminance: 0.9 }, { lightShare: 0 }).dark, false);
+});

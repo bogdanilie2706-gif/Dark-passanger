@@ -290,7 +290,15 @@
       }
       return st.origCanvas;
     });
-    return Detect.luminanceFromSamples(samples);
+    const look = Detect.luminanceFromSamples(samples);
+    if (!look.dark) return look;
+    // Dark first screen: check the rest of the page too (light sections below a dark hero).
+    const lumOf = (el) => (st.origBg.has(el) ? st.origBg.get(el) : Detect.opaqueLum(win.getComputedStyle(el).backgroundColor));
+    // Outside every box the canvas shows: html's bg, else body's (it propagates), else the canvas.
+    let fallback = lumOf(html);
+    if ((fallback === null || fallback === undefined) && doc.body) fallback = lumOf(doc.body);
+    if (fallback === null || fallback === undefined) fallback = st.origCanvas;
+    return Detect.combineLook(look, Detect.pageWideLook(doc, win, lumOf, fallback));
   }
 
   const NOT_BODY_TAGS = /^(a|button|h[1-6]|label|input|select|textarea|option|small|code|pre|kbd|samp|time|figcaption|caption|th|nav|header|footer)$/;

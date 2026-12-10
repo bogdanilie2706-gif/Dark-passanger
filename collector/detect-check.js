@@ -44,7 +44,7 @@ async function check(browserName, arg) {
       support: DPDetect.hasDarkSchemeSupport(document),
     }));
     const final = page.url() !== url && url.startsWith('http') ? ` final=${page.url()}` : '';
-    return `${arg}\tskip=${r.verdict.skip}\treason=${r.verdict.reason}\tlum=${r.look.luminance.toFixed(3)}\tvia=${r.support.supported ? r.support.via : '-'}\tskippedSheets=${r.support.skippedSheets}${final}`;
+    return `${arg}\tskip=${r.verdict.skip}\treason=${r.verdict.reason}\tlum=${r.look.luminance.toFixed(3)}${r.look.lightShare !== undefined ? `\tlightBelow=${(r.look.lightShare * 100).toFixed(0)}%` : ''}\tvia=${r.support.supported ? r.support.via : '-'}\tskippedSheets=${r.support.skippedSheets}${final}`;
   } catch (e) {
     return `${arg}\tERROR ${String(e.message).split('\n')[0]}`;
   } finally {

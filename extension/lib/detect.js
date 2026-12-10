@@ -177,10 +177,95 @@
     return { dark: luminance < DARK_LUM, luminance };
   }
 
+  // Below the fold: a page with a dark hero but light sections further down (about.gitlab.com:
+  // dark first screen, ~15% of the page light) is not "already dark". The viewport grid can't
+  // see there, so sample a grid over the whole document against wide boxes with an opaque bg.
+  const LIGHT_LUM = 0.4;
+  const WIDE_LIGHT_MAX = 0.1; // more light than this share of the page -> theme it
+  const PAGE_COLS = 3;
+  const PAGE_ROWS = 30;
+  const BLOCK_MIN_W = 0.3; // of the viewport width
+  const BLOCK_MIN_H = 40;
+  const BLOCK_MAX_ELEMENTS = 20000;
+
+  /** Pure: sample points [x, y] in document coordinates over the whole page. */
+  function pagePoints(width, height) {
+    const pts = [];
+    for (let i = 0; i < PAGE_COLS; i++) {
+      for (let j = 0; j < PAGE_ROWS; j++) {
+        pts.push([((i + 0.5) * width) / PAGE_COLS, ((j + 0.5) * height) / PAGE_ROWS]);
+      }
+    }
+    return pts;
+  }
+
+  /**
+   * Pure: blocks are {left, top, right, bottom, lum} (document coordinates, opaque bg). Each point
+   * takes the smallest block containing it (the innermost box paints on top), else `fallback`.
+   * Returns {lightShare, luminance}.
+   */
+  function pageWideFromBlocks(blocks, pts, fallback) {
+    let light = 0;
+    let sum = 0;
+    for (const [x, y] of pts) {
+      let best = null;
+      let bestArea = Infinity;
+      for (const b of blocks) {
+        if (x < b.left || x >= b.right || y < b.top || y >= b.bottom) continue;
+        const area = (b.right - b.left) * (b.bottom - b.top);
+        if (area < bestArea) {
+          best = b;
+          bestArea = area;
+        }
+      }
+      const lum = best ? best.lum : fallback;
+      sum += lum;
+      if (lum > LIGHT_LUM) light++;
+    }
+    const n = pts.length || 1;
+    return { lightShare: light / n, luminance: sum / n };
+  }
+
+  /** DOM: wide boxes with an opaque background; lumOf(el) gives their (original) bg luminance or null. */
+  function pageWideLook(doc, win, lumOf, fallback) {
+    const body = doc.body;
+    if (!body) return { lightShare: 0, luminance: fallback };
+    const vw = win.innerWidth || 1;
+    const sx = win.scrollX || 0;
+    const sy = win.scrollY || 0;
+    const blocks = [];
+    const all = body.getElementsByTagName('*');
+    const n = Math.min(all.length, BLOCK_MAX_ELEMENTS);
+    for (let i = 0; i < n; i++) {
+      const el = all[i];
+      const r = el.getBoundingClientRect();
+      if (r.width < vw * BLOCK_MIN_W || r.height < BLOCK_MIN_H) continue;
+      const lum = lumOf(el);
+      if (lum === null || lum === undefined) continue;
+      blocks.push({ left: r.left + sx, top: r.top + sy, right: r.right + sx, bottom: r.bottom + sy, lum });
+    }
+    const height = Math.max(body.scrollHeight || 0, (doc.documentElement && doc.documentElement.scrollHeight) || 0, win.innerHeight || 1);
+    return pageWideFromBlocks(blocks, pagePoints(vw, height), fallback);
+  }
+
+  /** Viewport look, then (when it looks dark) the whole page; returns {dark, luminance, lightShare?}. */
+  function combineLook(look, wide) {
+    if (!look.dark || !wide) return look;
+    return { dark: wide.lightShare <= WIDE_LIGHT_MAX, luminance: look.luminance, lightShare: wide.lightShare };
+  }
+
   function pageLooksDark(doc, win) {
     const pts = gridPoints({ width: win.innerWidth, height: win.innerHeight });
     const samples = pts.map(([x, y]) => backgroundLum(doc.elementFromPoint(x, y) || doc.documentElement, doc, win));
-    return luminanceFromSamples(samples);
+    const look = luminanceFromSamples(samples);
+    if (!look.dark) return look;
+    // Outside every box the canvas shows: html's bg, else body's (it propagates), else the canvas.
+    const lumOf = (el) => opaqueLum(win.getComputedStyle(el).backgroundColor);
+    const html = doc.documentElement;
+    let fallback = html ? lumOf(html) : null;
+    if (fallback === null && doc.body) fallback = lumOf(doc.body);
+    if (fallback === null) fallback = canvasLum(doc, win);
+    return combineLook(look, pageWideLook(doc, win, lumOf, fallback));
   }
 
   /** Pure verdict from the look test, dark-scheme support and the user's preference. */
@@ -215,6 +300,10 @@
     weightedLuminance,
     hasDarkSchemeSupport,
     pageLooksDark,
+    pagePoints,
+    pageWideFromBlocks,
+    pageWideLook,
+    combineLook,
     shouldSkip,
     gridPoints,
     luminanceFromSamples,
