@@ -365,6 +365,7 @@
   const ACCENT_TEXT_DARKEN = 0.07;
   const ACCENT_BODY_CONTRAST = 6;
   function accentTarget(ctx) {
+    if (ctx && ctx.hl) return BODY_CONTRAST; // text on an inline highlight chip (4.34)
     return ctx && ctx.body ? ACCENT_BODY_CONTRAST : MIN_CONTRAST;
   }
   /** Pure: is this output text color an accent (saturated) on a dark background? */

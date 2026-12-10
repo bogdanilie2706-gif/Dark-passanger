@@ -380,10 +380,10 @@
     const cache = st.cache;
     const mapCached = (role, css, parsed, bg, body) => {
       const bgCss = bg ? Color.toCss(bg) : '';
-      const key = role + '|' + css + '|' + bgCss + (body ? '|B' : '');
+      const key = role + '|' + css + '|' + bgCss + (body ? '|B' + (body === 'hl' ? 'H' : '') : '');
       let v = cache.get(key);
       if (!v) {
-        v = map(role, parsed, body ? { bg, body: true } : { bg });
+        v = map(role, parsed, body ? { bg, body: true, hl: body === 'hl' } : { bg });
         cache.set(key, Color.toCss(v) === css ? { same: true, css } : { same: false, css: Color.toCss(v) });
         v = cache.get(key);
       }
@@ -436,6 +436,7 @@
         st.origBgCss.set(el, bgCss);
         let bgEff = parentBg(st, win, el, map, defaultBg);
         const writes = [];
+        let onHighlight = false;
 
         const bg = Color.parse(bgCss);
         if (bg && bg.a > 0) {
@@ -448,6 +449,7 @@
             if (mp0) {
               const sub = Color.toCss(subtleHighlight(mp0, bgEff));
               m = { same: sub === bgCss, css: sub };
+              onHighlight = true;
             }
           }
           // A thin box with no text painting its bg is a rule (gnu.org `div.thin`, 2px): keep it gray (4.25).
@@ -542,7 +544,8 @@
         const addText = (prop, css) => {
           const c = Color.parse(css);
           if (!c || c.a === 0) return;
-          const m = mapCached('text', css, c, bgEff, prop === 'color' && isBody);
+          // Text on an inline highlight chip gets 7:1 even when colored (4.34: 'more readable').
+          const m = mapCached('text', css, c, bgEff, prop === 'color' && (onHighlight ? 'hl' : isBody));
           if (!m.same) writes.push([prop, m.css]);
         };
         addText('color', colorCss);
@@ -1125,8 +1128,8 @@
     const before = info.shapes.filter((s) => s.node !== el && (s.node.compareDocumentPosition(el) & 4));
     return before.length > 0 && glyphOnShapes(L, el.getBoundingClientRect(), before);
   }
-  const HL_MIN_DL = 0.03;
-  const HL_MAX_DL = 0.08;
+  const HL_MIN_DL = 0.02; // 0.03..0.08 until 4.34 (owner: highlights could be more transparent)
+  const HL_MAX_DL = 0.05;
   const HL_MAX_C = 0.06;
   const HL_MAX_CHARS = 160;
 

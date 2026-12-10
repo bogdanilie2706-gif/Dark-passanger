@@ -32,3 +32,7 @@ test('accent text: inline links in body text need 6:1, plain body text 7:1', () 
   assert.strictEqual(T.accentTarget({}), 4.5);
   assert.strictEqual(T.textTarget({ body: true }), 7);
 });
+
+test('accent text on an inline highlight chip needs 7:1 (4.34)', () => {
+  assert.strictEqual(T.accentTarget({ body: true, hl: true }), 7);
+});

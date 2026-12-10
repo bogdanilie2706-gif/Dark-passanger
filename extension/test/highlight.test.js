@@ -23,7 +23,7 @@ test('highlight ends just above the dark parent, with little chroma', () => {
   const pl = Color.rgbToOklch(parent).l;
   for (const mapped of [{ r: 200, g: 200, b: 60, a: 1 }, { r: 61, g: 69, b: 82, a: 1 }, { r: 20, g: 20, b: 20, a: 1 }]) {
     const out = Color.rgbToOklch(subtleHighlight(mapped, parent));
-    assert.ok(out.l >= pl + 0.025 && out.l <= pl + 0.085, `L ${out.l} vs parent ${pl}`);
+    assert.ok(out.l >= pl + 0.015 && out.l <= pl + 0.055, `L ${out.l} vs parent ${pl}`);
     assert.ok(out.c <= 0.065, `C ${out.c}`);
   }
 });
