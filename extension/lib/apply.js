@@ -463,11 +463,22 @@
           if (hasGrad) {
             // A 1-3 px background-size paints a line (gradient underline): map it like a border.
             const role = isLineSize(cs.backgroundSize) ? 'border' : 'bg';
+            let lightest = null;
             const mapped = Color.replaceColors(img, (css) => {
               const c = Color.parse(css);
               if (!c) return css;
-              return mapCached(role, css, c, null).css;
+              const out = mapCached(role, css, c, null).css;
+              const oc = Color.parse(out);
+              if (role === 'bg' && oc && oc.a > 0.5) {
+                if (!lightest || Color.luminance(oc) > Color.luminance(lightest)) lightest = oc;
+              }
+              return out;
             });
+            // Text on a dark gradient surface (joshwcomeau footer) is checked against its lightest
+            // stop when the element has no opaque bg color of its own. Gradients with a light stop
+            // (scikit-learn hero, mixed blue to peach) keep the parent bg: no single text color fits.
+            if (lightest && Color.luminance(lightest) <= GRADIENT_DARK_LUM &&
+                !((Color.parse(bgCss) || { a: 0 }).a > 0.5)) bgEff = lightest;
             if (mapped !== img) {
               writes.push(['background-image', mapped]);
               gradientsMapped++;
@@ -513,7 +524,23 @@
         };
         addText('color', colorCss);
         if (el.namespaceURI === SVG_NS) {
-          addText('fill', cs.fill);
+          // Big filled shapes are scenery (joshwcomeau's clouds blend into the white page below):
+          // map their fill like a background so they stay continuous with it (4.23). Icons and
+          // glyphs keep the text mapping.
+          let shape = false;
+          if (/^(path|rect|circle|ellipse|polygon)$/.test(el.localName || '')) {
+            const r = el.getBoundingClientRect();
+            shape = r.width * r.height >= SVG_SCENERY_AREA * (vw || 1280) * (win.innerHeight || 800);
+          }
+          if (shape) {
+            const c = Color.parse(cs.fill);
+            if (c && c.a > 0) {
+              const m = mapCached('bg', cs.fill, c, null);
+              if (!m.same) writes.push(['fill', m.css]);
+            }
+          } else {
+            addText('fill', cs.fill);
+          }
           addText('stroke', cs.stroke);
         }
         for (const side of SIDES) {
@@ -996,6 +1023,8 @@
   // Task 4.19: inline text highlights (inline code chips, <mark>, tags) stay subtle on a dark page:
   // slightly lighter than what is around them, never a bright patch. Designers' dark themes put
   // such chips ~0.05-0.10 OKLab L above the page (scikit-learn: 0.21 -> 0.30).
+  const GRADIENT_DARK_LUM = 0.18; // all mapped stops this dark: a dark surface for text contrast
+  const SVG_SCENERY_AREA = 0.02; // share of the viewport: bigger SVG shapes are filled like backgrounds
   const HL_MIN_DL = 0.03;
   const HL_MAX_DL = 0.08;
   const HL_MAX_C = 0.06;

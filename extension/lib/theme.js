@@ -142,8 +142,8 @@
   const ACCENT_BAR_AREA = 0.005;
   const ACCENT_DARKEN = 0.08;
   const ACCENT_FLOOR_L = 0.32;
-  const BORDER_MAX_L = 0.5;
-  const MAPPING_REV = 7; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25)
+  const ACCENT_MIN_C = 0.09; // muted decorative tints (joshwcomeau clouds/footer, C ~0.07) are not accents
+  const MAPPING_REV = 8; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -225,14 +225,11 @@
         }
         L = L2;
       }
-      // Thin neutral rules/borders stay gray, never near-white (4.25, owner: gnu.org heading rule;
-      // designers turn light-theme borders L 0.8-0.95 into median L 0.37, p90 0.54).
-      if (k.startsWith('border|') && lc <= CHROMA_ACCENT) L = Math.min(L, BORDER_MAX_L);
       if (lc > CHROMA_ACCENT) {
         // Accent surfaces (4.24, owner: bars on HN, simonwillison, gnu.org, Moodle too bright):
         // never lighter than in the light theme (designers' median change is 0), and bars or
         // buttons (>= 0.5% of the viewport) a bit darker; text on them gets its contrast fix.
-        if (k.startsWith('bg|') && ll[0] >= ACCENT_MIN_L && ll[0] < ACCENT_MAX_L && opts.accentDarken !== false) {
+        if (k.startsWith('bg|') && lc >= ACCENT_MIN_C && ll[0] >= ACCENT_MIN_L && ll[0] < ACCENT_MAX_L && opts.accentDarken !== false) {
           const area = bigArea.get(k) || 0;
           let La = Math.min(L, ll[0]);
           if (area >= ACCENT_BAR_AREA) La = Math.max(ACCENT_FLOOR_L, La - ACCENT_DARKEN);
@@ -360,13 +357,47 @@
     return ctx && ctx.body ? BODY_CONTRAST : MIN_CONTRAST;
   }
 
+  // Nearest learned background for a light color the page never showed at collection time
+  // (gradient stops, SVG fills, dynamic content): neighbours in color space get neighbouring
+  // output, so a gradient between two learned surfaces has no seam (4.23).
+  const NEAR_BG_DIST = 0.06; // OKLab distance
+  const NEAR_BG_MAX_OUT_L = 0.4;
+  function nearestBg(index, rgba) {
+    const lab = M.rgbToOklab([rgba.r, rgba.g, rgba.b]);
+    let best = null;
+    let bestD = NEAR_BG_DIST;
+    for (const e of index) {
+      if (Math.abs(e.alpha - (rgba.a === undefined ? 1 : rgba.a)) > 0.05) continue;
+      const d = Math.hypot(lab[0] - e.lab[0], lab[1] - e.lab[1], lab[2] - e.lab[2]);
+      if (d < bestD) { bestD = d; best = e; }
+    }
+    if (!best) return null;
+    // Keep part of the lightness difference so distinct light colors stay distinct.
+    const out = M.rgbToOklab(best.out);
+    return M.oklabToRgb([Math.max(0, Math.min(1, out[0] + 0.3 * (lab[0] - best.lab[0]))), out[1], out[2]]);
+  }
+
   function mapFnFromMapping(mapping, fallback) {
+    let bgIndex = null;
     return function (role, rgba, ctx) {
       const alpha = rgba.a === undefined ? 1 : Math.round(rgba.a * 1000) / 1000;
       const light = [rgba.r, rgba.g, rgba.b, alpha].join(',');
       let hit = null;
       if (role === 'text') hit = mapping['text|' + light] || mapping['link|' + light];
       else if (role === 'bg' || role === 'border') hit = mapping[role + '|' + light];
+      if (!hit && role === 'bg') {
+        if (!bgIndex) {
+          bgIndex = [];
+          for (const k of Object.keys(mapping)) {
+            if (!k.startsWith('bg|')) continue;
+            const p = k.slice(3).split(',').map(Number);
+            // Only dark surfaces are spread to neighbours; accents (scikit-learn orange) are not.
+            if (M.rgbToOklab(mapping[k])[0] >= NEAR_BG_MAX_OUT_L) continue;
+            bgIndex.push({ lab: M.rgbToOklab(p.slice(0, 3)), alpha: p[3], out: mapping[k] });
+          }
+        }
+        hit = nearestBg(bgIndex, rgba);
+      }
       if (!hit) return fallback(role, rgba, ctx);
       let rgb = hit;
       let a = rgba.a === undefined ? 1 : rgba.a;

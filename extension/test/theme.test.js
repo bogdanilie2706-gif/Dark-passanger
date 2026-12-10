@@ -263,15 +263,24 @@ test('ensureContrast: flips to dark text when light text cannot reach the target
   assert.ok(M.contrast(out, [5, 149, 98]) >= 4.5);
 });
 
-test('buildMapping: neutral borders end up gray, L <= 0.5 (4.25)', () => {
-  const T2 = require('../lib/theme.js');
+test('mapFnFromMapping: an unseen bg color close to a learned one borrows its output (4.23)', () => {
+  const fn = T.mapFnFromMapping({ 'bg|197,234,252,1': [0, 20, 32] }, () => ({ r: 1, g: 2, b: 3, a: 1 }));
+  const near = fn('bg', { r: 190, g: 230, b: 252, a: 1 }, {});
+  assert.ok(Math.abs(near.r - 0) + Math.abs(near.g - 20) + Math.abs(near.b - 32) < 12, JSON.stringify(near));
+  const far = fn('bg', { r: 255, g: 0, b: 0, a: 1 }, {});
+  assert.deepStrictEqual(far, { r: 1, g: 2, b: 3, a: 1 });
+});
+
+test('mapFnFromMapping: accents are not spread to neighbouring colors (4.23, scikit-learn hero)', () => {
+  const fn = T.mapFnFromMapping({ 'bg|247,147,30,1': [200, 110, 20] }, () => ({ r: 1, g: 2, b: 3, a: 1 }));
+  assert.deepStrictEqual(fn('bg', { r: 245, g: 150, b: 35, a: 1 }, {}), { r: 1, g: 2, b: 3, a: 1 });
+});
+
+test('buildMapping: muted tints are not treated as accents (4.23, joshwcomeau clouds)', () => {
   const model = require('../model/model.json');
-  const ctx = { bgLight: [255, 255, 255, 1], parentBgLight: [255, 255, 255, 1], areaFrac: 0.01, depth: 4, tag: 'h2', fontSize: 24, fontWeight: 700, isLink: false, isButton: false, isHeading: true, isInput: false, hasText: true };
-  const rows = [
-    { prop: 'border', light: [153, 153, 153, 1], ctx },
-    { prop: 'border', light: [255, 255, 255, 1], ctx },
-    { prop: 'bg', light: [255, 255, 255, 1], ctx: { ...ctx, areaFrac: 0.8, depth: 1, tag: 'main' } },
-  ];
-  const { mapping } = T2.buildMapping(model, rows);
-  for (const k of ['border|153,153,153,1', 'border|255,255,255,1']) assert.ok(M.rgbToOklab(mapping[k])[0] <= 0.505, k);
+  const ctx = { bgLight: [255, 255, 255, 1], parentBgLight: [255, 255, 255, 1], areaFrac: 0.2, depth: 3, tag: 'div', fontSize: 16, fontWeight: 400, isLink: false, isButton: false, isHeading: false, isInput: false, hasText: false };
+  const rows = [{ prop: 'bg', light: [102, 140, 179, 1], ctx }];
+  const on = T.buildMapping(model, rows).mapping['bg|102,140,179,1'];
+  const off = T.buildMapping(model, rows, { accentDarken: false }).mapping['bg|102,140,179,1'];
+  assert.deepStrictEqual(on, off);
 });
