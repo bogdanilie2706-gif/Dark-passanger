@@ -1,6 +1,8 @@
 // Pure helpers for pairs.js / pairs-stats.js: color parsing, element matching,
 // row building and stats. No page text is ever handled here, only colors and numeric features.
 
+import { parseModernColor } from './css-color.js';
+
 /** Parse a computed CSS color into [r,g,b,a] (ints 0-255, alpha 0-1), or null if unsupported. */
 export function parseColor(str) {
   if (!str) return null;
@@ -11,12 +13,7 @@ export function parseColor(str) {
     const a = m[4] === undefined ? 1 : m[5] ? +m[4] / 100 : +m[4];
     return [Math.round(+m[1]), Math.round(+m[2]), Math.round(+m[3]), Math.min(1, Math.max(0, Math.round(a * 1000) / 1000))];
   }
-  m = /^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/.exec(s);
-  if (m) {
-    const c = (v) => Math.round(Math.min(1, +v) * 255);
-    return [c(m[1]), c(m[2]), c(m[3]), m[4] === undefined ? 1 : Math.round(+m[4] * 1000) / 1000];
-  }
-  return null;
+  return parseModernColor(s); // oklch(), oklab(), lab(), lch(), color(...) or null
 }
 
 const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);

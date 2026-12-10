@@ -36,6 +36,7 @@ async function check(browserName, arg) {
     await page.goto(url, { waitUntil: 'load', timeout: 45000 });
     await sleep(1500);
     // Evaluate the source directly (works with CSP / Trusted Types, and in both drivers).
+    await page.evaluate(await readFile(path.resolve(path.dirname(DETECT_JS), 'csscolor.js'), 'utf8'));
     await page.evaluate(await readFile(DETECT_JS, 'utf8'));
     const r = await page.evaluate(() => ({
       verdict: DPDetect.shouldSkip(document, window),

@@ -13,12 +13,12 @@
   "permissions": ["storage", "alarms", "tabs"],
   "host_permissions": ["<all_urls>"],
   "background": {
-    "scripts": ["lib/storage.js", "lib/model.js", "lib/theme.js", "background.js"]
+    "scripts": ["lib/storage.js", "lib/csscolor.js", "lib/model.js", "lib/theme.js", "background.js"]
   },
   "content_scripts": [
     {
       "matches": ["<all_urls>"],
-      "js": ["lib/storage.js", "lib/detect.js", "lib/color.js", "lib/baseline.js", "lib/model.js", "lib/theme.js", "lib/apply.js", "content.js"],
+      "js": ["lib/storage.js", "lib/csscolor.js", "lib/detect.js", "lib/color.js", "lib/baseline.js", "lib/model.js", "lib/theme.js", "lib/apply.js", "content.js"],
       "run_at": "document_start",
       "all_frames": true,
       "match_about_blank": true

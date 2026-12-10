@@ -7,7 +7,7 @@ test('parseColor formats', () => {
   assert.deepEqual(parseColor('rgba(0, 0, 0, 0)'), [0, 0, 0, 0]);
   assert.deepEqual(parseColor('rgb(10 20 30 / 50%)'), [10, 20, 30, 0.5]);
   assert.deepEqual(parseColor('color(srgb 1 0 0 / 0.25)'), [255, 0, 0, 0.25]);
-  assert.equal(parseColor('oklch(0.5 0.1 20)'), null);
+  assert.equal(parseColor('oklch(0.5 0.1)'), null);
   assert.equal(parseColor(''), null);
 });
 test('luminance', () => {

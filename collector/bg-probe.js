@@ -25,7 +25,7 @@ async function main() {
   const browserName = take('--browser', 'firefox');
   const minArea = Number(take('--min-area', '0.05'));
   const model = JSON.parse(readFileSync(path.join(__dirname, '..', 'extension', 'model', 'model.json'), 'utf8'));
-  const src = ['model.js', 'theme.js'].map((f) => readFileSync(path.join(LIB, f), 'utf8')).join('\n;\n');
+  const src = ['csscolor.js', 'model.js', 'theme.js'].map((f) => readFileSync(path.join(LIB, f), 'utf8')).join('\n;\n');
   for (const url of args) {
     const { page, close } = await openPage(browserName, 'light', VIEW);
     try {

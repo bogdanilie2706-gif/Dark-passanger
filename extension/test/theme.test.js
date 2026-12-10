@@ -74,7 +74,7 @@ test('apply setMapFn/getMapFn', () => {
 test('parseColor matches collector', () => {
   assert.deepStrictEqual(T.parseColor('rgba(1, 2, 3, 0.5)'), [1, 2, 3, 0.5]);
   assert.deepStrictEqual(T.parseColor('transparent'), [0, 0, 0, 0]);
-  assert.strictEqual(T.parseColor('lab(1 2 3)'), null);
+  assert.strictEqual(T.parseColor('lab(1 2)'), null);
 });
 
 test('withTweaks: no tweak returns same function', () => {

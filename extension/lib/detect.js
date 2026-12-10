@@ -2,6 +2,7 @@
 (function (root) {
   'use strict';
 
+  const CSS = typeof module !== 'undefined' && module.exports ? require('./csscolor.js') : root.DPCssColor;
   const DARK_RE = /prefers-color-scheme\s*:\s*dark/;
   const NEG_PAREN_RE = /not\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)/g;
   const DARK_LUM = 0.18;
@@ -35,7 +36,10 @@
   function parseRgb(str) {
     if (typeof str !== 'string') return null;
     const m = /^\s*rgba?\(\s*([^)]*)\)\s*$/i.exec(str);
-    if (!m) return null;
+    if (!m) {
+      const x = CSS.parse(str); // oklch(), lab(), color(...) etc.
+      return x ? { r: x[0], g: x[1], b: x[2], a: x[3] } : null;
+    }
     const parts = m[1].split(/[\s,/]+/).filter(Boolean);
     if (parts.length < 3 || parts.length > 4) return null;
     const nums = [];

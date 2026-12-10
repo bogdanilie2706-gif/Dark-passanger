@@ -2,6 +2,7 @@
 (function (root) {
   'use strict';
 
+  const CSS = typeof module !== 'undefined' && module.exports ? require('./csscolor.js') : root.DPCssColor;
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
   function num(p, scale) {
@@ -28,7 +29,10 @@
       };
     }
     m = /^rgba?\(\s*([^)]*)\)$/.exec(s);
-    if (!m) return null;
+    if (!m) {
+      const x = CSS.parse(s);
+      return x ? { r: x[0], g: x[1], b: x[2], a: x[3] } : null;
+    }
     const parts = m[1].split(/[\s,/]+/).filter(Boolean);
     if (parts.length < 3 || parts.length > 4) return null;
     const v = [];
@@ -76,45 +80,8 @@
     return { l: L, c: C, h };
   }
 
-  // Unclamped linear sRGB from OKLCH.
-  function oklchToLinear(l, c, h) {
-    const hr = (h * Math.PI) / 180;
-    const A = c * Math.cos(hr);
-    const B = c * Math.sin(hr);
-    const l_ = l + 0.3963377774 * A + 0.2158037573 * B;
-    const m_ = l - 0.1055613458 * A - 0.0638541728 * B;
-    const s_ = l - 0.0894841775 * A - 1.291485548 * B;
-    const L = l_ * l_ * l_;
-    const M = m_ * m_ * m_;
-    const S = s_ * s_ * s_;
-    return [
-      4.0767416621 * L - 3.3077115913 * M + 0.2309699292 * S,
-      -1.2684380046 * L + 2.6097574011 * M - 0.3413193965 * S,
-      -0.0041960863 * L - 0.7034186147 * M + 1.707614701 * S,
-    ];
-  }
-
-  const EPS = 1e-4;
-  const inGamut = (v) => v.every((x) => x >= -EPS && x <= 1 + EPS);
-
-  function oklchToRgb(o) {
-    const l = clamp(o.l, 0, 1);
-    let c = Math.max(0, o.c);
-    let lin = oklchToLinear(l, c, o.h);
-    if (!inGamut(lin)) {
-      let lo = 0;
-      let hi = c;
-      for (let i = 0; i < 24; i++) {
-        const mid = (lo + hi) / 2;
-        if (inGamut(oklchToLinear(l, mid, o.h))) lo = mid;
-        else hi = mid;
-      }
-      c = lo;
-      lin = oklchToLinear(l, c, o.h);
-    }
-    const out = lin.map((v) => clamp(Math.round(fromLinear(clamp(v, 0, 1)) * 255), 0, 255));
-    return { r: out[0], g: out[1], b: out[2] };
-  }
+  // Gamut-mapped OKLCH -> sRGB lives in csscolor.js (shared with detect.js and theme.js).
+  const oklchToRgb = (o) => CSS.oklchToRgb(o);
 
   function luminance(c) {
     return 0.2126 * toLinear(c.r) + 0.7152 * toLinear(c.g) + 0.0722 * toLinear(c.b);
@@ -126,11 +93,13 @@
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   }
 
-  // rgb()/rgba() occurrences inside a computed CSS value (e.g. a gradient).
+  const colorFnRe = () => new RegExp('rgba?\\([^()]*\\)|' + CSS.FN_SOURCE, 'gi');
+
+  // rgb()/rgba() and modern (oklch, oklab, lab, lch, color()) occurrences inside a computed CSS value (e.g. a gradient).
   function extractColors(str) {
     const out = [];
     if (typeof str !== 'string') return out;
-    const re = /rgba?\([^()]*\)/gi;
+    const re = colorFnRe();
     let m;
     while ((m = re.exec(str))) out.push({ css: m[0], index: m.index, length: m[0].length });
     return out;
@@ -138,7 +107,7 @@
 
   function replaceColors(str, fn) {
     if (typeof str !== 'string') return str;
-    return str.replace(/rgba?\([^()]*\)/gi, (css) => fn(css));
+    return str.replace(colorFnRe(), (css) => fn(css));
   }
 
   const api = { extractColors, replaceColors, parse, toCss, rgbToOklch, oklchToRgb, luminance, contrast };

@@ -13,7 +13,7 @@ test('parse', () => {
   assert.deepStrictEqual(C.parse('#00000080'), { r: 0, g: 0, b: 0, a: 0.502 });
   assert.deepStrictEqual(C.parse('transparent'), { r: 0, g: 0, b: 0, a: 0 });
   assert.strictEqual(C.parse('currentcolor'), null);
-  assert.strictEqual(C.parse('oklch(0.5 0.1 200)'), null);
+  assert.strictEqual(C.parse('oklch(0.5 0.1)'), null);
   assert.strictEqual(C.parse('rgb(1,2)'), null);
   assert.strictEqual(C.parse(null), null);
 });

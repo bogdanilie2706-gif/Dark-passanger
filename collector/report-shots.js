@@ -72,7 +72,7 @@ async function main() {
 
   // 1. light scheme, no extension: light.png, baseline.png, darkreader.png.
   const libSrc = [];
-  for (const f of ['detect.js', 'color.js', 'baseline.js', 'apply.js']) libSrc.push(await readFile(path.join(LIB_DIR, f), 'utf8'));
+  for (const f of ['csscolor.js', 'detect.js', 'color.js', 'baseline.js', 'apply.js']) libSrc.push(await readFile(path.join(LIB_DIR, f), 'utf8'));
   const drSrc = await readFile(require.resolve('darkreader/darkreader.js'), 'utf8');
   await shotsWithPlainBrowser('light', sites, async (page, s) => {
     await guard(s, 'light.png', async () => { await load(page, s.url); await sleep(1500); await shot(s, page, 'light.png'); });

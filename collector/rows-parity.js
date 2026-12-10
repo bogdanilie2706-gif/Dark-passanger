@@ -53,7 +53,7 @@ async function main() {
   const bi = args.indexOf('--browser');
   const browserName = bi >= 0 ? args.splice(bi, 2)[1] : 'firefox';
   if (!args.length) throw new Error('Usage: node rows-parity.js <url>... [--browser firefox|chromium]');
-  const src = ['model.js', 'theme.js'].map((f) => readFileSync(path.join(LIB, f), 'utf8')).join('\n;\n');
+  const src = ['csscolor.js', 'model.js', 'theme.js'].map((f) => readFileSync(path.join(LIB, f), 'utf8')).join('\n;\n');
   let failed = 0;
   for (const url of args) {
     const { page, close } = await openPage(browserName, 'light', VIEW);

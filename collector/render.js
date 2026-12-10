@@ -39,7 +39,7 @@ async function shoot(url, scheme, { width, height, full, outDir, name }) {
 
 async function shootBaseline(url, { width, height, full, outDir, name }) {
   const sources = [];
-  for (const f of ['detect.js', 'color.js', 'baseline.js', 'apply.js']) sources.push(await readFile(path.join(LIB_DIR, f), 'utf8'));
+  for (const f of ['csscolor.js', 'detect.js', 'color.js', 'baseline.js', 'apply.js']) sources.push(await readFile(path.join(LIB_DIR, f), 'utf8'));
   const { page, close } = await openPage(name, 'light', { width, height });
   try {
     await page.goto(url, { waitUntil: 'load', timeout: 45000 });

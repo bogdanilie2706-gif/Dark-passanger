@@ -89,7 +89,7 @@ if (existsSync(outFile) && !recheck) records = JSON.parse(await readFile(outFile
 const done = new Set(records.map((r) => r.url));
 const todo = candidates.filter((c) => !done.has(c.url)).slice(0, limit);
 const catOf = new Map(candidates.map((c) => [c.url, c.category]));
-const detectSrc = await readFile(DETECT_JS, 'utf8');
+const detectSrc = (await readFile(path.resolve(path.dirname(DETECT_JS), 'csscolor.js'), 'utf8')) + ' ;' + (await readFile(DETECT_JS, 'utf8'));
 console.log(`${candidates.length} candidates, ${todo.length} to check, concurrency ${concurrency}`);
 
 let saving = Promise.resolve();

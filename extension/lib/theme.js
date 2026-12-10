@@ -4,6 +4,7 @@
   'use strict';
 
   const inNode = typeof module !== 'undefined' && module.exports;
+  const CSS = inNode ? require('./csscolor.js') : root.DPCssColor;
   const M = inNode ? require('./model.js') : root.DPModel;
 
   const CHROMA_ACCENT = 0.04;
@@ -22,12 +23,7 @@
       const a = m[4] === undefined ? 1 : m[5] ? +m[4] / 100 : +m[4];
       return [Math.round(+m[1]), Math.round(+m[2]), Math.round(+m[3]), Math.min(1, Math.max(0, Math.round(a * 1000) / 1000))];
     }
-    m = /^color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?\s*\)$/.exec(s);
-    if (m) {
-      const c = (v) => Math.round(Math.min(1, +v) * 255);
-      return [c(m[1]), c(m[2]), c(m[3]), m[4] === undefined ? 1 : Math.round(+m[4] * 1000) / 1000];
-    }
-    return null;
+    return CSS.parse(s); // oklch(), oklab(), lab(), lch(), color(...) or null
   }
 
   const r3 = (v) => Math.round(v * 1000) / 1000;
