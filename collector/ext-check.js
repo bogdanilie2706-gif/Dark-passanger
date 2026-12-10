@@ -67,6 +67,19 @@ async function probe(page) {
   }
 }
 
+const LATE_WAIT_MS = 8000;
+
+// Poll until data-dp-applied is set, up to `ms`; returns the probe or null.
+async function waitApplied(page, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const info = await probe(page);
+    if (info && info.applied) return info;
+    await sleep(250);
+  }
+  return null;
+}
+
 async function visit(browser, url, n, { shots, outDir }) {
   // Fresh tab per visit so probes never read the previous document.
   const page = await browser.newPage();
@@ -93,6 +106,16 @@ async function visit(browser, url, n, { shots, outDir }) {
   }
   const res = await nav;
   if (res instanceof Error) console.log(`  visit ${n}: navigation warning: ${res.message}`);
+  // A slow page can still be unthemed at the last shot: tell that apart from "never applied".
+  const last = rows.length ? rows[rows.length - 1].info : null;
+  if (!last || !last.applied) {
+    const late = await waitApplied(page, LATE_WAIT_MS);
+    console.log(
+      late
+        ? `  visit ${n}: applied=${late.applied} after ${Date.now() - t0}ms (slow page, not a failure)`
+        : `  visit ${n}: NOT applied after ${Date.now() - t0}ms`,
+    );
+  }
   return { rows, page };
 }
 
