@@ -55,6 +55,23 @@ def aggregate(rows, methods=METHODS):
     return res
 
 
+def ratings_lines(folder):
+    """Human ratings section (5.1d) from eval/human_ratings/<date>.json (owner's report votes)."""
+    files = sorted(Path(folder).glob("*.json")) if Path(folder).exists() else []
+    out = ["", "## Human ratings (owner, report 👍/👎)", ""]
+    if not files:
+        return out + ["No ratings yet."]
+    out += ["| report date | 👍 | 👎 | unrated | sites rated 👎 |", "|---|---|---|---|---|"]
+    for fp in files:
+        r = json.loads(fp.read_text(encoding="utf-8")).get("ratings", [])
+        up = sum(1 for x in r if x.get("vote") == "up")
+        down = [x.get("site", "?") for x in r if x.get("vote") == "down"]
+        rest = len(r) - up - len(down)
+        out.append(f"| {fp.stem} | {up} | {len(down)} | {rest} | {', '.join(down) or '-'} |")
+    out += ["", "Comments are turned into tasks in docs/TASKS.md; the JSON files keep them with the task ids."]
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--in", dest="inp", default=str(ROOT / "eval/data/predictions.jsonl"))
@@ -85,6 +102,8 @@ def main(argv=None):
               "bg by area = background ΔE weighted by on-screen area (capped at one viewport), averaged over sites: the surfaces you actually look at.",
               "ΔE = CIEDE2000 between the method's dark color and the site's real dark color (lower = closer to the designers' theme).",
               "WCAG pass = text/link contrast against the method's own painted bg >= 4.5 (3.0 for large text)."]
+    if not a.append:
+        lines += ratings_lines(ROOT / "eval/human_ratings")
     md = ROOT / "eval/RESULTS.md"
     prev = md.read_text(encoding="utf-8") + "\n" if a.append and md.exists() else ""
     md.write_text(prev + "\n".join(lines) + "\n", encoding="utf-8")

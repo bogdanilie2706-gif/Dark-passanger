@@ -143,7 +143,7 @@
   const ACCENT_DARKEN = 0.08;
   const ACCENT_FLOOR_L = 0.32;
   const ACCENT_MIN_C = 0.09; // muted decorative tints (joshwcomeau clouds/footer, C ~0.07) are not accents
-  const MAPPING_REV = 8; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23)
+  const MAPPING_REV = 9; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -158,10 +158,10 @@
   // Big light surfaces (page and content backgrounds, 5.1f): the model's lightness for them varies a
   // lot between sites, while designers keep them in a narrow band. Shrink toward the band's center:
   // L = target + keep * (L - target). null = off. target = median dark L of designers' surfaces
-  // covering >= half the viewport in the training data (0.223). keep 0.3 (not 0) so the model still
+  // covering >= half the viewport in the training data (0.223); owner (Q7 c): 0.21 ≈ #1b1b1b. keep 0.3 (not 0) so the model still
   // moves the shade per site (owner decision); minArea 0.1 was best of 0.1/0.3/0.5 on the hold-out
   // set: "bg by area" 9.25 -> 8.21, site-mean dE 10.44 -> 10.34 (see DECISIONS.md, 2026-12-10).
-  const BIG = { minArea: 0.1, lightMin: 0.85, target: 0.22, keep: 0.3 };
+  const BIG = { minArea: 0.1, lightMin: 0.85, target: 0.21, keep: 0.3 };
 
   function buildMapping(model, rows, opts = {}) {
     const weightOf = WEIGHTS[opts.weight || DEFAULT_WEIGHT];
