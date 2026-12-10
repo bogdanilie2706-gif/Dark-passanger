@@ -165,7 +165,7 @@ test('separateSurfaces: inner big surface ends lighter than the page by the gap'
   const mapping = { 'bg|255,255,255,1': [40, 40, 40], 'bg|246,246,239,1': [40, 40, 40] };
   T.separateSurfaces(mapping, sepRows([246, 246, 239, 1]));
   const gap = Lof(mapping['bg|246,246,239,1']) - Lof(mapping['bg|255,255,255,1']);
-  assert.ok(gap >= 0.028, 'gap ' + gap);
+  assert.ok(gap >= 0.018, 'gap ' + gap);
   // The page was darkened (not the content lifted) because it was above the floor.
   assert.ok(Lof(mapping['bg|255,255,255,1']) < Lof([40, 40, 40]));
 });
@@ -174,7 +174,7 @@ test('separateSurfaces: near-black page lifts the inner surface to a visible, ne
   const mapping = { 'bg|255,255,255,1': [0, 0, 0], 'bg|246,246,239,1': [5, 1, 1] };
   T.separateSurfaces(mapping, sepRows([246, 246, 239, 1]));
   const inner = mapping['bg|246,246,239,1'];
-  assert.ok(Lof(inner) >= 0.165, 'L ' + Lof(inner));
+  assert.ok(Lof(inner) >= 0.155, 'L ' + Lof(inner));
   assert.ok(Math.max(...inner) - Math.min(...inner) <= 6, 'no red tint: ' + inner);
   assert.deepStrictEqual(mapping['bg|255,255,255,1'], [0, 0, 0]);
 });
@@ -201,7 +201,7 @@ test('buildMapping: transparent body -> the white canvas is mapped as a page sur
   const page = r.mapping['bg|255,255,255,1'];
   const table = r.mapping['bg|246,246,239,1'];
   assert.ok(page && table);
-  assert.ok(Lof(table) >= Lof(page) + 0.028, `table ${table} page ${page}`);
+  assert.ok(Lof(table) >= Lof(page) + 0.018, `table ${table} page ${page}`);
   assert.ok(T.pageCanvasRow([]) === null);
 });
 

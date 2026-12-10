@@ -143,7 +143,7 @@
   const ACCENT_DARKEN = 0.08;
   const ACCENT_FLOOR_L = 0.32;
   const ACCENT_MIN_C = 0.09; // muted decorative tints (joshwcomeau clouds/footer, C ~0.07) are not accents
-  const MAPPING_REV = 9; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
+  const MAPPING_REV = 10; // 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -267,8 +267,8 @@
   // then lighten the inner one. Strongest (largest) pairs first; hue and chroma are kept.
   // Near black an OKLab step of 0.03-0.08 is invisible on a real screen (HN: black page, rgb(5,1,1)
   // table), so the inner surface is also lifted to at least SEP_INNER_MIN (about #141414).
-  const SEP_GAP = 0.03;
-  const SEP_INNER_MIN = 0.17;
+  const SEP_GAP = 0.02; // 0.03 until 4.33: owner found HN's table vs page step too big
+  const SEP_INNER_MIN = 0.16;
   const SEP_FLOOR = 0.14;
   const SEP_MIN_AREA = 0.05;
   const SEP_LIGHT_MIN = 0.85;
