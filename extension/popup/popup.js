@@ -7,6 +7,8 @@
   const slider = document.getElementById('bgL');
   const resetBtn = document.getElementById('reset');
   const regen = document.getElementById('regen');
+  const forceBox = document.getElementById('force');
+  const forceRow = document.getElementById('forceRow');
 
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   let host = null;
@@ -30,10 +32,16 @@
   box.checked = entry.enabled;
   box.disabled = false;
 
-  if (entry.native === true) {
+  const forced = DPStorage.isForced(entry);
+  // Shown on sites with their own dark theme, and whenever force is on (so it can be undone).
+  forceRow.hidden = !(entry.native === true || forced);
+  forceBox.checked = forced;
+  forceBox.disabled = false;
+  if (DPStorage.skipsTheme(entry)) {
     statusEl.textContent = 'This site has its own dark theme — Dark Passenger stays off.';
   } else {
-    statusEl.textContent = entry.mapping ? 'Learned theme' : 'Basic theme (learning on next visit)';
+    const kind = entry.mapping ? 'Learned theme' : 'Basic theme (learning on next visit)';
+    statusEl.textContent = forced ? kind + ' (forced)' : kind;
     slider.disabled = false;
     resetBtn.disabled = false;
     regen.disabled = false;
@@ -62,6 +70,17 @@
   resetBtn.addEventListener('click', () => {
     slider.value = 0;
     saveBg();
+  });
+
+  // Force needs a fresh page: the site's own look is read again before theming.
+  forceBox.addEventListener('change', async () => {
+    const cur = await load();
+    const tweaks = { ...(cur.manualTweaks || {}) };
+    if (forceBox.checked) tweaks.force = true;
+    else delete tweaks.force;
+    await save({ ...cur, manualTweaks: tweaks });
+    await browser.tabs.reload(tab.id);
+    window.close();
   });
 
   regen.addEventListener('click', async () => {

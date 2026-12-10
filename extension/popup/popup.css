@@ -20,3 +20,5 @@ button { background: #2b2b2b; color: #e6e6e6; border: 1px solid #444; border-rad
 button:disabled { opacity: 0.5; cursor: default; }
 button.link { background: none; border: none; color: #9ecbff; padding: 0; text-decoration: underline; font-size: 12px; }
 #regen { width: 100%; }
+.toggle[hidden] { display: none; }
+.toggle.force { margin-top: 8px; }

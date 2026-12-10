@@ -1,8 +1,10 @@
 // End-to-end check of the extension in the system Firefox (puppeteer-core, WebDriver BiDi).
-// Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark] [--dyn-wait 300] [--ext dir]
+// Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark] [--dyn-wait 300] [--ext dir] [--force]
+// --force: test copy of the extension where every new site starts with manualTweaks.force (task 4.21).
 // Visit 1 = detection path (no cache), visit 2 = cached path. Screenshots go to
 // out/<host>/ext-visit<N>-<ms>.png; prints data-dp-applied, #[data-dp-orig-style] and html bg per shot.
-import { mkdir } from 'node:fs/promises';
+import { mkdir, cp, readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findFirefox, FIREFOX_SCHEME_PREF } from './browsers.js';
@@ -15,7 +17,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function parseArgs(argv) {
   const urls = [];
-  const opts = { shots: 3, out: path.join(__dirname, 'out'), scheme: 'light', dynWait: 300, ext: EXT_DIR };
+  const opts = { shots: 3, out: path.join(__dirname, 'out'), scheme: 'light', dynWait: 300, ext: EXT_DIR, force: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--shots') opts.shots = Math.min(SHOT_TIMES.length, Math.max(1, Number(argv[++i])));
@@ -23,10 +25,11 @@ export function parseArgs(argv) {
     else if (a === '--scheme') opts.scheme = argv[++i];
     else if (a === '--dyn-wait') opts.dynWait = Number(argv[++i]);
     else if (a === '--ext') opts.ext = path.resolve(argv[++i]);
+    else if (a === '--force') opts.force = true;
     else if (a.startsWith('--')) throw new Error(`Unknown option: ${a}`);
     else urls.push(a);
   }
-  if (!urls.length) throw new Error('Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark] [--dyn-wait 300] [--ext dir]');
+  if (!urls.length) throw new Error('Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark] [--dyn-wait 300] [--ext dir] [--force]');
   if (!(opts.scheme in FIREFOX_SCHEME_PREF)) throw new Error('--scheme must be light or dark');
   return { urls, opts };
 }
@@ -139,6 +142,18 @@ async function visit(browser, url, n, { shots, outDir }) {
   return { rows, page };
 }
 
+// Copy of the extension whose default site entry has force on (no node_modules).
+export async function forcedCopy(extDir) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'dp-force-'));
+  await cp(extDir, dir, { recursive: true, filter: (src) => !src.includes('node_modules') });
+  const file = path.join(dir, 'lib', 'storage.js');
+  const src = await readFile(file, 'utf8');
+  const out = src.replace('manualTweaks: {},', 'manualTweaks: { force: true },');
+  if (out === src) throw new Error('--force: defaultEntry not found in storage.js');
+  await writeFile(file, out);
+  return dir;
+}
+
 async function main() {
   const { urls, opts } = parseArgs(process.argv.slice(2));
   const { default: puppeteer } = await import('puppeteer-core');
@@ -149,9 +164,11 @@ async function main() {
     extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF[opts.scheme] },
   });
   let failed = false;
+  const extDir = opts.force ? await forcedCopy(opts.ext) : opts.ext;
   try {
     if (typeof browser.installExtension !== 'function') throw new Error('browser.installExtension is not available in this puppeteer-core');
-    const id = await browser.installExtension(opts.ext);
+    if (opts.force) console.log(`force on (test copy ${extDir})`);
+    const id = await browser.installExtension(extDir);
     console.log(`extension installed (id ${id})`);
     let first = true;
     for (const url of urls) {
@@ -186,6 +203,7 @@ async function main() {
     }
   } finally {
     await browser.close();
+    if (extDir !== opts.ext) await rm(extDir, { recursive: true, force: true }).catch(() => {});
   }
   if (failed) process.exitCode = 1;
 }

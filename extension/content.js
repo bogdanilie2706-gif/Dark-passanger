@@ -21,6 +21,8 @@
 
   // True once we know the site is not natively dark (cached or detected).
   let notNative = false;
+  // Owner forced our theme on this site (popup, manualTweaks.force): ignore the native verdict.
+  let forced = false;
 
   function whenDomReady(fn) {
     if (document.readyState === 'loading') {
@@ -115,7 +117,7 @@
       const entry = await DPStorage.getSite(browser.storage.local, host, Date.now());
       const next = { ...entry, mapping: res.mapping, modelVersion: res.version };
       await DPStorage.setSite(browser.storage.local, host, next);
-      if (entry.native === true || !themeEnabled()) return;
+      if (DPStorage.skipsTheme(entry) || !themeEnabled()) return;
       useEntry(next);
       DPApply.stopObserver();
       DPApply.applyBaseline(document, window);
@@ -185,7 +187,7 @@
       else window.addEventListener('load', again, { once: true });
       return;
     }
-    if (verdict.skip) {
+    if (verdict.skip && !forced) {
       notNative = false;
       removeStyle();
     } else {
@@ -226,7 +228,8 @@
   }
 
   DPStorage.touchSite(browser.storage.local, host, Date.now()).then((entry) => {
-    if (entry.native === true) {
+    forced = DPStorage.isForced(entry);
+    if (DPStorage.skipsTheme(entry)) {
       decided = true;
       return;
     }
@@ -236,18 +239,19 @@
       hasMapping = false;
     }
     // First visit: theme optimistically until detection decides.
-    if (entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
+    if (forced || entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
     if (entry.enabled) applyStyle();
     if (entry.native === undefined) scheduleDetect(entry.enabled);
     else decided = true;
-    if (entry.native === false && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);
+    if ((forced || entry.native === false) && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);
   });
 
   browser.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local' || !changes.sites) return;
     const oldE = (changes.sites.oldValue || {})[host];
     const newE = (changes.sites.newValue || {})[host];
-    if (newE && newE.native === true) {
+    if (newE) forced = DPStorage.isForced(newE);
+    if (newE && DPStorage.skipsTheme(newE)) {
       notNative = false;
       removeStyle();
       return;

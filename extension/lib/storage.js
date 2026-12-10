@@ -36,6 +36,16 @@
     return { ...entry };
   }
 
+  // Owner override (task 4.21): theme the site even when it was detected as natively dark.
+  function isForced(entry) {
+    return !!(entry && entry.manualTweaks && entry.manualTweaks.force);
+  }
+
+  // True when the site is left alone because it has its own dark theme (and is not forced).
+  function skipsTheme(entry) {
+    return !!entry && entry.native === true && !isForced(entry);
+  }
+
   async function readAll(area) {
     const res = await area.get(KEY);
     return (res && res[KEY]) || {};
@@ -75,6 +85,8 @@
     defaultEntry,
     cleanupSites,
     invalidateForModel,
+    isForced,
+    skipsTheme,
     getSite,
     setSite,
     touchSite,

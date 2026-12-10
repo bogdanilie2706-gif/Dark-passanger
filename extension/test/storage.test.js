@@ -85,3 +85,23 @@ test('runCleanup prunes stored sites', async () => {
   await S.runCleanup(area, NOW);
   assert.deepStrictEqual(Object.keys(area.data.sites), ['fresh']);
 });
+
+test('force (4.21): skipsTheme only for native sites without force', () => {
+  const base = { enabled: true, manualTweaks: {} };
+  assert.equal(S.skipsTheme({ ...base, native: true }), true);
+  assert.equal(S.skipsTheme({ ...base, native: false }), false);
+  assert.equal(S.skipsTheme({ ...base }), false);
+  const forced = { ...base, native: true, manualTweaks: { force: true, bgL: 0.05 } };
+  assert.equal(S.isForced(forced), true);
+  assert.equal(S.skipsTheme(forced), false);
+  assert.equal(S.isForced({ native: true }), false);
+  assert.equal(S.skipsTheme(null), false);
+});
+
+test('force (4.21): survives a model version change and is reversible', () => {
+  const e = { native: true, mapping: { x: 1 }, modelVersion: 'a', manualTweaks: { force: true } };
+  const next = S.invalidateForModel(e, 'b');
+  assert.equal(S.isForced(next), true);
+  const { force, ...rest } = next.manualTweaks;
+  assert.equal(S.skipsTheme({ ...next, manualTweaks: rest }), true);
+});

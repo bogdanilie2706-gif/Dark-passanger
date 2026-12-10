@@ -29,7 +29,7 @@ node detect-check.js [urls-or-html-files...]
 
 ## End-to-end extension check (system Firefox, light scheme; screenshots at 100/500/2000 ms per visit)
 ```
-node ext-check.js <url>... [--shots 3] [--scheme light|dark]
+node ext-check.js <url>... [--shots 3] [--scheme light|dark] [--force]
 ```
 
 ## Verify native-dark sites (system Firefox, light vs dark render) into `sites.json`
