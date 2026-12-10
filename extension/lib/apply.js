@@ -89,8 +89,38 @@
 
   function drainRecords() {
     if (!active) return;
-    collectFromRecords(active.mo.takeRecords(), active.roots);
-    for (const mo of active.shadowMos.values()) collectFromRecords(mo.takeRecords(), active.roots);
+    routeRecords(active, active.mo.takeRecords());
+    for (const mo of active.shadowMos.values()) routeRecords(active, mo.takeRecords());
+  }
+
+  // A class/style change on <html> or <body> means "re-read the whole page" (sites switch themes
+  // that way), but pages often toggle several such classes while loading (Wikipedia: 3 times in
+  // 2 s, each pass ~2-4 s on a slow CPU). Coalesce them: one full pass after a quiet period.
+  const ROOT_QUIET_MS = 600;
+  const ROOT_MAX_WAIT_MS = 2500;
+
+  function routeRecords(a, records) {
+    const rest = [];
+    for (const r of records) {
+      const t = r.target;
+      if (r.type === 'attributes' && t && (t === a.doc.documentElement || t === a.doc.body)) markRootDirty(a);
+      else rest.push(r);
+    }
+    collectFromRecords(rest, a.roots);
+  }
+
+  function markRootDirty(a) {
+    const now = Date.now();
+    if (!a.rootDirtySince) a.rootDirtySince = now;
+    if (a.rootTimer) a.win.clearTimeout(a.rootTimer);
+    const wait = Math.max(0, Math.min(ROOT_QUIET_MS, a.rootDirtySince + ROOT_MAX_WAIT_MS - now));
+    a.rootTimer = a.win.setTimeout(() => {
+      a.rootTimer = 0;
+      a.rootDirtySince = 0;
+      if (active !== a || !a.doc.body) return;
+      a.roots.add(a.doc.documentElement);
+      scheduleFlush();
+    }, wait);
   }
 
   function observeAll(a) {
@@ -158,6 +188,20 @@
     if (el.parentElement) return el.parentElement;
     const rn = el.getRootNode ? el.getRootNode() : null;
     return rn && rn.host ? rn.host : null;
+  }
+
+  // The page's own text color of an element. When the element is re-read while its parent still
+  // carries our recolor (partial re-read: added child, late stylesheet, class change), an inherited
+  // color is OUR mapped value; mapping it again drifts (task 4.6). In that case the element
+  // inherits, so its original is the parent's recorded original. In a full pass parents are
+  // restored first, so the parent's current color equals its recorded one and nothing changes.
+  function originalTextColor(st, win, pEl, css) {
+    if (!pEl) return css;
+    const rec = st.textColor.get(pEl);
+    if (rec === undefined || rec === css) return css;
+    // The parent's current color differs from its recorded original only because of our styles
+    // (its own or inherited from further up); a child showing exactly that color inherits it.
+    return win.getComputedStyle(pEl).color === css ? rec : css;
   }
 
   // Effective background for `el`'s parent: nearest ancestor with a cached value, else
@@ -389,9 +433,10 @@
         // Long paragraph text gets a higher contrast target (owner decision Q6); children that
         // inherit the color inherit the flag, so a paragraph is never two-toned.
         const pEl = parentOf(el);
-        const inherits = pEl && st.textColor.get(pEl) === cs.color;
+        const colorCss = originalTextColor(st, win, pEl, cs.color);
+        const inherits = pEl && st.textColor.get(pEl) === colorCss;
         const isBody = isBodyText(el, cs) || (inherits && st.bodyText.get(pEl) === true) || isInlineBodyLink(el, cs, !!pEl && st.bodyText.get(pEl) === true);
-        st.textColor.set(el, cs.color);
+        st.textColor.set(el, colorCss);
         st.bodyText.set(el, isBody);
         const addText = (prop, css) => {
           const c = Color.parse(css);
@@ -399,7 +444,7 @@
           const m = mapCached('text', css, c, bgEff, prop === 'color' && isBody);
           if (!m.same) writes.push([prop, m.css]);
         };
-        addText('color', cs.color);
+        addText('color', colorCss);
         if (el.namespaceURI === SVG_NS) {
           addText('fill', cs.fill);
           addText('stroke', cs.stroke);
@@ -448,7 +493,7 @@
             });
             if (mapped !== pimg) decls.push(['background-image', mapped]);
           }
-          const pcolCss = ps.color;
+          const pcolCss = ps.color === cs.color ? colorCss : ps.color;
           const pcol = Color.parse(pcolCss);
           if (pcol && pcol.a > 0) {
             const m = mapCached('text', pcolCss, pcol, pctx);
@@ -776,10 +821,12 @@
       waitSince: 0,
       failedLinks: new WeakSet(),
       sheetListener: null,
+      rootTimer: 0,
+      rootDirtySince: 0,
     };
     a.onRecords = (records) => {
       if (active !== a) return;
-      collectFromRecords(records, a.roots);
+      routeRecords(a, records);
       scheduleFlush();
     };
     a.mo = new win.MutationObserver(a.onRecords);
@@ -813,6 +860,7 @@
     const a = active;
     if (!a) return;
     active = null;
+    if (a.rootTimer) a.win.clearTimeout(a.rootTimer);
     a.mo.disconnect();
     for (const mo of a.shadowMos.values()) mo.disconnect();
     a.shadowMos.clear();
@@ -925,7 +973,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 

@@ -59,6 +59,25 @@ const CHECK_DYN = `(() => {
   return { total: ps.length, dark, lightText, sample: ps.map((p) => getComputedStyle(p).backgroundColor).filter((v, i, a) => a.indexOf(v) === i).join(" / "), text: ps.map((p) => getComputedStyle(p).color).filter((v, i, a) => a.indexOf(v) === i).join(" / ") };
 })()`;
 
+// Children added under elements we recolored must inherit our color, not re-map it (task 4.6).
+const INJECT_INHERIT = `(() => {
+  const hosts = Array.from(document.querySelectorAll('[data-dp-orig-style]'))
+    .filter((e) => e.style.getPropertyValue('color') && e.localName !== 'html' && e.localName !== 'body' && e.getBoundingClientRect().width > 0)
+    .slice(0, 20);
+  window.__dpInherit = hosts.map((h) => {
+    const s = document.createElement('span');
+    s.textContent = ' inherit-check';
+    h.appendChild(s);
+    return [h, s];
+  });
+  return hosts.length;
+})()`;
+
+const CHECK_INHERIT = `window.__dpInherit
+  .map(([h, s]) => [getComputedStyle(h).color, getComputedStyle(s).color])
+  .filter(([a, b]) => a !== b)
+  .map(([a, b]) => a + ' -> ' + b)`;
+
 async function probe(page) {
   try {
     return await page.evaluate(PROBE);
@@ -154,6 +173,11 @@ async function main() {
         const ok = d.total === 50 && d.dark === d.total && d.lightText === d.total;
         if (!ok) failed = true;
         console.log(`  dynamic: ${ok ? 'PASS' : 'FAIL'} (dark bg ${d.dark}/${d.total}, light text ${d.lightText}/${d.total}, sample bg ${d.sample}, text ${d.text})`);
+        const hosts = await page.evaluate(INJECT_INHERIT);
+        await sleep(opts.dynWait);
+        const diff = await page.evaluate(CHECK_INHERIT);
+        if (diff.length) failed = true;
+        console.log(`  inherit: ${diff.length ? 'FAIL' : 'PASS'} (${hosts - diff.length}/${hosts} children keep the parent's color${diff.length ? '; ' + diff.slice(0, 3).join(', ') : ''})`);
       } else {
         console.log('  dynamic: skipped (extension not applied on this site)');
       }

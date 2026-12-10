@@ -36,3 +36,17 @@ test('stopObserver is safe without a running observer', () => {
   assert.strictEqual(A.isObserving(), false);
   assert.strictEqual(A.flushObserver(), null);
 });
+
+test('originalTextColor: a child showing the parent recolor reads the parent original (4.6)', () => {
+  const parent = {};
+  const st = { textColor: new WeakMap([[parent, 'rgb(15, 108, 191)']]) };
+  const win = { getComputedStyle: () => ({ color: 'rgb(57, 140, 225)' }) }; // our mapped value
+  assert.strictEqual(A.originalTextColor(st, win, parent, 'rgb(57, 140, 225)'), 'rgb(15, 108, 191)');
+  // own different color: kept
+  assert.strictEqual(A.originalTextColor(st, win, parent, 'rgb(1, 2, 3)'), 'rgb(1, 2, 3)');
+  // same as the recorded original (full pass, nothing written yet): kept
+  assert.strictEqual(A.originalTextColor(st, win, parent, 'rgb(15, 108, 191)'), 'rgb(15, 108, 191)');
+  // unknown parent / no parent: kept
+  assert.strictEqual(A.originalTextColor(st, win, {}, 'rgb(57, 140, 225)'), 'rgb(57, 140, 225)');
+  assert.strictEqual(A.originalTextColor(st, win, null, 'rgb(57, 140, 225)'), 'rgb(57, 140, 225)');
+});
