@@ -198,6 +198,11 @@ async function main() {
         console.log(`  ${f.k.toFixed(2)}  ${f.fg} on ${f.bg} (${f.from})  ${f.parent} > ${f.el}  y=${f.y}  "${f.text}"`);
       }
       if (res.fails.length > 30) console.log(`  ... ${res.fails.length - 30} more`);
+      const imgs = await page.evaluate(() => {
+        const f = Array.from(document.images).map((i) => getComputedStyle(i).filter);
+        return { total: f.length, dimmed: f.filter((x) => x.includes('brightness')).length, inverted: f.filter((x) => x.includes('invert')).length };
+      }).catch(() => null);
+      if (imgs && (imgs.dimmed || imgs.inverted)) console.log(`  images: ${imgs.total}, dimmed ${imgs.dimmed}, inverted ${imgs.inverted}`);
       for (const s of res.shadows.slice(0, 8)) console.log(`  shadow ${s.shadow} on ${s.bg} (${s.k}:1)  ${s.el}  "${s.text}"`);
       if (res.fails.length) bad = true;
       await page.close();

@@ -1134,14 +1134,14 @@
     return w > 0 && h > 0 && w <= 400 && h <= 64;
   }
 
-  // Returns 'inverted' | 'checked' | 'tainted' | 'skipped'.
+  // Returns 'inverted' | 'dimmed' | 'checked' | 'tainted' | 'skipped'.
   function applyIconToImage(doc, img) {
     if (!(img.complete && img.naturalWidth > 0)) return 'skipped';
     const r = img.getBoundingClientRect();
     const small = (r.width > 0 && r.height > 0 && r.width <= 48 && r.height <= 48) ||
       (img.naturalWidth <= 64 && img.naturalHeight <= 64) ||
       isLogoSized(r.width, r.height, img.naturalWidth, img.naturalHeight);
-    if (!small) return 'skipped';
+    if (!small) return dimWhiteBoxImage(doc, img, r);
     const scale = Math.min(1, 64 / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.max(1, Math.round(img.naturalWidth * scale));
     const h = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -1164,8 +1164,52 @@
     return 'inverted';
   }
 
+  // Task 4.26: a picture drawn on an opaque white canvas (diagrams, scanned figures on
+  // paulgraham.com) is a glaring white box on a dark page: dim it slightly. Photos (edges not
+  // uniformly near-white) stay untouched. Cross-origin images can't be read and stay untouched.
+  const WHITE_BOX_DIM = 'brightness(0.85)';
+  const WHITE_BOX_EDGE_SHARE = 0.9;
+
+  /** Pure: whether most border pixels of an RGBA image are opaque and near-white. */
+  function isWhiteBoxPixels(data, w, h) {
+    let n = 0;
+    let white = 0;
+    const at = (x, y) => {
+      const i = (y * w + x) * 4;
+      n++;
+      if (data[i + 3] >= 250 && data[i] >= 235 && data[i + 1] >= 235 && data[i + 2] >= 235) white++;
+    };
+    for (let x = 0; x < w; x++) { at(x, 0); if (h > 1) at(x, h - 1); }
+    for (let y = 1; y < h - 1; y++) { at(0, y); if (w > 1) at(w - 1, y); }
+    return n > 0 && white / n >= WHITE_BOX_EDGE_SHARE;
+  }
+
+  function dimWhiteBoxImage(doc, img, r) {
+    if (!(r.width >= 64 && r.height >= 64)) return 'skipped';
+    const scale = Math.min(1, 64 / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(2, Math.round(img.naturalWidth * scale));
+    const h = Math.max(2, Math.round(img.naturalHeight * scale));
+    let data;
+    try {
+      const canvas = doc.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+      data = ctx.getImageData(0, 0, w, h).data;
+    } catch (e) {
+      return 'tainted';
+    }
+    if (!isWhiteBoxPixels(data, w, h)) return 'checked';
+    if (img.dataset[ATTR] === undefined) {
+      img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
+    }
+    img.style.setProperty('filter', WHITE_BOX_DIM, 'important');
+    return 'dimmed';
+  }
+
   async function applyIconRules(doc, win) {
-    const res = { checked: 0, inverted: 0, tainted: 0 };
+    const res = { checked: 0, inverted: 0, dimmed: 0, tainted: 0 };
     if (!doc.body) return res;
     const st = getState(doc);
     withPaused(() => {
@@ -1175,6 +1219,7 @@
         if (out === 'skipped') continue;
         res.checked++;
         if (out === 'inverted') res.inverted++;
+        else if (out === 'dimmed') res.dimmed++;
         else if (out === 'tainted') res.tainted++;
       }
     });
@@ -1182,7 +1227,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isWhiteBoxPixels, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 

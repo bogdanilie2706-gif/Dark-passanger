@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const Color = require('../lib/color.js');
-const { isTextHighlight, subtleHighlight, mapShadowColors, isLineSize } = require('../lib/apply.js');
+const A = require('../lib/apply.js');
+const { isTextHighlight, subtleHighlight, mapShadowColors, isLineSize } = A;
 
 const white = { r: 255, g: 255, b: 255, a: 1 };
 const chip = { r: 243, g: 244, b: 245, a: 1 }; // scikit-learn inline code
@@ -60,4 +61,14 @@ test('lineGray clamps neutral rules into L 0.30-0.50 and leaves colored ones', (
   assert.ok(l <= 0.505 && l >= 0.295, String(l));
   assert.ok(Color.rgbToOklch(lineGray({ r: 20, g: 20, b: 20, a: 1 })).l >= 0.295);
   assert.strictEqual(lineGray({ r: 200, g: 30, b: 30, a: 1 }), null);
+});
+
+test('isWhiteBoxPixels: white-framed figure yes, photo and transparent no (4.26)', () => {
+  const make = (w, h, fn) => { const d = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d.set(fn(x, y), (y * w + x) * 4); return d; };
+  const figure = make(10, 10, (x, y) => (x > 2 && x < 7 && y > 2 && y < 7 ? [0, 0, 0, 255] : [255, 255, 255, 255]));
+  assert.strictEqual(A.isWhiteBoxPixels(figure, 10, 10), true);
+  const photo = make(10, 10, (x, y) => [x * 25, 120, y * 25, 255]);
+  assert.strictEqual(A.isWhiteBoxPixels(photo, 10, 10), false);
+  const clear = make(10, 10, () => [255, 255, 255, 0]);
+  assert.strictEqual(A.isWhiteBoxPixels(clear, 10, 10), false);
 });
