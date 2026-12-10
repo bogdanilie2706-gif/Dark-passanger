@@ -351,11 +351,43 @@
     return M.contrast(other, bgArr) > M.contrast(out, bgArr) ? other : out;
   }
 
-  /** mapFn for DPApply from a stored mapping; misses go to `fallback` (the baseline). */
   /** Contrast target for text: ctx.body marks long paragraph text (set by apply.js). */
   function textTarget(ctx) {
     return ctx && ctx.body ? BODY_CONTRAST : MIN_CONTRAST;
   }
+
+  // Accent text (links, colored labels) on a dark bg (task 4.32): the owner asked twice for a
+  // darker blue on Wikipedia, where links came out at OKLab L 0.71 (designers' median 0.73).
+  // Saturated text is lowered by up to ACCENT_TEXT_DARKEN, never below its contrast target;
+  // colored text inside paragraphs (inline links) needs 6:1 instead of the 7:1 of plain body
+  // text: its hue already sets it apart, and 7:1 pinned it at the bright end.
+  const ACCENT_TEXT_C = 0.08;
+  const ACCENT_TEXT_DARKEN = 0.07;
+  const ACCENT_BODY_CONTRAST = 6;
+  function accentTarget(ctx) {
+    return ctx && ctx.body ? ACCENT_BODY_CONTRAST : MIN_CONTRAST;
+  }
+  /** Pure: is this output text color an accent (saturated) on a dark background? */
+  function isAccentText(rgb, bg) {
+    const [, a, b] = M.rgbToOklab(rgb);
+    return Math.hypot(a, b) >= ACCENT_TEXT_C && M.rgbToOklab([bg.r, bg.g, bg.b])[0] < 0.5;
+  }
+  /** Pure: lower an accent text color's lightness (hue/chroma kept) while contrast >= target. */
+  function darkenAccentText(rgb, bg, target) {
+    const bgArr = [bg.r, bg.g, bg.b];
+    const [L0, a, b] = M.rgbToOklab(rgb);
+    const C = Math.hypot(a, b);
+    const h = Math.atan2(b, a);
+    let out = rgb;
+    for (let d = 0.01; d <= ACCENT_TEXT_DARKEN + 1e-9; d += 0.01) {
+      const next = oklchClamp(L0 - d, C, h);
+      if (M.contrast(next, bgArr) < target) break;
+      out = next;
+    }
+    return out;
+  }
+
+  /** mapFn for DPApply from a stored mapping; misses go to `fallback` (the baseline). */
 
   // Nearest learned background for a light color the page never showed at collection time
   // (gradient stops, SVG fills, dynamic content): neighbours in color space get neighbouring
@@ -412,6 +444,9 @@
             rgb = ensureContrast(blend, ctx.bg, target);
             a = 1;
           }
+        } else if (isAccentText(rgb, ctx.bg)) {
+          const t = accentTarget(ctx);
+          rgb = darkenAccentText(ensureContrast(rgb, ctx.bg, t), ctx.bg, t);
         } else {
           rgb = ensureContrast(rgb, ctx.bg, target);
         }
@@ -428,7 +463,8 @@
       const out = mapFn(role, rgba, ctx);
       if (role === 'text') {
         if (!ctx || !ctx.bg) return out;
-        const rgb = ensureContrast([out.r, out.g, out.b], ctx.bg, textTarget(ctx));
+        const cur = [out.r, out.g, out.b];
+        const rgb = ensureContrast(cur, ctx.bg, isAccentText(cur, ctx.bg) ? accentTarget(ctx) : textTarget(ctx));
         return { r: rgb[0], g: rgb[1], b: rgb[2], a: out.a };
       }
       if (role !== 'bg' && role !== 'border') return out;
@@ -439,7 +475,7 @@
     };
   }
 
-  const api = { BODY_CONTRAST, textTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
+  const api = { BODY_CONTRAST, textTarget, isAccentText, darkenAccentText, accentTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
   if (inNode) module.exports = api;
   else root.DPTheme = api;
 })(typeof self !== 'undefined' ? self : this);
