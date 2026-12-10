@@ -80,8 +80,37 @@
     return cleaned;
   }
 
+  // Global settings (task 4.18): { globalBgL } applies to every themed site.
+  const SETTINGS_KEY = 'settings';
+  const BG_L_LIMIT = 0.15; // |global + site| shift of the dark background lightness
+
+  async function getSettings(area) {
+    const res = await area.get(SETTINGS_KEY);
+    return (res && res[SETTINGS_KEY]) || {};
+  }
+
+  async function setSettings(area, settings) {
+    await area.set({ [SETTINGS_KEY]: settings });
+    return settings;
+  }
+
+  /** Pure: the site's tweaks with the global bg shift added (final = global + site, clamped). */
+  function combineTweaks(siteTweaks, settings) {
+    const t = { ...(siteTweaks || {}) };
+    const sum = (Number(settings && settings.globalBgL) || 0) + (Number(t.bgL) || 0);
+    const bgL = Math.round(Math.max(-BG_L_LIMIT, Math.min(BG_L_LIMIT, sum)) * 1000) / 1000;
+    if (bgL) t.bgL = bgL;
+    else delete t.bgL;
+    return t;
+  }
+
   const api = {
     MAX_AGE_DAYS,
+    SETTINGS_KEY,
+    BG_L_LIMIT,
+    getSettings,
+    setSettings,
+    combineTweaks,
     defaultEntry,
     cleanupSites,
     invalidateForModel,

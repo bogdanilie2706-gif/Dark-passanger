@@ -25,6 +25,13 @@
     </div>
   </div>
   <button type="button" id="regen" disabled>Regenerate theme</button>
+  <div class="tweak global">
+    <label for="globalBgL">Default background, all sites: darker &harr; lighter</label>
+    <div class="row">
+      <input type="range" id="globalBgL" min="-10" max="10" step="1" value="0">
+      <button type="button" id="globalReset" class="link">Reset</button>
+    </div>
+  </div>
   <script src="../lib/storage.js"></script>
   <script src="popup.js"></script>
 </body>

@@ -10,6 +10,29 @@
   const forceBox = document.getElementById('force');
   const forceRow = document.getElementById('forceRow');
 
+  // Global default background shift (task 4.18): works on every page, even without a site.
+  const gSlider = document.getElementById('globalBgL');
+  const gReset = document.getElementById('globalReset');
+  const settings = await DPStorage.getSettings(browser.storage.local);
+  gSlider.value = Math.round((Number(settings.globalBgL) || 0) * 100);
+  let gTimer = null;
+  function saveGlobal() {
+    const v = Number(gSlider.value);
+    clearTimeout(gTimer);
+    gTimer = setTimeout(async () => {
+      const cur = await DPStorage.getSettings(browser.storage.local);
+      const next = { ...cur };
+      if (v) next.globalBgL = v / 100;
+      else delete next.globalBgL;
+      await DPStorage.setSettings(browser.storage.local, next);
+    }, 150);
+  }
+  gSlider.addEventListener('input', saveGlobal);
+  gReset.addEventListener('click', () => {
+    gSlider.value = 0;
+    saveGlobal();
+  });
+
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   let host = null;
   try {

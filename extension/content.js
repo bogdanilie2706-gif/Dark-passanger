@@ -36,12 +36,17 @@
   let hasMapping = false;
   let building = false;
 
+  // Global settings (popup, task 4.18): the default background shift for every site.
+  let settings = {};
+  let lastEntry = null;
+
   function currentMapFn(entry) {
     const base = entry.mapping ? DPTheme.mapFnFromMapping(entry.mapping, DPBaseline.mapColor) : DPBaseline.mapColor;
-    return DPTheme.withTweaks(base, entry.manualTweaks);
+    return DPTheme.withTweaks(base, DPStorage.combineTweaks(entry.manualTweaks, settings));
   }
 
   function useEntry(entry) {
+    lastEntry = entry;
     DPApply.setMapFn(currentMapFn(entry), entry.mapping ? 'model' : 'baseline');
     hasMapping = !!entry.mapping;
   }
@@ -240,7 +245,11 @@
     scheduleAfterSheets(() => detectNative(enabled));
   }
 
-  DPStorage.touchSite(browser.storage.local, host, Date.now()).then((entry) => {
+  Promise.all([
+    DPStorage.touchSite(browser.storage.local, host, Date.now()),
+    DPStorage.getSettings(browser.storage.local).catch(() => ({})),
+  ]).then(([entry, s]) => {
+    settings = s || {};
     forced = DPStorage.isForced(entry);
     if (DPStorage.skipsTheme(entry)) {
       decided = true;
@@ -259,8 +268,26 @@
     if ((forced || entry.native === false) && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);
   });
 
+  // Re-theme in place with the current entry + settings (tweak changes need no regeneration).
+  function reapply(entry) {
+    try {
+      useEntry(entry);
+      DPApply.stopObserver();
+      DPApply.applyBaseline(document, window);
+      DPApply.applyIconRules(document, window).catch(() => {});
+      DPApply.startObserver(document, window, { initialPass: false });
+    } catch (e) {
+      // ignore
+    }
+  }
+
   browser.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'local' || !changes.sites) return;
+    if (areaName !== 'local') return;
+    if (changes.settings) {
+      settings = changes.settings.newValue || {};
+      if (lastEntry && !DPStorage.skipsTheme(lastEntry) && themeEnabled()) reapply(lastEntry);
+    }
+    if (!changes.sites) return;
     const oldE = (changes.sites.oldValue || {})[host];
     const newE = (changes.sites.newValue || {})[host];
     if (newE) forced = DPStorage.isForced(newE);
@@ -270,17 +297,7 @@
       return;
     }
     const tweakKey = (e) => JSON.stringify((e && e.manualTweaks) || {});
-    if (newE && tweakKey(oldE) !== tweakKey(newE) && themeEnabled()) {
-      try {
-        useEntry(newE);
-        DPApply.stopObserver();
-        DPApply.applyBaseline(document, window);
-        DPApply.applyIconRules(document, window).catch(() => {});
-        DPApply.startObserver(document, window, { initialPass: false });
-      } catch (e) {
-        // ignore
-      }
-    }
+    if (newE && tweakKey(oldE) !== tweakKey(newE) && themeEnabled()) reapply(newE);
     const was = oldE ? oldE.enabled : undefined;
     const now = newE ? newE.enabled : undefined;
     const wasNative = oldE ? oldE.native === true : false;

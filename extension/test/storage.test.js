@@ -105,3 +105,17 @@ test('force (4.21): survives a model version change and is reversible', () => {
   const { force, ...rest } = next.manualTweaks;
   assert.equal(S.skipsTheme({ ...next, manualTweaks: rest }), true);
 });
+
+test('combineTweaks: global + site bg shift, clamped, other tweaks kept (4.18)', () => {
+  const S = require('../lib/storage.js');
+  assert.deepStrictEqual(S.combineTweaks({}, {}), {});
+  assert.deepStrictEqual(S.combineTweaks({ bgL: 0.05 }, {}), { bgL: 0.05 });
+  assert.deepStrictEqual(S.combineTweaks({}, { globalBgL: -0.04 }), { bgL: -0.04 });
+  assert.deepStrictEqual(S.combineTweaks({ bgL: 0.03, force: true }, { globalBgL: -0.05 }), { bgL: -0.02, force: true });
+  assert.deepStrictEqual(S.combineTweaks({ bgL: 0.1 }, { globalBgL: 0.1 }), { bgL: S.BG_L_LIMIT });
+  assert.deepStrictEqual(S.combineTweaks({ bgL: -0.1 }, { globalBgL: -0.1 }), { bgL: -S.BG_L_LIMIT });
+  assert.deepStrictEqual(S.combineTweaks({ bgL: 0.05 }, { globalBgL: -0.05 }), {});
+  const site = { bgL: 0.02 };
+  S.combineTweaks(site, { globalBgL: 0.05 });
+  assert.deepStrictEqual(site, { bgL: 0.02 });
+});
