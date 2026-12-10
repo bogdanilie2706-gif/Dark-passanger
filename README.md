@@ -28,7 +28,7 @@ Hold-out evaluation on 26 sites the model never saw in training (`eval/RESULTS.m
 
 Long paragraph text is deliberately a bit brighter than most designers make it (contrast 7:1 instead of 4.5:1), which costs a little ΔE. Dark Reader is still a bit closer on the largest surfaces (page backgrounds weighted by area: ΔE 7.2 vs 8.0, was 9.2 before the big-surface prior); that is the next thing to improve.
 
-**On sites without a dark theme** (the real target; no designer theme to compare with, 32 sites, dark OS setting): 97.5% of visible text passes WCAG against the background actually painted behind it (91.6% on the untouched light pages), 1.4% of the first screen is left light on average, and no photo is inverted. Per-site table: [`eval/RESULTS-light-only.md`](eval/RESULTS-light-only.md).
+**On sites without a dark theme** (the real target; no designer theme to compare with, 32 sites, dark OS setting): 99.8% of visible text passes WCAG against the background actually painted behind it (91.6% on the untouched light pages), 0.0% of the first screen is left light on average, and no photo is inverted (4 of the 32 turn out to be dark already in dark OS mode and are left alone). Per-site table: [`eval/RESULTS-light-only.md`](eval/RESULTS-light-only.md).
 
 ## Try it (development)
 

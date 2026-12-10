@@ -8,7 +8,7 @@ Measured 2026-12-10 in Firefox with the extension (dark OS scheme, second visit 
 
 | | sites | WCAG pass (mean) | left light (mean) | sites with > 5% left light | photos inverted |
 |---|---|---|---|---|---|
-| Dark Passenger | 32 | 97.5% | 1.4% | 2 | 0 |
+| Dark Passenger | 32 | 99.8% | 0.0% | 0 | 0 |
 | light page (no theme) | 30 | 91.6% | 89.0% | - | - |
 
 | site | category | theme | WCAG | WCAG light page | left light | images | inverted (photos) |
@@ -21,29 +21,29 @@ Measured 2026-12-10 in Firefox with the extension (dark OS scheme, second visit 
 | lwn.net | report | none | 100.0% | 100.0% | 0.0% | 2 | 0 (0) |
 | go.dev | docs | model | 100.0% | 84.9% | 0.0% | 1 | 0 (0) |
 | wiki.debian.org | wiki | model | 100.0% | 99.0% | 0.0% | 17 | 0 (0) |
-| kernel.org | oss | model | 57.0% | 95.9% | 1.3% | 7 | 1 (0) |
+| kernel.org | oss | model | 100.0% | 95.9% | 1.3% | 7 | 0 (0) |
 | stackoverflow.com | community | model | 100.0% | - | 0.0% | 5 | 0 (0) |
 | joelonsoftware.com | blog | model | 100.0% | 40.7% | 0.0% | 1 | 0 (0) |
 | wired.com | news | model | 100.0% | 100.0% | 0.0% | 16 | 0 (0) |
 | cdc.gov | gov-edu | model | 100.0% | 56.4% | 0.0% | 6 | 0 (0) |
-| figma.com | design | model | 89.5% | 100.0% | 1.4% | 52 | 52 (0) |
-| about.gitlab.com | product | none | 75.0% | 75.0% | 14.5% | 19 | 18 (0) |
-| nuxt.com | docs | model | 100.0% | 100.0% | 0.0% | 0 | 0 (0) |
+| figma.com | design | model | 100.0% | 100.0% | 0.0% | 52 | 52 (0) |
+| about.gitlab.com | product | model | 100.0% | 75.0% | 0.0% | 19 | 18 (0) |
+| nuxt.com | docs | none | 100.0% | 100.0% | 0.0% | 0 | 0 (0) |
 | wiki.gentoo.org | wiki | model | 100.0% | 100.0% | 0.0% | 1 | 0 (0) |
 | debian.org | oss | model | 100.0% | 100.0% | 0.0% | 1 | 0 (0) |
-| superuser.com | community | model | 100.0% | - | 23.6% | 3 | 2 (0) |
+| superuser.com | community | model | 100.0% | - | 0.0% | 3 | 2 (0) |
 | blog.codinghorror.com | blog | model | 100.0% | 100.0% | 0.0% | 5 | 1 (0) |
 | theguardian.com | news | model | 100.0% | 100.0% | - | 13 | 0 (0) |
 | noaa.gov | gov-edu | model | 100.0% | 92.4% | 0.0% | 6 | 0 (0) |
-| tailwindcss.com | design | model | 100.0% | 100.0% | 0.0% | 1 | 0 (0) |
+| tailwindcss.com | design | none | 100.0% | 100.0% | 0.0% | 1 | 0 (0) |
 | slack.com | product | model | 100.0% | 100.0% | 0.0% | 14 | 4 (0) |
 | flask.palletsprojects.com | docs | model | 100.0% | 95.5% | 0.0% | 3 | 0 (0) |
 | mediawiki.org | wiki | model | 100.0% | 100.0% | 0.0% | 4 | 0 (0) |
 | ubuntu.com | oss | model | 100.0% | 100.0% | 0.0% | 1 | 0 (0) |
 | dev.to | community | model | 100.0% | 100.0% | 0.0% | 2 | 0 (0) |
 | danluu.com | blog | none | 100.0% | 100.0% | 0.0% | 0 | 0 (0) |
-| bbc.com | news | model | 100.0% | 100.0% | - | 14 | 0 (0) |
+| bbc.com | news | model | 100.0% | 100.0% | - | 16 | 0 (0) |
 | designsystem.digital.gov | gov-edu | model | 100.0% | 93.8% | 0.0% | 11 | 0 (0) |
-| netlify.com | design | model | 100.0% | 98.4% | 0.0% | 23 | 4 (0) |
+| netlify.com | design | model | 93.9% | 98.4% | 0.0% | 23 | 4 (0) |
 
 Commands: `cd collector && node light-only-eval.js` (and `--no-ext --out ../eval/data/light-only-reference.json`), then `node eval/light-only-table.js`. Site list: `eval/light-only-sites.json` (`node eval/pick-light-only.js`).
