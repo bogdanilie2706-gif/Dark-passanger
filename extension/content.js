@@ -163,8 +163,10 @@
   const DETECT_POLL_MS = 25;
   let decided = false;
 
-  function detectNative(enabled) {
-    if (decided) return;
+  const RECHECK_AFTER_LOAD_MS = 1500;
+
+  function detectNative(enabled, late) {
+    if (decided && !late) return;
     decided = true;
     let verdict;
     try {
@@ -174,6 +176,14 @@
       verdict = DPDetect.decide(look.dark, sup.supported, DPDetect.prefersDarkNow(window));
     } catch (e) {
       verdict = { skip: false, reason: 'detect failed' };
+    }
+    // Dark rules but a light page: keep the optimistic theme and look once more after load
+    // (a dark theme switched on by a script would show up by then).
+    if (verdict.recheck && !late) {
+      const again = () => setTimeout(() => detectNative(enabled, true), RECHECK_AFTER_LOAD_MS);
+      if (document.readyState === 'complete') again();
+      else window.addEventListener('load', again, { once: true });
+      return;
     }
     if (verdict.skip) {
       notNative = false;

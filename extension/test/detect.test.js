@@ -68,7 +68,10 @@ test('opaqueLum', () => {
 
 test('decide', () => {
   assert.deepStrictEqual(D.decide(true, false, false), { skip: true, reason: 'already dark' });
-  assert.strictEqual(D.decide(false, true, true).skip, true);
+  // Dark rules + dark preference but a light-looking page: not skipped, looked at again after load.
+  assert.strictEqual(D.decide(false, true, true).skip, false);
+  assert.strictEqual(D.decide(false, true, true).recheck, true);
+  assert.strictEqual(D.decide(true, true, true).skip, true);
   assert.strictEqual(D.decide(false, true, false).skip, false);
   assert.strictEqual(D.decide(false, false, true).skip, false);
 });
@@ -80,4 +83,13 @@ test('hasDarkSchemeSupport ignores our own style elements', () => {
     querySelectorAll: (sel) => (sel.includes('[media]') ? [own] : []),
   };
   assert.strictEqual(D.hasDarkSchemeSupport(doc).supported, false);
+});
+
+test('canvasLum: <meta name=color-scheme content="light dark"> + dark preference -> dark canvas', () => {
+  const meta = { getAttribute: () => 'light dark' };
+  const doc = { documentElement: {}, querySelectorAll: () => [meta] };
+  const win = { matchMedia: () => ({ matches: true }), getComputedStyle: () => ({ colorScheme: 'normal' }) };
+  assert.ok(D.canvasLum(doc, win) < 0.05);
+  const light = { matchMedia: () => ({ matches: false }), getComputedStyle: () => ({ colorScheme: 'normal' }) };
+  assert.strictEqual(D.canvasLum(doc, light), 1);
 });

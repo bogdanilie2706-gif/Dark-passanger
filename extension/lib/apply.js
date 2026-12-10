@@ -200,6 +200,25 @@
     }
   }
 
+  /** Canvas luminance as the page itself sets it (our early style and inline color-scheme off). */
+  function pageCanvasLum(doc, win) {
+    return withPaused(() => {
+      const html = doc.documentElement;
+      const early = doc.getElementById(EARLY_STYLE_ID);
+      const prev = early ? early.media : '';
+      const val = html.style.getPropertyValue('color-scheme');
+      const prio = html.style.getPropertyPriority('color-scheme');
+      if (early) early.media = 'not all';
+      if (val) html.style.removeProperty('color-scheme');
+      try {
+        return Detect.canvasLum(doc, win);
+      } finally {
+        if (val) html.style.setProperty('color-scheme', val, prio);
+        if (early) early.media = prev;
+      }
+    });
+  }
+
   /**
    * The page's look before theming (same verdict as DPDetect.pageLooksDark on the unthemed page),
    * from original backgrounds recorded in the read pass; elements not read yet are read now.
@@ -214,6 +233,9 @@
       st.origBg.set(html, h.lum);
       st.origCanvas = h.canvas;
     }
+    // The canvas read at document_start misses a later <meta name=color-scheme> (danluu.com is
+    // dark through it alone): read it again now, without our own color-scheme on <html>.
+    st.origCanvas = pageCanvasLum(doc, win);
     const pts = Detect.gridPoints({ width: win.innerWidth, height: win.innerHeight });
     const samples = pts.map(([x, y]) => {
       for (let cur = doc.elementFromPoint(x, y) || html; cur && cur.nodeType === 1; cur = cur.parentElement) {

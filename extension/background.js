@@ -23,7 +23,16 @@ async function invalidateStale() {
     const res = await browser.storage.local.get('sites');
     const sites = (res && res.sites) || {};
     const out = {};
-    for (const host of Object.keys(sites)) out[host] = DPStorage.invalidateForModel(sites[host], DPTheme.mappingVersion(model));
+    for (const host of Object.keys(sites)) {
+      const e = DPStorage.invalidateForModel(sites[host], DPTheme.mappingVersion(model));
+      // Verdicts from the old rule ("has dark rules" = skip, even when the page stayed light) are
+      // detected again with the after-load look test.
+      if (e.native === true && e.nativeReason === 'native dark theme') {
+        delete e.native;
+        delete e.nativeReason;
+      }
+      out[host] = e;
+    }
     await browser.storage.local.set({ sites: out });
   } catch (e) {
     // Model unavailable: keep what is stored.

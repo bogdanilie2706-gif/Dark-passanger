@@ -114,7 +114,7 @@
   function metaAllowsDark(doc) {
     const metas = doc.querySelectorAll('meta[name="color-scheme" i]');
     return Array.from(metas).some((m) => {
-      const t = (m.getAttribute('content') || '').toLowerCase().split(/s+/);
+      const t = (m.getAttribute('content') || '').toLowerCase().split(/\s+/);
       return t.includes('dark') && !t.includes('only');
     });
   }
@@ -183,7 +183,10 @@
   function decide(looksDark, schemeSupported, prefersDark) {
     if (looksDark) return { skip: true, reason: 'already dark' };
     if (schemeSupported) {
-      if (prefersDark) return { skip: true, reason: 'native dark theme' };
+      // Dark rules exist and the user prefers dark, yet the page renders light: the rules are
+      // opt-in (Wikipedia: only with a logged-in preference class) or come late. Look again after
+      // load (content.js); still light -> theme it (task 5.0: Wikipedia, MediaWiki, GitLab...).
+      if (prefersDark) return { skip: false, recheck: true, reason: 'dark rules, but the page renders light' };
       return { skip: false, reason: 'native dark exists but user prefers light' };
     }
     return { skip: false, reason: 'no native dark theme' };
