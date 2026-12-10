@@ -25,3 +25,19 @@ eval/data/predictions-dr.jsonl
 release/*.zip
 # PDF.js copied from node_modules (extension/scripts/vendor-pdfjs.mjs)
 extension/pdf/vendor/
+# AI workflow files: local only, never in the repo or on the remote
+CLAUDE.md
+.claude/
+docs/WORKFLOW.md
+docs/LOG.md
+docs/PLAN.md
+docs/QUESTIONS.md
+docs/TASKS.md
+docs/DECISIONS.md
+eval/check_log.mjs
+eval/run_tokens.mjs
+eval/usage_per_run.csv
+eval/usage_per_task.csv
+eval/human_ratings/
+reports/
+collector/report.js

@@ -1,6 +1,6 @@
 # Release kit for addons.mozilla.org (owner submits)
 
-Everything needed to submit Dark Passenger 0.1.0 to Firefox Add-ons (AMO). Claude prepared the files; **the upload, the account and the final choices are yours**.
+Everything needed to submit Dark Passenger 0.1.0 to Firefox Add-ons (AMO). **The upload, the account and the final choices are yours**.
 
 ## Files
 | file | what |

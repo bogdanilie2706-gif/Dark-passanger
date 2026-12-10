@@ -62,4 +62,4 @@ Tests: `cd extension && npm test`, `cd collector && npm test`, `cd model && .ven
 
 `extension/` the Firefox add-on · `collector/` Playwright/puppeteer tools (site checks, color pairs, screenshots, reports) · `model/` features, training, export · `eval/` metrics · `docs/` roadmap, decisions, run log.
 
-🚧 Work in progress: see `docs/TASKS.md`.
+🚧 Work in progress.
