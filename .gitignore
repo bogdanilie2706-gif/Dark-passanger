@@ -21,3 +21,5 @@ eval/data/predictions.jsonl
 eval/data/darkreader-pairs.jsonl
 eval/data/predictions-dr.jsonl
 .claude/settings.local.json
+# built add-on package (rebuild with web-ext build, see release/README.md)
+release/*.zip
