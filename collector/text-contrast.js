@@ -4,6 +4,8 @@
 // sites use to cut underlines; they turn into a white glow on a dark page).
 // Usage: node text-contrast.js <url>... [--scheme light|dark] [--min 4.5] [--full] [--out dir] [--unthemed]
 //   --full: whole page instead of the first screen. --unthemed: no extension (for comparison).
+//   --ext dir: another copy of the extension (debug builds).
+//   --at x,y: also print the element stack at that viewport point (bg, opacity, filter, mix-blend).
 // Exits 1 if any run is below --min.
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
@@ -17,7 +19,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function parseArgs(argv) {
   const urls = [];
-  const opts = { scheme: 'light', min: 4.5, full: false, out: path.join(__dirname, 'out'), unthemed: false };
+  const opts = { scheme: 'light', min: 4.5, full: false, out: path.join(__dirname, 'out'), unthemed: false, at: null, ext: EXT_DIR, dumpMap: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--scheme') opts.scheme = argv[++i];
@@ -25,6 +27,8 @@ function parseArgs(argv) {
     else if (a === '--full') opts.full = true;
     else if (a === '--out') opts.out = argv[++i];
     else if (a === '--unthemed') opts.unthemed = true;
+    else if (a === '--ext') opts.ext = path.resolve(argv[++i]);
+    else if (a === '--at') opts.at = argv[++i].split(',').map(Number);
     else if (a.startsWith('--')) throw new Error(`Unknown option: ${a}`);
     else urls.push(a);
   }
@@ -159,7 +163,7 @@ async function main() {
   });
   let bad = false;
   try {
-    if (!opts.unthemed) await browser.installExtension(EXT_DIR);
+    if (!opts.unthemed) await browser.installExtension(opts.ext);
     for (const url of urls) {
       const outDir = path.join(path.resolve(opts.out), hostDir(url));
       await mkdir(outDir, { recursive: true });
@@ -174,6 +178,18 @@ async function main() {
         await sleep(n === 1 ? 4000 : 3000);
       }
       const applied = await page.evaluate(() => document.documentElement.getAttribute('data-dp-applied')).catch(() => null);
+      if (opts.at) {
+        const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).map((e) => {
+          const c = getComputedStyle(e);
+          return `${e.localName}${e.id ? '#' + e.id : ''}${e.classList.length ? '.' + Array.from(e.classList).slice(0, 2).join('.') : ''} bg=${c.backgroundColor} op=${c.opacity} filter=${c.filter} blend=${c.mixBlendMode} bd=${c.backdropFilter}`;
+        }), opts.at);
+        console.log(`  stack at ${opts.at}:\n    ` + stack.join('\n    '));
+        const htmlInfo = await page.evaluate(() => [document.documentElement.className, document.documentElement.getAttribute('style'), getComputedStyle(document.documentElement).filter, getComputedStyle(document.documentElement).colorScheme]);
+        console.log('  html class/style/filter/scheme: ' + JSON.stringify(htmlInfo));
+        // Debug builds (--ext) may expose the learned mapping on <html data-dp-debug-map>.
+        const dbg = await page.evaluate(() => document.documentElement.getAttribute('data-dp-debug-map'));
+        if (dbg) for (const [k, v] of Object.entries(JSON.parse(dbg))) if (k.startsWith('bg|')) console.log(`    map ${k} -> ${v}`);
+      }
       const res = await page.evaluate(PROBE, opts.full, opts.min);
       const shot = path.join(outDir, opts.unthemed ? 'contrast-unthemed.png' : 'contrast-themed.png');
       await page.screenshot({ path: shot }).catch(() => {});

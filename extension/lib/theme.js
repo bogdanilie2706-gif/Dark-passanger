@@ -136,7 +136,7 @@
   const keyOf = (prop, light) => prop + '|' + light.join(',');
 
   // Bump when buildMapping's logic changes, so cached per-site mappings are rebuilt (like a new model).
-  const MAPPING_REV = 3; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f)
+  const MAPPING_REV = 4; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -335,8 +335,23 @@
       else if (role === 'bg' || role === 'border') hit = mapping[role + '|' + light];
       if (!hit) return fallback(role, rgba, ctx);
       let rgb = hit;
-      if (role === 'text' && ctx && ctx.bg) rgb = ensureContrast(rgb, ctx.bg, textTarget(ctx));
-      return { r: rgb[0], g: rgb[1], b: rgb[2], a: rgba.a === undefined ? 1 : rgba.a };
+      let a = rgba.a === undefined ? 1 : rgba.a;
+      if (role === 'text' && ctx && ctx.bg) {
+        const target = textTarget(ctx);
+        if (a < 1) {
+          // Translucent text (VitePress `rgba(60,60,60,.33)`) is seen blended with the bg: check
+          // the blend; when it is too dim, use the fixed blend as an opaque color (task 4.20).
+          const bg = [ctx.bg.r, ctx.bg.g, ctx.bg.b];
+          const blend = rgb.map((v, i) => Math.round(v * a + bg[i] * (1 - a)));
+          if (M.contrast(blend, bg) < target) {
+            rgb = ensureContrast(blend, ctx.bg, target);
+            a = 1;
+          }
+        } else {
+          rgb = ensureContrast(rgb, ctx.bg, target);
+        }
+      }
+      return { r: rgb[0], g: rgb[1], b: rgb[2], a };
     };
   }
 

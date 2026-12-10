@@ -218,3 +218,14 @@ test('buildMapping: big light surfaces are pulled toward the designers\' page sh
   const smallOff = T.buildMapping(model, [mk(0.02, 'div')], { big: null, separate: false, canvas: false });
   assert.deepStrictEqual(small.mapping, smallOff.mapping);
 });
+
+test('mapFnFromMapping: translucent text gets contrast as blended, then becomes opaque (4.20)', () => {
+  const fn = T.mapFnFromMapping({ 'text|60,60,60,0.33': [235, 235, 235] }, () => null);
+  const bg = { r: 28, g: 31, b: 35, a: 1 };
+  const out = fn('text', { r: 60, g: 60, b: 60, a: 0.33 }, { bg });
+  assert.strictEqual(out.a, 1);
+  assert.ok(M.contrast([out.r, out.g, out.b], [28, 31, 35]) >= 4.5);
+  // A translucent text that is readable as blended keeps its alpha.
+  const fn2 = T.mapFnFromMapping({ 'text|60,60,60,0.9': [235, 235, 235] }, () => null);
+  assert.strictEqual(fn2('text', { r: 60, g: 60, b: 60, a: 0.9 }, { bg }).a, 0.9);
+});

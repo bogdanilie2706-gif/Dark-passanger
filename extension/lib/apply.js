@@ -906,6 +906,31 @@
     return !!active;
   }
 
+  const FREEZE_STYLE_ID = 'dark-passenger-freeze';
+
+  /**
+   * Run fn with all CSS transitions off (task 4.20). Sites that animate theme changes (VitePress:
+   * `body { transition: background-color .5s }`) otherwise report mid-transition computed colors
+   * right after we revert our overrides, so the light-render rows would contain our own dark
+   * colors. Styles are flushed before the freeze is lifted, so no fade starts afterwards.
+   */
+  function withoutTransitions(doc, win, fn) {
+    const root = doc.documentElement;
+    if (!root) return fn();
+    const st = doc.createElement('style');
+    st.id = FREEZE_STYLE_ID;
+    st.textContent = '*,*::before,*::after{transition:none !important;animation-play-state:paused !important}';
+    root.appendChild(st);
+    try {
+      win.getComputedStyle(root).backgroundColor; // flush: running transitions are cancelled
+      return fn();
+    } finally {
+      if (doc.body) win.getComputedStyle(doc.body).backgroundColor;
+      void root.offsetWidth; // flush the final values while transitions are still off
+      st.remove();
+    }
+  }
+
   // Pure: classify RGBA pixels of a small image as a dark monochrome icon on transparency.
   /**
    * Whether a url() background image is dropped (a light texture behind text). Pure, unit-tested.
@@ -1064,7 +1089,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized, isTextHighlight, subtleHighlight, mapShadowColors, isLineSize,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, isLineSize,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 

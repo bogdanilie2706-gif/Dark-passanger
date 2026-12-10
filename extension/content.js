@@ -93,21 +93,23 @@
     if (!isTop || hasMapping || building || !themeEnabled()) return;
     building = true;
     let rows = [];
-    try {
-      DPApply.stopObserver();
-      DPApply.revertBaseline(document);
-      const early = document.getElementById(STYLE_ID);
-      const prev = early ? early.media : '';
-      if (early) early.media = 'not all';
+    DPApply.withoutTransitions(document, window, () => {
       try {
-        rows = DPTheme.collectRows(document, window);
-      } finally {
-        if (early) early.media = prev;
+        DPApply.stopObserver();
+        DPApply.revertBaseline(document);
+        const early = document.getElementById(STYLE_ID);
+        const prev = early ? early.media : '';
+        if (early) early.media = 'not all';
+        try {
+          rows = DPTheme.collectRows(document, window);
+        } finally {
+          if (early) early.media = prev;
+        }
+      } catch (e) {
+        rows = [];
       }
-    } catch (e) {
-      rows = [];
-    }
-    runBaseline();
+      runBaseline();
+    });
     if (!rows.length) {
       building = false;
       return;
