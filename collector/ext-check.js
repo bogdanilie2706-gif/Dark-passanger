@@ -1,5 +1,5 @@
 // End-to-end check of the extension in the system Firefox (puppeteer-core, WebDriver BiDi).
-// Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark] [--dyn-wait 300]
+// Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark] [--dyn-wait 300] [--ext dir]
 // Visit 1 = detection path (no cache), visit 2 = cached path. Screenshots go to
 // out/<host>/ext-visit<N>-<ms>.png; prints data-dp-applied, #[data-dp-orig-style] and html bg per shot.
 import { mkdir } from 'node:fs/promises';
@@ -15,17 +15,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function parseArgs(argv) {
   const urls = [];
-  const opts = { shots: 3, out: path.join(__dirname, 'out'), scheme: 'light', dynWait: 300 };
+  const opts = { shots: 3, out: path.join(__dirname, 'out'), scheme: 'light', dynWait: 300, ext: EXT_DIR };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--shots') opts.shots = Math.min(SHOT_TIMES.length, Math.max(1, Number(argv[++i])));
     else if (a === '--out') opts.out = argv[++i];
     else if (a === '--scheme') opts.scheme = argv[++i];
     else if (a === '--dyn-wait') opts.dynWait = Number(argv[++i]);
+    else if (a === '--ext') opts.ext = path.resolve(argv[++i]);
     else if (a.startsWith('--')) throw new Error(`Unknown option: ${a}`);
     else urls.push(a);
   }
-  if (!urls.length) throw new Error('Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark] [--dyn-wait 300]');
+  if (!urls.length) throw new Error('Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark] [--dyn-wait 300] [--ext dir]');
   if (!(opts.scheme in FIREFOX_SCHEME_PREF)) throw new Error('--scheme must be light or dark');
   return { urls, opts };
 }
@@ -150,7 +151,7 @@ async function main() {
   let failed = false;
   try {
     if (typeof browser.installExtension !== 'function') throw new Error('browser.installExtension is not available in this puppeteer-core');
-    const id = await browser.installExtension(EXT_DIR);
+    const id = await browser.installExtension(opts.ext);
     console.log(`extension installed (id ${id})`);
     let first = true;
     for (const url of urls) {

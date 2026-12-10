@@ -249,6 +249,7 @@
   const SEP_FLOOR = 0.14;
   const SEP_MIN_AREA = 0.05;
   const SEP_LIGHT_MIN = 0.85;
+  const SEP_ROUND = 0.003; // margin so the gap survives rounding to 8-bit RGB
 
   function separateSurfaces(mapping, rows) {
     const edges = new Map();
@@ -291,10 +292,11 @@
         const Lc = M.rgbToOklab(mapping[ck])[0];
         if (Lc + 0.002 >= Math.max(Lp + SEP_GAP, SEP_INNER_MIN)) continue;
         const down = Math.min(Lp + SEP_GAP - Lc, Lp - SEP_FLOOR);
-        const Lp2 = down > 0 ? Lp - down : Lp;
-        if (down > 0) setL(pk, Lp2);
+        if (down > 0) setL(pk, Lp - down);
+        // Measure after rounding to 8-bit RGB: near black one RGB step is ~0.006 OKLab L.
+        const Lp2 = M.rgbToOklab(mapping[pk])[0];
         const Lc2 = Math.max(Lc, Lp2 + SEP_GAP, SEP_INNER_MIN);
-        if (Lc2 > Lc + 0.002) setL(ck, Math.min(0.6, Lc2));
+        if (Lc2 > Lc + 0.002) setL(ck, Math.min(0.6, Lc2 + SEP_ROUND));
         changed = true;
       }
       if (!changed) break;
