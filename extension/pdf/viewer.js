@@ -1,13 +1,19 @@
-// Dark Passenger PDF viewer (task 7.1 spike): renders ?file=<url> with the bundled PDF.js.
-// One page at a time, page navigation and zoom. Dark rendering comes in 7.2.
+// Dark Passenger PDF viewer: renders ?file=<url> with the bundled PDF.js (7.1), one page at a
+// time with page navigation and zoom; pages are darkened after rendering (7.2, ?dark=0 = light).
 import * as pdfjsLib from './vendor/pdf.min.mjs';
+import './darken.js'; /* global DPPdfDark */
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
 const ZOOMS = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3, 4];
 const $ = (id) => document.getElementById(id);
 const canvas = $('page');
-const state = { pdf: null, page: 1, scale: 1, task: null, rendering: Promise.resolve() };
+const state = {
+  pdf: null, page: 1, scale: 1, task: null,
+  dark: new URLSearchParams(location.search).get('dark') !== '0',
+  rects: new Map(), // page number -> image rectangles (PDF user space)
+  renderId: 0,
+};
 const root = document.documentElement;
 
 function showError(text) {
@@ -33,9 +39,11 @@ function updateBar() {
 async function render() {
   if (!state.pdf) return;
   if (state.task) state.task.cancel();
+  const id = ++state.renderId;
   updateBar();
   root.dataset.rendered = '';
   const page = await state.pdf.getPage(state.page);
+  if (id !== state.renderId) return;
   const viewport = page.getViewport({ scale: state.scale });
   const ratio = window.devicePixelRatio || 1;
   canvas.width = Math.floor(viewport.width * ratio);
@@ -44,13 +52,15 @@ async function render() {
   canvas.style.height = Math.floor(viewport.height) + 'px';
   const task = page.render({
     canvas,
-    canvasContext: canvas.getContext('2d'),
+    canvasContext: canvas.getContext('2d', { willReadFrequently: true }),
     viewport,
     transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : null,
   });
   state.task = task;
   try {
     await task.promise;
+    if (state.dark && !(await darken(page, viewport, ratio, id))) return;
+    if (id !== state.renderId) return;
     root.dataset.rendered = `${state.page}@${state.scale}`;
   } catch (e) {
     if (e && e.name === 'RenderingCancelledException') return;
@@ -58,6 +68,32 @@ async function render() {
   } finally {
     if (state.task === task) state.task = null;
   }
+}
+
+// Map every pixel outside the page's images to the dark palette (hue kept, lightness inverted).
+async function darken(page, viewport, ratio, id) {
+  const n = page.pageNumber;
+  if (!state.rects.has(n)) state.rects.set(n, DPPdfDark.imageRects(await page.getOperatorList(), pdfjsLib.OPS));
+  if (id !== state.renderId) return false; // a newer render took over the canvas
+  const skip = state.rects.get(n).map((r) => {
+    const t = viewport.transform;
+    const pt = (x, y) => [t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]];
+    const [x0, y0] = pt(r[0], r[1]);
+    const [x1, y1] = pt(r[2], r[3]);
+    return [Math.min(x0, x1) * ratio, Math.min(y0, y1) * ratio, Math.max(x0, x1) * ratio, Math.max(y0, y1) * ratio];
+  });
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip);
+  ctx.putImageData(img, 0, 0);
+  root.dataset.images = skip.length;
+  return true;
+}
+
+function applyMode() {
+  root.classList.toggle('light', !state.dark);
+  root.dataset.dark = state.dark ? '1' : '0';
+  $('mode').textContent = state.dark ? 'Light page' : 'Dark page';
 }
 
 function goTo(n) {
@@ -94,6 +130,12 @@ $('pageNum').addEventListener('change', (e) => goTo(e.target.value));
 $('zoomIn').addEventListener('click', () => zoomStep(1));
 $('zoomOut').addEventListener('click', () => zoomStep(-1));
 $('fit').addEventListener('click', () => fitWidth());
+$('mode').addEventListener('click', () => {
+  state.dark = !state.dark;
+  applyMode();
+  render().catch((e) => showError(String(e && e.message)));
+});
+applyMode();
 document.addEventListener('keydown', (e) => {
   if (e.target && e.target.localName === 'input') return;
   if (e.key === 'ArrowRight' || e.key === 'PageDown') goTo(state.page + 1);

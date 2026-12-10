@@ -1,0 +1,153 @@
+/* Dark rendering of PDF page canvases (task 7.2). Pure; browser: global DPPdfDark, Node: module.exports.
+ * Colors: OKLab lightness is inverted into [PAGE_L, INK_L] (white paper -> dark page, black ink ->
+ * light text), hue and chroma are kept (reduced only when out of the sRGB gamut). Images painted by
+ * the PDF (photos, scans) are left untouched: their rectangles come from the page's operator list. */
+(function (root) {
+  'use strict';
+
+  const PAGE_L = 0.21; // white paper -> ~#1b1b1b, like the owner's page-background choice (Q7)
+  const INK_L = 0.93; // black ink -> ~#e6e6e6: >= 7:1 on the page
+
+  const lin = (c) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const enc = (v) => {
+    v = Math.min(1, Math.max(0, v));
+    return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+  };
+
+  function rgbToOklab(r, g, b) {
+    const R = lin(r), G = lin(g), B = lin(b);
+    const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B);
+    const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B);
+    const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B);
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ];
+  }
+
+  // OKLab -> linear sRGB (may be out of [0,1]).
+  function oklabToLinear(L, A, B) {
+    const l = Math.pow(L + 0.3963377774 * A + 0.2158037573 * B, 3);
+    const m = Math.pow(L - 0.1055613458 * A - 0.0638541728 * B, 3);
+    const s = Math.pow(L - 0.0894841775 * A - 1.291485548 * B, 3);
+    return [
+      4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+      -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+      -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+    ];
+  }
+
+  const inGamut = (v) => v[0] >= -1e-4 && v[0] <= 1.0001 && v[1] >= -1e-4 && v[1] <= 1.0001 && v[2] >= -1e-4 && v[2] <= 1.0001;
+
+  /**
+   * [r,g,b] -> dark-page [r,g,b]. Neutral colors (paper, ink, gray fills) get inverted lightness;
+   * saturated colors (chart bars, colored headings) keep theirs, clamped to [ACCENT_MIN_L,
+   * ACCENT_MAX_L] so they stay readable on the dark page: like accents on the web, designers keep
+   * them. Hue is always kept; chroma too unless out of gamut.
+   */
+  const FULL_CHROMA = 0.1; // chroma from which a color counts as fully saturated
+  const ACCENT_MIN_L = 0.62;
+  const ACCENT_MAX_L = 0.85;
+  function mapColor(r, g, b) {
+    const [L, A, B] = rgbToOklab(r, g, b);
+    const Lc = Math.min(1, Math.max(0, L));
+    const inv = PAGE_L + (INK_L - PAGE_L) * (1 - Lc);
+    const w = Math.min(1, Math.hypot(A, B) / FULL_CHROMA);
+    const keep = Math.min(ACCENT_MAX_L, Math.max(ACCENT_MIN_L, Lc));
+    const L2 = (1 - w) * inv + w * keep;
+    let k = 1;
+    let v = oklabToLinear(L2, A, B);
+    if (!inGamut(v)) {
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 12; i++) {
+        const mid = (lo + hi) / 2;
+        if (inGamut(oklabToLinear(L2, A * mid, B * mid))) lo = mid;
+        else hi = mid;
+      }
+      k = lo;
+      v = oklabToLinear(L2, A * k, B * k);
+    }
+    return [Math.round(enc(v[0]) * 255), Math.round(enc(v[1]) * 255), Math.round(enc(v[2]) * 255)];
+  }
+
+  const mul = (m, n) => [
+    m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+    m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+  ];
+
+  function boxOf(m, x0, y0, x1, y1) {
+    const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]);
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+
+  /**
+   * Rectangles [x0,y0,x1,y1] in PDF user space covered by images, from a PDF.js operator list
+   * ({fnArray, argsArray}) and its OPS table. Image masks (stencils painted with the fill color,
+   * e.g. icons) are not images: they get the color mapping like text.
+   */
+  function imageRects(opList, OPS) {
+    const rects = [];
+    let ctm = [1, 0, 0, 1, 0, 0];
+    const stack = [];
+    const { fnArray, argsArray } = opList;
+    for (let i = 0; i < fnArray.length; i++) {
+      const fn = fnArray[i];
+      const args = argsArray[i];
+      if (fn === OPS.save) stack.push(ctm);
+      else if (fn === OPS.restore) ctm = stack.pop() || ctm;
+      else if (fn === OPS.transform) ctm = mul(ctm, args);
+      else if (fn === OPS.paintFormXObjectBegin) {
+        stack.push(ctm);
+        if (args && Array.isArray(args[0]) && args[0].length === 6) ctm = mul(ctm, args[0]);
+        else if (args && args[0] && args[0].length === 6) ctm = mul(ctm, Array.from(args[0]));
+      } else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() || ctm;
+      else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) rects.push(boxOf(ctm, 0, 0, 1, 1));
+      else if (fn === OPS.paintImageXObjectRepeat && args) {
+        const [, sx, sy, pos] = args;
+        for (let j = 0; pos && j + 1 < pos.length; j += 2) {
+          rects.push(boxOf(mul(ctm, [sx, 0, 0, sy, pos[j], pos[j + 1]]), 0, 0, 1, 1));
+        }
+      }
+    }
+    return rects;
+  }
+
+  /**
+   * Darken RGBA pixels in place, skipping `skip` rectangles in pixel space ([x0,y0,x1,y1]).
+   * Returns the number of distinct colors mapped (cache size).
+   */
+  function darkenPixels(data, w, h, skip = []) {
+    const cache = new Map();
+    const boxes = skip.map((r) => [Math.max(0, Math.floor(r[0])), Math.max(0, Math.floor(r[1])), Math.min(w, Math.ceil(r[2])), Math.min(h, Math.ceil(r[3]))])
+      .filter((r) => r[2] > r[0] && r[3] > r[1]);
+    for (let y = 0; y < h; y++) {
+      const rowBoxes = boxes.filter((b) => y >= b[1] && y < b[3]);
+      for (let x = 0; x < w; x++) {
+        if (rowBoxes.length && rowBoxes.some((b) => x >= b[0] && x < b[2])) continue;
+        const i = (y * w + x) * 4;
+        const key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+        let out = cache.get(key);
+        if (!out) {
+          out = mapColor(data[i], data[i + 1], data[i + 2]);
+          if (cache.size < 200000) cache.set(key, out);
+        }
+        data[i] = out[0];
+        data[i + 1] = out[1];
+        data[i + 2] = out[2];
+      }
+    }
+    return cache.size;
+  }
+
+  const api = { PAGE_L, INK_L, mapColor, imageRects, darkenPixels, rgbToOklab };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.DPPdfDark = api;
+})(typeof self !== 'undefined' ? self : this);

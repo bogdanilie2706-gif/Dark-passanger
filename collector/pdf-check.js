@@ -36,12 +36,19 @@ async function testCopy(extDir) {
   return dir;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Bound every call into the page: a BiDi call caught by a navigation can otherwise hang forever.
+function bounded(p, ms = 10000) {
+  return Promise.race([p, sleep(ms).then(() => { throw new Error(`page call timed out after ${ms} ms`); })]);
+}
+
 async function open(page, base, url) {
-  if (!page.url().startsWith('moz-extension:')) await page.goto(base + 'start', { waitUntil: 'load' });
-  await Promise.all([
-    page.waitForNavigation({ waitUntil: 'load' }).catch(() => {}),
-    page.evaluate((u) => { location.href = u; }, url),
-  ]);
+  if (!page.url().startsWith('moz-extension:')) await bounded(page.goto(base + 'start', { waitUntil: 'load' }), 20000);
+  // Navigate after evaluate has returned, then wait for the new URL (no waitForNavigation).
+  await bounded(page.evaluate((u) => { setTimeout(() => { location.href = u; }, 0); }, url));
+  const t0 = Date.now();
+  while (page.url() !== url && Date.now() - t0 < 10000) await sleep(50);
+  await sleep(100);
 }
 
 function serve(dir) {
@@ -64,15 +71,63 @@ function serve(dir) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
+// In-page: most frequent color (page bg), the color with the highest contrast to it (ink).
+const PAGE_STATS = () => {
+  const c = document.getElementById('page');
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  const counts = new Map();
+  for (let i = 0; i < d.length; i += 16) {
+    const k = (d[i] << 16) | (d[i + 1] << 8) | d[i + 2];
+    counts.set(k, (counts.get(k) || 0) + 1);
+  }
+  let bgK = 0;
+  let best = -1;
+  for (const [k, n] of counts) if (n > best) { best = n; bgK = k; }
+  const rgb = (k) => [(k >> 16) & 255, (k >> 8) & 255, k & 255];
+  const lin = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const con = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+  const bg = rgb(bgK);
+  let ink = bg;
+  for (const k of counts.keys()) if (con(rgb(k), bg) > con(ink, bg)) ink = rgb(k);
+  return { bg: `rgb(${bg})`, ink: `rgb(${ink})`, inkContrast: con(ink, bg), ratio: c.width / parseFloat(c.style.width), images: document.documentElement.dataset.images };
+};
+const PIXELS = (pts) => {
+  const ctx = document.getElementById('page').getContext('2d');
+  return pts.map(([x, y]) => Array.from(ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data.slice(0, 3)));
+};
+// FNV-1a over the pixels of a rectangle (inset 3 px to skip anti-aliased edges).
+const HASH = (r) => {
+  const ctx = document.getElementById('page').getContext('2d');
+  const x = Math.ceil(r[0]) + 3, y = Math.ceil(r[1]) + 3;
+  const d = ctx.getImageData(x, y, Math.floor(r[2]) - 3 - x, Math.floor(r[3]) - 3 - y).data;
+  let h = 0x811c9dc5;
+  for (let i = 0; i < d.length; i++) h = Math.imul(h ^ d[i], 16777619) >>> 0;
+  return h.toString(16);
+};
+
+function hueDiff(a, b) {
+  const lab = (c) => {
+    const l = c.map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    const L = Math.cbrt(0.4122214708 * l[0] + 0.5363325363 * l[1] + 0.0514459929 * l[2]);
+    const M = Math.cbrt(0.2119034982 * l[0] + 0.6806995451 * l[1] + 0.1073969566 * l[2]);
+    const S = Math.cbrt(0.0883024619 * l[0] + 0.2817188376 * l[1] + 0.6299787005 * l[2]);
+    return [1.9779984951 * L - 2.428592205 * M + 0.4505937099 * S, 0.0259040371 * L + 0.7827717662 * M - 0.808675766 * S];
+  };
+  const h = (c) => { const [A, B] = lab(c); return Math.atan2(B, A) * 180 / Math.PI; };
+  const d = Math.abs(h(a) - h(b)) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
 async function waitRendered(page, want, timeout = 15000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) {
-    const s = await page.evaluate(() => ({ ...document.documentElement.dataset })).catch(() => ({}));
+    const s = await bounded(page.evaluate(() => ({ ...document.documentElement.dataset })), 3000).catch(() => ({}));
     if (s.error) return s;
     if (s.rendered && (!want || s.rendered === want)) return s;
-    await new Promise((r) => setTimeout(r, 100));
+    await sleep(100);
   }
-  return page.evaluate(() => ({ ...document.documentElement.dataset })).catch(() => ({}));
+  return bounded(page.evaluate(() => ({ ...document.documentElement.dataset })), 3000).catch(() => ({}));
 }
 
 async function main() {
@@ -116,7 +171,7 @@ async function main() {
       await open(page, base, viewer(name));
       let s = await waitRendered(page, '1@1');
       check(!s.error && s.rendered === '1@1' && Number(s.pages) === pages, `renders page 1 of ${pages} (${s.error || s.rendered}, pages ${s.pages})`);
-      await page.screenshot({ path: path.join(opts.out, `${name.replace('.pdf', '')}-p1.png`) });
+      await bounded(page.screenshot({ path: path.join(opts.out, `${name.replace('.pdf', '')}-p1.png`) }));
       if (pages > 1) {
         await page.click('#next');
         s = await waitRendered(page, '2@1');
@@ -131,7 +186,7 @@ async function main() {
         });
         s = await waitRendered(page, '6@1');
         check(s.rendered === '6@1', `page box -> page 6 (${s.rendered})`);
-        await page.screenshot({ path: path.join(opts.out, `${name.replace('.pdf', '')}-p6.png`) });
+        await bounded(page.screenshot({ path: path.join(opts.out, `${name.replace('.pdf', '')}-p6.png`) }));
       }
       const w1 = await page.evaluate(() => document.getElementById('page').getBoundingClientRect().width);
       await page.click('#zoomIn');
@@ -139,6 +194,34 @@ async function main() {
       const w2 = await page.evaluate(() => document.getElementById('page').getBoundingClientRect().width);
       check(s.rendered && s.rendered.endsWith('@1.25') && Math.abs(w2 / w1 - 1.25) < 0.02, `zoom in -> 125% (width ${Math.round(w1)} -> ${Math.round(w2)})`);
     }
+    // 7.2 dark rendering: compare the dark page with the original (?dark=0) at 100%.
+    const grab = async (file, dark) => {
+      await open(page, base, viewer(file) + (dark ? '' : '&dark=0'));
+      await waitRendered(page, '1@1');
+      return bounded(page.evaluate(PAGE_STATS));
+    };
+    const tl = await grab('text.pdf', false);
+    const td = await grab('text.pdf', true);
+    await bounded(page.screenshot({ path: path.join(opts.out, 'text-dark.png') }));
+    check(td.inkContrast >= 7, `text: ink ${td.ink} on page ${td.bg}, contrast ${td.inkContrast.toFixed(1)} >= 7 (light: ${tl.inkContrast.toFixed(1)})`);
+    const cl = await grab('chart.pdf', false);
+    const cd = await grab('chart.pdf', true);
+    await bounded(page.screenshot({ path: path.join(opts.out, 'chart-dark.png') }));
+    const bars = [[140, 540], [240, 585], [340, 565], [440, 525]]; // bar centers, PDF points
+    const before = await bounded(page.evaluate(PIXELS, bars.map(([x, y]) => [x * cl.ratio, (842 - y) * cl.ratio])));
+    await open(page, base, viewer('chart.pdf') + '&dark=0');
+    await waitRendered(page, '1@1');
+    const light = await bounded(page.evaluate(PIXELS, bars.map(([x, y]) => [x * cl.ratio, (842 - y) * cl.ratio])));
+    const dH = light.map((c, i) => hueDiff(c, before[i]));
+    check(Math.max(...dH) < 8, `chart: bar hue shift max ${Math.max(...dH).toFixed(1)}° (${light.map((c, i) => `${c}->${before[i]}`).join(', ')}), bg ${cd.bg}`);
+    const photo = [60, 842 - 740, 540, 842 - 420]; // image rect in viewport points, inset below
+    const il = await grab('image.pdf', false);
+    const hl = await bounded(page.evaluate(HASH, photo.map((v) => v * il.ratio)));
+    const id = await grab('image.pdf', true);
+    const hd = await bounded(page.evaluate(HASH, photo.map((v) => v * id.ratio)));
+    await bounded(page.screenshot({ path: path.join(opts.out, 'image-dark.png') }));
+    check(hl === hd && id.images === '1', `image: photo pixels identical (${hl} vs ${hd}, images ${id.images}), page ${id.bg}`);
+
     await open(page, base, viewer('missing.pdf'));
     const s = await waitRendered(page, null, 8000);
     check(!!s.error, `missing file shows an error (${s.error})`);
