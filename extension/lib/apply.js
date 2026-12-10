@@ -245,6 +245,37 @@
     }
   }
 
+  /**
+   * Current original background luminance of `els` (Map el -> lum|null): our early style and our
+   * inline backgrounds off, transitions frozen, one batch. Detection needs this because the first
+   * read of an element is often at document_start, before the page's stylesheets (4.27).
+   */
+  function freshOrigLums(doc, win, els) {
+    const out = new Map();
+    withPaused(() => withoutTransitions(doc, win, () => {
+      const early = doc.getElementById(EARLY_STYLE_ID);
+      const prev = early ? early.media : '';
+      if (early) early.media = 'not all';
+      const saved = [];
+      for (const el of els) {
+        if (!el || !el.style) continue;
+        for (const prop of ['background-color', 'background-image']) {
+          const v = el.style.getPropertyValue(prop);
+          if (!v) continue;
+          saved.push([el, prop, v, el.style.getPropertyPriority(prop)]);
+          el.style.removeProperty(prop);
+        }
+      }
+      try {
+        for (const el of els) if (el) out.set(el, Detect.opaqueLum(win.getComputedStyle(el).backgroundColor));
+      } finally {
+        for (const [el, prop, v, prio] of saved) el.style.setProperty(prop, v, prio);
+        if (early) early.media = prev;
+      }
+    }));
+    return out;
+  }
+
   /** Canvas luminance as the page itself sets it (our early style and inline color-scheme off). */
   function pageCanvasLum(doc, win) {
     return withPaused(() => {
@@ -273,21 +304,23 @@
     const st = getState(doc);
     const html = doc.documentElement;
     if (!html) return Detect.luminanceFromSamples([1]);
-    if (st.origCanvas === null || !st.origBg.has(html)) {
-      const h = readHtmlOriginal(doc, win);
-      st.origBg.set(html, h.lum);
-      st.origCanvas = h.canvas;
-    }
     // The canvas read at document_start misses a later <meta name=color-scheme> (danluu.com is
     // dark through it alone): read it again now, without our own color-scheme on <html>.
     st.origCanvas = pageCanvasLum(doc, win);
     const pts = Detect.gridPoints({ width: win.innerWidth, height: win.innerHeight });
-    const samples = pts.map(([x, y]) => {
-      for (let cur = doc.elementFromPoint(x, y) || html; cur && cur.nodeType === 1; cur = cur.parentElement) {
-        let lum;
-        if (st.origBg.has(cur)) lum = st.origBg.get(cur);
-        else lum = Detect.opaqueLum(win.getComputedStyle(cur).backgroundColor);
-        if (lum !== null) return lum;
+    const chains = pts.map(([x, y]) => {
+      const chain = [];
+      for (let cur = doc.elementFromPoint(x, y) || html; cur && cur.nodeType === 1; cur = cur.parentElement) chain.push(cur);
+      return chain;
+    });
+    // Elements were usually first read at document_start, before the page's stylesheets (MDN:
+    // html transparent then, dark later; Wikipedia's containers white): read them again now.
+    const fresh = freshOrigLums(doc, win, new Set([html, doc.body, ...chains.flat()]));
+    for (const [el, lum] of fresh) st.origBg.set(el, lum);
+    const samples = chains.map((chain) => {
+      for (const cur of chain) {
+        const lum = st.origBg.get(cur);
+        if (lum !== null && lum !== undefined) return lum;
       }
       return st.origCanvas;
     });

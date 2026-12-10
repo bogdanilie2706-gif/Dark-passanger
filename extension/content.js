@@ -168,6 +168,7 @@
   let decided = false;
 
   const RECHECK_AFTER_LOAD_MS = 1500;
+  const RECHECK_MAX_WAIT_MS = 2500; // from the first verdict, if `load` has not fired by then
 
   function detectNative(enabled, late) {
     if (decided && !late) return;
@@ -184,9 +185,19 @@
     // Dark rules but a light page: keep the optimistic theme and look once more after load
     // (a dark theme switched on by a script would show up by then).
     if (verdict.recheck && !late) {
-      const again = () => setTimeout(() => detectNative(enabled, true), RECHECK_AFTER_LOAD_MS);
+      let queued = false;
+      const again = () => {
+        if (queued) return;
+        queued = true;
+        setTimeout(() => detectNative(enabled, true), RECHECK_AFTER_LOAD_MS);
+      };
       if (document.readyState === 'complete') again();
-      else window.addEventListener('load', again, { once: true });
+      else {
+        window.addEventListener('load', again, { once: true });
+        // Pages with a very late load event (Wikipedia: many images) must not stay on the
+        // baseline: recheck after a bounded wait anyway.
+        setTimeout(again, RECHECK_MAX_WAIT_MS);
+      }
       return;
     }
     if (verdict.skip && !forced) {
