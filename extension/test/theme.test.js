@@ -229,3 +229,16 @@ test('mapFnFromMapping: translucent text gets contrast as blended, then becomes 
   const fn2 = T.mapFnFromMapping({ 'text|60,60,60,0.9': [235, 235, 235] }, () => null);
   assert.strictEqual(fn2('text', { r: 60, g: 60, b: 60, a: 0.9 }, { bg }).a, 0.9);
 });
+
+test('buildMapping: backgrounds already dark in the light theme keep their color (4.22)', () => {
+  const T2 = require('../lib/theme.js');
+  const model = require('../model/model.json');
+  const ctx = { bgLight: [12, 75, 51, 1], parentBgLight: [255, 255, 255, 1], areaFrac: 0.15, depth: 2, tag: 'header', fontSize: 16, fontWeight: 400, isLink: false, isButton: false, isHeading: false, isInput: false, hasText: true };
+  const rows = [
+    { prop: 'bg', light: [12, 75, 51, 1], ctx },
+    { prop: 'bg', light: [255, 255, 255, 1], ctx: { ...ctx, bgLight: [255, 255, 255, 1], areaFrac: 0.8, depth: 1, tag: 'main' } },
+  ];
+  const { mapping } = T2.buildMapping(model, rows);
+  assert.deepStrictEqual(mapping['bg|12,75,51,1'], [12, 75, 51]);
+  assert.ok(M.rgbToOklab(mapping['bg|255,255,255,1'])[0] < 0.4);
+});

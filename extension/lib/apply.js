@@ -513,9 +513,10 @@
           if (!m.same) writes.push([`border-${side}-color`, m.css]);
         }
         for (const [prop, val] of [['text-shadow', cs.textShadow], ['box-shadow', cs.boxShadow]]) {
-          // Halos / inset fills are background; an outer box-shadow ring is a border.
+          // Halos and fills (Django extends its white column with `-1200px 0 0 0 #fff`) are
+          // background; a thin outer box-shadow ring is a border.
           const mapped = mapShadowColors(val, (css, c, layer) =>
-            mapCached(prop === 'box-shadow' && !/inset/.test(layer) ? 'border' : 'bg', css, c, null).css);
+            mapCached(prop === 'box-shadow' ? shadowLayerRole(layer) : 'bg', css, c, null).css);
           if (mapped !== val) writes.push([prop, mapped]);
         }
         if (el === html) {
@@ -1027,6 +1028,14 @@
       .join(',');
   }
 
+  /** Pure: 'border' for a thin outer box-shadow ring (no blur, offsets and spread <= 3 px), else 'bg'. */
+  function shadowLayerRole(layer) {
+    if (/inset/.test(layer)) return 'bg';
+    const n = (Color.replaceColors(layer, () => '').match(/-?[\d.]+px|\b0\b/g) || []).map((v) => Math.abs(parseFloat(v)));
+    const [x = 0, y = 0, blur = 0, spread = 0] = n;
+    return blur === 0 && x <= 3 && y <= 3 && spread <= 3 ? 'border' : 'bg';
+  }
+
   /** Pure: a background-size this thin (any px side <= 3) paints a line (gradient underline), not a surface. */
   function isLineSize(size) {
     return String(size || '').split(',').some((layer) => (layer.match(/[\d.]+px/g) || []).some((v) => parseFloat(v) <= 3));
@@ -1122,7 +1131,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, isLineSize,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 

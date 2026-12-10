@@ -45,3 +45,11 @@ test('thin background-size is a line', () => {
   assert.strictEqual(isLineSize('auto'), false);
   assert.strictEqual(isLineSize('100% 40px'), false);
 });
+
+test('box-shadow layer roles: thin rings are borders, fills and glows are backgrounds', () => {
+  const { shadowLayerRole } = require('../lib/apply.js');
+  assert.strictEqual(shadowLayerRole('rgb(221, 221, 221) 0px 0px 0px 1px'), 'border');
+  assert.strictEqual(shadowLayerRole('rgb(255, 255, 255) -1200px 0px 0px 0px'), 'bg');
+  assert.strictEqual(shadowLayerRole('rgba(255, 255, 255, 0.8) 0px 0px 12px 0px'), 'bg');
+  assert.strictEqual(shadowLayerRole('rgb(255, 235, 59) 0px -6px 0px 0px inset'), 'bg');
+});

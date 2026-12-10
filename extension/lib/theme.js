@@ -136,7 +136,8 @@
   const keyOf = (prop, light) => prop + '|' + light.join(',');
 
   // Bump when buildMapping's logic changes, so cached per-site mappings are rebuilt (like a new model).
-  const MAPPING_REV = 4; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20)
+  const KEEP_DARK_BG_L = 0.4;
+  const MAPPING_REV = 5; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -200,6 +201,13 @@
       let b = e[2] / e[3];
       const ll = M.rgbToOklab(lightOf.get(k));
       const lc = Math.hypot(ll[1], ll[2]);
+      // Already-dark backgrounds keep their color (4.22): designers left 70-84% of light-theme
+      // backgrounds with L < 0.4 unchanged (86% of big ones), e.g. Django's dark-green top bar.
+      if (k.startsWith('bg|') && ll[0] < KEEP_DARK_BG_L && opts.keepDark !== false) {
+        const c = lightOf.get(k);
+        mapping[k] = [Math.round(c[0]), Math.round(c[1]), Math.round(c[2])];
+        continue;
+      }
       if (big && (bigArea.get(k) || 0) >= big.minArea && ll[0] >= big.lightMin) {
         const L2 = big.target + big.keep * (L - big.target);
         // A lifted near-black keeps an invisible tint that becomes visible (HN: rgb(25,14,13)):
