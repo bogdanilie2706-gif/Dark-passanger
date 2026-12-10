@@ -69,6 +69,16 @@
     return { batch: uniq.slice(0, max), rest: uniq.slice(max) };
   }
 
+  /**
+   * Pure: split queued work into `first` (expanded small roots, processed first) and `carry`
+   * (the previous carry plus expanded whole-page roots, already in document order).
+   */
+  function prioritize(carry, roots, html, body, expand) {
+    const whole = roots.filter((r) => r === html || r === body);
+    const parts = roots.filter((r) => r !== html && r !== body);
+    return { first: parts.length ? expand(parts) : [], carry: whole.length ? carry.concat(expand(whole)) : carry };
+  }
+
   /** Add the roots to re-process from MutationRecords: added elements and elements whose class/style changed. */
   function collectFromRecords(records, out) {
     for (const r of records) {
@@ -881,14 +891,17 @@
     a.waitSince = 0;
     const roots = Array.from(a.roots);
     a.roots.clear();
-    let list = a.carry.concat(expandRoots(a.doc, roots));
-    a.carry = [];
+    // Whole-page re-reads (html/body roots: initial pass, theme-class toggles) queue behind
+    // the small subtrees that mutations add, so new content is themed within a frame even
+    // while a 13k-element page (Wikipedia) is still being worked through (4.17).
+    const { first, carry } = prioritize(a.carry, roots, html, a.doc.body, (rs) => expandRoots(a.doc, rs));
+    let list = first;
     if (!st.htmlDone && a.doc.body && html) {
       list.unshift(html);
       st.htmlDone = true;
     }
     if (list.length > 1) list = splitBatch(list, Infinity).batch.sort(docOrder);
-    const split = splitBatch(list, MAX_BATCH);
+    const split = splitBatch(list.concat(carry), MAX_BATCH);
     a.carry = split.rest;
     let stats = null;
     if (split.batch.length) {
@@ -1257,7 +1270,7 @@
 
   const api = {
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

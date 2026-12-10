@@ -50,3 +50,16 @@ test('originalTextColor: a child showing the parent recolor reads the parent ori
   assert.strictEqual(A.originalTextColor(st, win, {}, 'rgb(57, 140, 225)'), 'rgb(57, 140, 225)');
   assert.strictEqual(A.originalTextColor(st, win, null, 'rgb(57, 140, 225)'), 'rgb(57, 140, 225)');
 });
+
+test('prioritize: mutation subtrees go first, whole-page roots queue behind the carry (4.17)', () => {
+  const A2 = require('../lib/apply.js');
+  const html = { id: 'html' };
+  const body = { id: 'body' };
+  const p = { id: 'p' };
+  const expand = (rs) => rs.flatMap((r) => [r.id, r.id + '/child']);
+  const out = A2.prioritize(['old1', 'old2'], [body, p], html, body, expand);
+  assert.deepStrictEqual(out.first, ['p', 'p/child']);
+  assert.deepStrictEqual(out.carry, ['old1', 'old2', 'body', 'body/child']);
+  const none = A2.prioritize(['x'], [], html, body, expand);
+  assert.deepStrictEqual(none, { first: [], carry: ['x'] });
+});
