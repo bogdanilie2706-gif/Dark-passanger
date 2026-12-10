@@ -56,8 +56,9 @@
   box.disabled = false;
 
   const forced = DPStorage.isForced(entry);
-  // Shown on sites with their own dark theme, and whenever force is on (so it can be undone).
-  forceRow.hidden = !(entry.native === true || forced);
+  // Always shown (owner request 2026-12-11): the native-dark detection may not have stored
+  // its verdict yet, and the owner wants the switch available on every site.
+  forceRow.hidden = false;
   forceBox.checked = forced;
   forceBox.disabled = false;
   if (DPStorage.skipsTheme(entry)) {
