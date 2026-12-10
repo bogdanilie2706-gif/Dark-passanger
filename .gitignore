@@ -23,3 +23,5 @@ eval/data/predictions-dr.jsonl
 .claude/settings.local.json
 # built add-on package (rebuild with web-ext build, see release/README.md)
 release/*.zip
+# PDF.js copied from node_modules (extension/scripts/vendor-pdfjs.mjs)
+extension/pdf/vendor/

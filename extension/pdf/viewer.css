@@ -1,0 +1,12 @@
+:root { color-scheme: dark; }
+html, body { margin: 0; height: 100%; background: #1b1b1b; color: #e6e6e6; font: 14px system-ui, sans-serif; }
+.bar { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: #242424; border-bottom: 1px solid #333; }
+.bar button { background: #2f2f2f; color: #e6e6e6; border: 1px solid #444; border-radius: 4px; min-width: 30px; padding: 4px 8px; font: inherit; cursor: pointer; }
+.bar button:disabled { opacity: 0.4; cursor: default; }
+.pages input { width: 3.5em; background: #2f2f2f; color: inherit; border: 1px solid #444; border-radius: 4px; padding: 3px; font: inherit; text-align: right; }
+.sep { width: 12px; }
+.zoom { min-width: 3.5em; text-align: center; }
+.title { margin-left: auto; color: #aaa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
+.stage { display: flex; flex-direction: column; align-items: center; padding: 16px; }
+.stage canvas { box-shadow: 0 0 0 1px #333; background: #fff; }
+.msg { color: #f0a0a0; }

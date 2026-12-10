@@ -8,6 +8,7 @@
     "start": "web-ext run --source-dir ."
   },
   "devDependencies": {
+    "pdfjs-dist": "^6.5.438",
     "web-ext": "^10.9.0"
   }
 }

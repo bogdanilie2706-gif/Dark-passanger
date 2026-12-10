@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>PDF · Dark Passenger</title>
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <header class="bar">
+    <button type="button" id="prev" title="Previous page (←)">&lsaquo;</button>
+    <span class="pages"><input id="pageNum" type="number" min="1" value="1" aria-label="Page"> / <span id="pageCount">–</span></span>
+    <button type="button" id="next" title="Next page (→)">&rsaquo;</button>
+    <span class="sep"></span>
+    <button type="button" id="zoomOut" title="Zoom out (−)">−</button>
+    <span id="zoomLabel" class="zoom">100%</span>
+    <button type="button" id="zoomIn" title="Zoom in (+)">+</button>
+    <button type="button" id="fit" title="Fit width">Fit width</button>
+    <span id="title" class="title"></span>
+  </header>
+  <main id="stage" class="stage">
+    <canvas id="page"></canvas>
+    <p id="msg" class="msg" hidden></p>
+  </main>
+  <script type="module" src="viewer.js"></script>
+</body>
+</html>
