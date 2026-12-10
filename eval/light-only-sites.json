@@ -1,0 +1,133 @@
+{
+  "_comment": "Light-only sites for task 5.0, picked by eval/pick-light-only.js from collector/sites.json (no native dark theme). Owner-editable.",
+  "sites": [
+    {
+      "url": "https://school.moodledemo.net/",
+      "category": "report"
+    },
+    {
+      "url": "https://news.ycombinator.com/",
+      "category": "report"
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/Firefox",
+      "category": "report"
+    },
+    {
+      "url": "https://paulgraham.com/articles.html",
+      "category": "report"
+    },
+    {
+      "url": "https://www.gnu.org/philosophy/free-sw.html",
+      "category": "report"
+    },
+    {
+      "url": "https://lwn.net/",
+      "category": "report"
+    },
+    {
+      "url": "https://go.dev/tour/welcome/1",
+      "category": "docs"
+    },
+    {
+      "url": "https://wiki.debian.org/FrontPage",
+      "category": "wiki"
+    },
+    {
+      "url": "https://kernel.org/",
+      "category": "oss"
+    },
+    {
+      "url": "https://stackoverflow.com/questions/11227809/why-is-processing-a-sorted-array-faster-than-processing-an-unsorted-array",
+      "category": "community"
+    },
+    {
+      "url": "https://www.joelonsoftware.com/",
+      "category": "blog"
+    },
+    {
+      "url": "https://www.wired.com/",
+      "category": "news"
+    },
+    {
+      "url": "https://www.cdc.gov/about/index.html",
+      "category": "gov-edu"
+    },
+    {
+      "url": "https://www.figma.com/about/",
+      "category": "design"
+    },
+    {
+      "url": "https://about.gitlab.com/",
+      "category": "product"
+    },
+    {
+      "url": "https://nuxt.com/docs/getting-started/introduction",
+      "category": "docs"
+    },
+    {
+      "url": "https://wiki.gentoo.org/wiki/Handbook:Main_Page",
+      "category": "wiki"
+    },
+    {
+      "url": "https://www.debian.org/intro/about",
+      "category": "oss"
+    },
+    {
+      "url": "https://superuser.com/questions/tagged/windows",
+      "category": "community"
+    },
+    {
+      "url": "https://blog.codinghorror.com/",
+      "category": "blog"
+    },
+    {
+      "url": "https://www.theguardian.com/international",
+      "category": "news"
+    },
+    {
+      "url": "https://www.noaa.gov/",
+      "category": "gov-edu"
+    },
+    {
+      "url": "https://tailwindcss.com/",
+      "category": "design"
+    },
+    {
+      "url": "https://slack.com/intl/en-gb/features",
+      "category": "product"
+    },
+    {
+      "url": "https://flask.palletsprojects.com/en/stable/quickstart/",
+      "category": "docs"
+    },
+    {
+      "url": "https://www.mediawiki.org/wiki/MediaWiki",
+      "category": "wiki"
+    },
+    {
+      "url": "https://ubuntu.com/about",
+      "category": "oss"
+    },
+    {
+      "url": "https://dev.to/about",
+      "category": "community"
+    },
+    {
+      "url": "https://danluu.com/",
+      "category": "blog"
+    },
+    {
+      "url": "https://www.bbc.com/news",
+      "category": "news"
+    },
+    {
+      "url": "https://designsystem.digital.gov/",
+      "category": "gov-edu"
+    },
+    {
+      "url": "https://netlify.com/",
+      "category": "design"
+    }
+  ]
+}
