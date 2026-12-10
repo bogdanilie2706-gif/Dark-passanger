@@ -14,16 +14,16 @@
       "label": "Encyclopedia · no dark theme for logged-out readers"
     },
     {
-      "url": "https://paulgraham.com/articles.html",
-      "label": "Personal essays · no dark theme"
+      "url": "https://www.python.org/",
+      "label": "Programming language home page (colored sections, buttons) · no dark theme"
     },
     {
-      "url": "https://www.gnu.org/philosophy/free-sw.html",
-      "label": "Free-software foundation pages · no dark theme"
+      "url": "https://www.raspberrypi.com/",
+      "label": "Hardware maker (product cards, colored sections) · no dark theme"
     },
     {
-      "url": "https://lwn.net/",
-      "label": "Linux news site · no dark theme"
+      "url": "https://www.mozilla.org/en-US/",
+      "label": "Browser maker (illustrations, gradients) · no dark theme"
     }
   ],
   "ownDark": [

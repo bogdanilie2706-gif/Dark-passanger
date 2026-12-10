@@ -72,3 +72,12 @@ test('isWhiteBoxPixels: white-framed figure yes, photo and transparent no (4.26)
   const clear = make(10, 10, () => [255, 255, 255, 0]);
   assert.strictEqual(A.isWhiteBoxPixels(clear, 10, 10), false);
 });
+
+test('evenGradientAnchor/shiftLike: subtle light gradients follow the bg color (0.4c, python.org)', () => {
+  const own = { r: 255, g: 211, b: 67, a: 1 };
+  assert.strictEqual(A.evenGradientAnchor('linear-gradient(rgb(255, 223, 118) 10%, rgb(255, 211, 67) 90%)', own), true);
+  assert.strictEqual(A.evenGradientAnchor('linear-gradient(rgb(21, 104, 140), rgb(255, 234, 217))', own), false);
+  assert.strictEqual(A.evenGradientAnchor('linear-gradient(rgba(255, 211, 67, 0), rgb(255, 211, 67))', own), false);
+  const out = A.shiftLike({ r: 192, g: 154, b: 0, a: 1 }, own, { r: 255, g: 223, b: 118, a: 1 });
+  assert.ok(Math.abs(out.r - 192) + Math.abs(out.g - 154) < 20, JSON.stringify(out));
+});

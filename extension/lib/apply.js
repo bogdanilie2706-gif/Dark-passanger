@@ -464,21 +464,33 @@
             // A 1-3 px background-size paints a line (gradient underline): map it like a border.
             const role = isLineSize(cs.backgroundSize) ? 'border' : 'bg';
             let lightest = null;
+            let darkest = null;
+            let seeThrough = false; // a translucent stop lets the bg color show
+            // Near-equal opaque stops on an opaque bg color (python.org buttons: two yellows) follow
+            // the bg color's mapping, so a subtle light gradient stays one surface when dark.
+            const own = Color.parse(bgCss);
+            const anchor = role === 'bg' && own && own.a > 0.5 ? evenGradientAnchor(img, own) : null;
+            const anchorOut = anchor ? Color.parse(mapCached('bg', bgCss, own, null).css) : null;
             const mapped = Color.replaceColors(img, (css) => {
               const c = Color.parse(css);
               if (!c) return css;
-              const out = mapCached(role, css, c, null).css;
+              const out = anchorOut && c.a > 0.5 ? Color.toCss(shiftLike(anchorOut, own, c)) : mapCached(role, css, c, null).css;
               const oc = Color.parse(out);
-              if (role === 'bg' && oc && oc.a > 0.5) {
+              if (!oc || oc.a <= 0.5) seeThrough = true;
+              else if (role === 'bg') {
                 if (!lightest || Color.luminance(oc) > Color.luminance(lightest)) lightest = oc;
+                if (!darkest || Color.luminance(oc) < Color.luminance(darkest)) darkest = oc;
               }
               return out;
             });
-            // Text on a dark gradient surface (joshwcomeau footer) is checked against its lightest
-            // stop when the element has no opaque bg color of its own. Gradients with a light stop
-            // (scikit-learn hero, mixed blue to peach) keep the parent bg: no single text color fits.
-            if (lightest && Color.luminance(lightest) <= GRADIENT_DARK_LUM &&
-                !((Color.parse(bgCss) || { a: 0 }).a > 0.5)) bgEff = lightest;
+            // Text on a gradient surface is checked against its worst stop when there is no
+            // opaque bg color showing through: the lightest of an all-dark gradient (joshwcomeau footer),
+            // the darkest of an even light one (python.org yellow buttons). Mixed gradients
+            // (scikit-learn hero, blue to peach) keep the parent bg: no single text color fits.
+            if (lightest && (!seeThrough || !((Color.parse(bgCss) || { a: 0 }).a > 0.5))) {
+              if (Color.luminance(lightest) <= GRADIENT_DARK_LUM) bgEff = lightest;
+              else if (Color.contrast(lightest, darkest) <= GRADIENT_EVEN_CONTRAST) bgEff = darkest;
+            }
             if (mapped !== img) {
               writes.push(['background-image', mapped]);
               gradientsMapped++;
@@ -1004,6 +1016,21 @@
     }
   }
 
+  /** Pure: true when every stop of `img` is opaque and within contrast 1.3 of `own` (one surface). */
+  function evenGradientAnchor(img, own) {
+    const stops = Color.extractColors(img).map((x) => Color.parse(x.css));
+    if (!stops.length) return false;
+    return stops.every((c) => c && c.a > 0.5 && Color.contrast(c, own) <= GRADIENT_SAME_CONTRAST);
+  }
+
+  /** Pure: `out` (the mapped anchor) moved by 30% of the light-theme OKLCH L step from `anchor` to `c`. */
+  function shiftLike(out, anchor, c) {
+    const o = Color.rgbToOklch(out);
+    const dl = Color.rgbToOklch(c).l - Color.rgbToOklch(anchor).l;
+    const rgb = Color.oklchToRgb({ l: Math.max(0, Math.min(1, o.l + 0.3 * dl)), c: o.c, h: o.h });
+    return { r: rgb.r, g: rgb.g, b: rgb.b, a: out.a };
+  }
+
   // Pure: classify RGBA pixels of a small image as a dark monochrome icon on transparency.
   /**
    * Whether a url() background image is dropped (a light texture behind text). Pure, unit-tested.
@@ -1023,6 +1050,8 @@
   // Task 4.19: inline text highlights (inline code chips, <mark>, tags) stay subtle on a dark page:
   // slightly lighter than what is around them, never a bright patch. Designers' dark themes put
   // such chips ~0.05-0.10 OKLab L above the page (scikit-learn: 0.21 -> 0.30).
+  const GRADIENT_SAME_CONTRAST = 1.3; // light stops this close to the bg color follow its mapping
+  const GRADIENT_EVEN_CONTRAST = 1.6; // light stops this close: one surface
   const GRADIENT_DARK_LUM = 0.18; // all mapped stops this dark: a dark surface for text contrast
   const SVG_SCENERY_AREA = 0.02; // share of the viewport: bigger SVG shapes are filled like backgrounds
   const HL_MIN_DL = 0.03;
@@ -1227,7 +1256,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isWhiteBoxPixels, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
