@@ -49,6 +49,8 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | Evaluate | `node eval/predict.js && model/.venv/Scripts/python.exe eval/metrics.py` |
 | Dark Reader comparison | `cd collector && node darkreader-pairs.js`, then `node eval/predict.js --pairs eval/data/darkreader-pairs.jsonl --out eval/data/predictions-dr.jsonl` and `eval/metrics.py --in … --append` |
 | End-to-end check in Firefox | `cd collector && node ext-check.js <url>` |
+| Text contrast on the themed page (4.19) | `cd collector && node text-contrast.js <url> [--full]` |
+| Computed colors of elements (debug) | `cd collector && node style-peek.js <url> "<selector>"` |
 | Re-theme stability check (4.12) | `cd collector && node retheme-check.js` |
 | Big background surfaces, light → mapped dark | `cd collector && node bg-probe.js <url>` |
 | Sites without a dark theme (5.0) | `cd collector && node light-only-eval.js` (+ `--no-ext --out ../eval/data/light-only-reference.json`), then `node eval/light-only-table.js` → `eval/RESULTS-light-only.md` |

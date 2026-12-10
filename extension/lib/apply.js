@@ -43,6 +43,7 @@
         htmlDone: false,
         iconSeen: new WeakSet(),
         origBg: new WeakMap(), // element -> original opaque background luminance, or null
+        origBgCss: new WeakMap(), // element -> original computed background-color (4.19 highlights)
         origCanvas: null, // original canvas luminance (html transparent), read before our early style
         shadowRoots: new Set(), // open shadow roots found so far (their content is themed too)
         textColor: new WeakMap(), // element -> original computed text color (to see what children inherit)
@@ -388,12 +389,23 @@
         } else {
           st.origBg.set(el, Detect.opaqueLum(cs.backgroundColor));
         }
+        st.origBgCss.set(el, bgCss);
         let bgEff = parentBg(st, win, el, map, defaultBg);
         const writes = [];
 
         const bg = Color.parse(bgCss);
         if (bg && bg.a > 0) {
-          const m = mapCached('bg', bgCss, bg, null);
+          let m = mapCached('bg', bgCss, bg, null);
+          if (el !== html && el !== body && /^inline/.test(cs.display) && isTextHighlight({
+            tag: el.localName, display: cs.display, textLength: (el.textContent || '').trim().length,
+            ownBg: bg, parentBg: originalParentBg(st, win, el),
+          })) {
+            const mp0 = Color.parse(m.css);
+            if (mp0) {
+              const sub = Color.toCss(subtleHighlight(mp0, bgEff));
+              m = { same: sub === bgCss, css: sub };
+            }
+          }
           if (!m.same) writes.push(['background-color', m.css]);
           const mp = Color.parse(m.css);
           if (mp && mp.a > 0.5) bgEff = mp;
@@ -404,10 +416,12 @@
           const hasUrl = img.includes('url(');
           const hasGrad = img.includes('gradient(');
           if (hasGrad) {
+            // A 1-3 px background-size paints a line (gradient underline): map it like a border.
+            const role = isLineSize(cs.backgroundSize) ? 'border' : 'bg';
             const mapped = Color.replaceColors(img, (css) => {
               const c = Color.parse(css);
               if (!c) return css;
-              return mapCached('bg', css, c, null).css;
+              return mapCached(role, css, c, null).css;
             });
             if (mapped !== img) {
               writes.push(['background-image', mapped]);
@@ -464,6 +478,12 @@
           if (!c || c.a === 0) continue;
           const m = mapCached('border', css, c, null);
           if (!m.same) writes.push([`border-${side}-color`, m.css]);
+        }
+        for (const [prop, val] of [['text-shadow', cs.textShadow], ['box-shadow', cs.boxShadow]]) {
+          // Halos / inset fills are background; an outer box-shadow ring is a border.
+          const mapped = mapShadowColors(val, (css, c, layer) =>
+            mapCached(prop === 'box-shadow' && !/inset/.test(layer) ? 'border' : 'bg', css, c, null).css);
+          if (mapped !== val) writes.push([prop, mapped]);
         }
         if (el === html) {
           // Canvas background: html's own color is mapped above; when html is
@@ -661,7 +681,7 @@
   }
 
   // ---- late stylesheets: which elements can a newly loaded sheet recolor? ----
-  const COLOR_PROP = /^(color|background|background-color|background-image|border|border-(top|right|bottom|left)(-color)?|border-color|fill|stroke|--.*)$/;
+  const COLOR_PROP = /^(color|background|background-color|background-image|border|border-(top|right|bottom|left)(-color)?|border-color|fill|stroke|text-shadow|box-shadow|--.*)$/;
   const MAX_SHEET_SELECTORS = 1500;
   const MAX_SHEET_TARGETS = 3000;
 
@@ -902,6 +922,69 @@
     return bigTile || wideText;
   }
 
+  // Task 4.19: inline text highlights (inline code chips, <mark>, tags) stay subtle on a dark page:
+  // slightly lighter than what is around them, never a bright patch. Designers' dark themes put
+  // such chips ~0.05-0.10 OKLab L above the page (scikit-learn: 0.21 -> 0.30).
+  const HL_MIN_DL = 0.03;
+  const HL_MAX_DL = 0.08;
+  const HL_MAX_C = 0.06;
+  const HL_MAX_CHARS = 160;
+
+  /** Pure: is this box an inline text highlight? Inline-level, short text, a background of its own that differs from the parent's. */
+  function isTextHighlight({ tag, display, textLength, ownBg, parentBg }) {
+    if (/^(input|select|textarea|button|html|body)$/.test(tag || '')) return false;
+    if (!/^inline/.test(display || '')) return false;
+    if (!(textLength > 0 && textLength <= HL_MAX_CHARS)) return false;
+    if (!ownBg || ownBg.a < 0.5 || !parentBg) return false;
+    const a = Color.rgbToOklch(ownBg);
+    const b = Color.rgbToOklch(parentBg);
+    return Math.abs(a.l - b.l) > 0.005 || Math.abs(a.c - b.c) > 0.005;
+  }
+
+  /** Pure: the dark output for a highlight: mapped hue, lightness just above the dark parent, little chroma. */
+  function subtleHighlight(mapped, parentDark) {
+    const p = Color.rgbToOklch(parentDark);
+    if (p.l > 0.5) return mapped; // parent not dark: nothing to keep subtle
+    const m = Color.rgbToOklch(mapped);
+    const l = Math.min(p.l + HL_MAX_DL, Math.max(p.l + HL_MIN_DL, m.l));
+    const rgb = Color.oklchToRgb({ l, c: Math.min(m.c, HL_MAX_C), h: m.h });
+    return { r: Math.round(rgb.r), g: Math.round(rgb.g), b: Math.round(rgb.b), a: 1 };
+  }
+
+  /**
+   * Pure: recolor a text-shadow / box-shadow value. Light shadow colors are the page's background
+   * used as a halo (gwern cuts link underlines with white text-shadows) or a highlight: map them as
+   * backgrounds. Dark shadows (drop shadows) stay. `mapColor(css, parsed, layer)` returns the
+   * mapped CSS; `layer` is the shadow layer's text (callers map outer box-shadow rings as borders).
+   */
+  function mapShadowColors(value, mapColor) {
+    if (!value || value === 'none') return value;
+    return value
+      .split(/,(?![^(]*\))/)
+      .map((layer) => Color.replaceColors(layer, (css) => {
+        const c = Color.parse(css);
+        if (!c || c.a === 0) return css;
+        return Color.rgbToOklch(c).l >= 0.6 ? mapColor(css, c, layer) : css;
+      }))
+      .join(',');
+  }
+
+  /** Pure: a background-size this thin (any px side <= 3) paints a line (gradient underline), not a surface. */
+  function isLineSize(size) {
+    return String(size || '').split(',').some((layer) => (layer.match(/[\d.]+px/g) || []).some((v) => parseFloat(v) <= 3));
+  }
+
+  // Original (unthemed) opaque background behind el's parent. Elements read in pass 1 record their
+  // original bg in st.origBgCss (our overrides are already on elements themed earlier).
+  function originalParentBg(st, win, el) {
+    for (let p = parentOf(el); p; p = parentOf(p)) {
+      const css = st.origBgCss.has(p) ? st.origBgCss.get(p) : win.getComputedStyle(p).backgroundColor;
+      const c = Color.parse(css);
+      if (c && c.a >= 0.99) return c;
+    }
+    return { r: 255, g: 255, b: 255, a: 1 };
+  }
+
   function classifyIconPixels(data, w, h) {
     const total = w * h;
     let transparent = 0;
@@ -981,7 +1064,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized, isTextHighlight, subtleHighlight, mapShadowColors, isLineSize,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 

@@ -59,7 +59,13 @@ const CHECK_DYN = `(() => {
   };
   const ps = Array.from(document.querySelectorAll('#dp-dyn p'));
   const dark = ps.filter((p) => lum(getComputedStyle(p).backgroundColor) < 0.35).length;
-  const lightText = ps.filter((p) => lum(getComputedStyle(p).color) > 0.5).length;
+  // Readable = WCAG contrast >= 4.5 against the p's own background (sites may keep gray text, e.g. HN).
+  const rel = (css) => {
+    const m = css.match(/[0-9.]+/g).slice(0, 3).map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2];
+  };
+  const ratio = (a, b) => (Math.max(rel(a), rel(b)) + 0.05) / (Math.min(rel(a), rel(b)) + 0.05);
+  const lightText = ps.filter((p) => { const c = getComputedStyle(p); return lum(c.color) > lum(c.backgroundColor) && ratio(c.color, c.backgroundColor) >= 4.5; }).length;
   return { total: ps.length, dark, lightText, sample: ps.map((p) => getComputedStyle(p).backgroundColor).filter((v, i, a) => a.indexOf(v) === i).join(" / "), text: ps.map((p) => getComputedStyle(p).color).filter((v, i, a) => a.indexOf(v) === i).join(" / ") };
 })()`;
 
@@ -190,7 +196,7 @@ async function main() {
         const d = await page.evaluate(CHECK_DYN);
         const ok = d.total === 50 && d.dark === d.total && d.lightText === d.total;
         if (!ok) failed = true;
-        console.log(`  dynamic: ${ok ? 'PASS' : 'FAIL'} (dark bg ${d.dark}/${d.total}, light text ${d.lightText}/${d.total}, sample bg ${d.sample}, text ${d.text})`);
+        console.log(`  dynamic: ${ok ? 'PASS' : 'FAIL'} (dark bg ${d.dark}/${d.total}, readable light text ${d.lightText}/${d.total}, sample bg ${d.sample}, text ${d.text})`);
         const hosts = await page.evaluate(INJECT_INHERIT);
         await sleep(opts.dynWait);
         const diff = await page.evaluate(CHECK_INHERIT);
