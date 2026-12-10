@@ -46,3 +46,16 @@ test('isLogoSized: wide-but-short wordmarks qualify, banners and photos do not',
   assert.strictEqual(A.isLogoSized(300, 200, 300, 200), false);
   assert.strictEqual(A.isLogoSized(0, 0, 0, 0), false);
 });
+
+test('keepsSiteFilter: coloring filters are the site design, darkening ones are not (4.28)', () => {
+  const moodle = "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'><filter id='recolor'/></svg>#recolor\")";
+  assert.strictEqual(A.keepsSiteFilter(moodle), true);
+  assert.strictEqual(A.keepsSiteFilter('invert(1)'), true);
+  assert.strictEqual(A.keepsSiteFilter('sepia(1) saturate(5) hue-rotate(200deg)'), true);
+  assert.strictEqual(A.keepsSiteFilter('brightness(1.5)'), true);
+  assert.strictEqual(A.keepsSiteFilter('brightness(150%)'), true);
+  assert.strictEqual(A.keepsSiteFilter('none'), false);
+  assert.strictEqual(A.keepsSiteFilter(''), false);
+  assert.strictEqual(A.keepsSiteFilter('brightness(0)'), false);
+  assert.strictEqual(A.keepsSiteFilter('grayscale(1) opacity(0.6)'), false);
+});

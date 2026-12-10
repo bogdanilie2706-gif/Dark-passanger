@@ -1,11 +1,15 @@
 // End-to-end check of the extension in the system Firefox (puppeteer-core, WebDriver BiDi).
 // Usage: node ext-check.js <url>... [--shots 3] [--out dir] [--scheme light|dark] [--dyn-wait 300] [--ext dir] [--force] [--global 0.1]
+//   [--serve dir] [--eval file.js]
+// --serve dir: serve a local folder on http://127.0.0.1:<port>/ (urls may then be paths like /page.htm).
+// --eval file: a JS expression evaluated on the cached visit; its JSON result is printed.
 // --force: test copy of the extension where every new site starts with manualTweaks.force (task 4.21).
 // --global v: test copy whose global settings start with globalBgL = v (task 4.18).
 // Visit 1 = detection path (no cache), visit 2 = cached path. Screenshots go to
 // out/<host>/ext-visit<N>-<ms>.png; prints data-dp-applied, #[data-dp-orig-style] and html bg per shot.
 import { mkdir, cp, readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findFirefox, FIREFOX_SCHEME_PREF } from './browsers.js';
@@ -18,7 +22,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function parseArgs(argv) {
   const urls = [];
-  const opts = { shots: 3, out: path.join(__dirname, 'out'), scheme: 'light', dynWait: 300, ext: EXT_DIR, force: false, global: 0 };
+  const opts = { shots: 3, out: path.join(__dirname, 'out'), scheme: 'light', dynWait: 300, ext: EXT_DIR, force: false, global: 0, serve: null, evalFile: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--shots') opts.shots = Math.min(SHOT_TIMES.length, Math.max(1, Number(argv[++i])));
@@ -28,6 +32,8 @@ export function parseArgs(argv) {
     else if (a === '--ext') opts.ext = path.resolve(argv[++i]);
     else if (a === '--force') opts.force = true;
     else if (a === '--global') opts.global = Number(argv[++i]);
+    else if (a === '--serve') opts.serve = path.resolve(argv[++i]);
+    else if (a === '--eval') opts.evalFile = path.resolve(argv[++i]);
     else if (a.startsWith('--')) throw new Error(`Unknown option: ${a}`);
     else urls.push(a);
   }
@@ -173,6 +179,26 @@ export async function forcedCopy(extDir, { force = true, global = 0 } = {}) {
   return dir;
 }
 
+const MIME = { '.htm': 'text/html', '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.php': 'text/javascript', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.pdf': 'application/pdf' };
+
+// Minimal static file server on a free localhost port (only files inside root).
+export function serveDir(root) {
+  const server = http.createServer(async (req, res) => {
+    const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const file = path.join(root, rel);
+    if (!file.startsWith(root)) { res.writeHead(403); res.end(); return; }
+    try {
+      const body = await readFile(file);
+      res.writeHead(200, { 'content-type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' });
+      res.end(body);
+    } catch {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
 async function main() {
   const { urls, opts } = parseArgs(process.argv.slice(2));
   const { default: puppeteer } = await import('puppeteer-core');
@@ -183,6 +209,14 @@ async function main() {
     extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF[opts.scheme] },
   });
   let failed = false;
+  let server = null;
+  if (opts.serve) {
+    server = await serveDir(opts.serve);
+    const base = `http://127.0.0.1:${server.address().port}`;
+    for (let i = 0; i < urls.length; i++) if (urls[i].startsWith('/')) urls[i] = base + urls[i];
+    console.log(`serving ${opts.serve} at ${base}`);
+  }
+  const evalSrc = opts.evalFile ? await readFile(opts.evalFile, 'utf8') : null;
   const extDir = opts.force || opts.global ? await forcedCopy(opts.ext, { force: opts.force, global: opts.global }) : opts.ext;
   try {
     if (typeof browser.installExtension !== 'function') throw new Error('browser.installExtension is not available in this puppeteer-core');
@@ -202,6 +236,10 @@ async function main() {
         const prev = page;
         ({ page } = await visit(browser, url, n, { shots: opts.shots, outDir }));
         if (prev) await prev.close();
+      }
+      if (evalSrc && page) {
+        const out = await page.evaluate(evalSrc).catch((e) => ({ error: e.message }));
+        console.log(`  eval: ${JSON.stringify(out)}`);
       }
       // Dynamic content on the second (cached) visit.
       if (await probe(page).then((p) => p && p.applied)) {
@@ -223,6 +261,7 @@ async function main() {
     }
   } finally {
     await browser.close();
+    if (server) server.close();
     if (extDir !== opts.ext) await rm(extDir, { recursive: true, force: true }).catch(() => {});
   }
   if (failed) process.exitCode = 1;

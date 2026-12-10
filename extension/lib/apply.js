@@ -1176,9 +1176,31 @@
     return w > 0 && h > 0 && w <= 400 && h <= 64;
   }
 
+  /**
+   * Pure (task 4.28): whether the site's own CSS `filter` on an image must be kept. Moodle 4 draws
+   * monochrome black SVG activity icons and colors them per type with `filter: url(#recolor)`;
+   * reading the raw pixels sees a black glyph, and replacing the filter with our invert turned
+   * every colored icon gray/white. Any filter that can add color (url(), hue-rotate, sepia,
+   * saturate, drop-shadow, invert) is the site's design: keep it. Filters that only darken or
+   * fade (brightness < 1, contrast, grayscale, opacity, blur) don't make a dark glyph readable,
+   * so such icons still go through the normal dark-glyph check.
+   */
+  function keepsSiteFilter(filter) {
+    const f = String(filter || '').trim().toLowerCase();
+    if (!f || f === 'none') return false;
+    if (/url\(|hue-rotate|sepia|saturate|drop-shadow|invert/.test(f)) return true;
+    const m = f.match(/brightness\(\s*([0-9.]+)(%?)/);
+    return !!m && Number(m[1]) / (m[2] ? 100 : 1) > 1;
+  }
+
   // Returns 'inverted' | 'dimmed' | 'checked' | 'tainted' | 'skipped'.
   function applyIconToImage(doc, img) {
     if (!(img.complete && img.naturalWidth > 0)) return 'skipped';
+    // Our own earlier filter is stored in ATTR; only a filter the site set counts here.
+    if (img.dataset[ATTR] === undefined) {
+      const view = doc.defaultView;
+      if (view && keepsSiteFilter(view.getComputedStyle(img).filter)) return 'checked';
+    }
     const r = img.getBoundingClientRect();
     const small = (r.width > 0 && r.height > 0 && r.width <= 48 && r.height <= 48) ||
       (img.naturalWidth <= 64 && img.naturalHeight <= 64) ||
@@ -1269,7 +1291,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
