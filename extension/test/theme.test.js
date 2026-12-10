@@ -262,3 +262,16 @@ test('ensureContrast: flips to dark text when light text cannot reach the target
   const out = T.ensureContrast([245, 249, 253], { r: 5, g: 149, b: 98 }, 4.5);
   assert.ok(M.contrast(out, [5, 149, 98]) >= 4.5);
 });
+
+test('buildMapping: neutral borders end up gray, L <= 0.5 (4.25)', () => {
+  const T2 = require('../lib/theme.js');
+  const model = require('../model/model.json');
+  const ctx = { bgLight: [255, 255, 255, 1], parentBgLight: [255, 255, 255, 1], areaFrac: 0.01, depth: 4, tag: 'h2', fontSize: 24, fontWeight: 700, isLink: false, isButton: false, isHeading: true, isInput: false, hasText: true };
+  const rows = [
+    { prop: 'border', light: [153, 153, 153, 1], ctx },
+    { prop: 'border', light: [255, 255, 255, 1], ctx },
+    { prop: 'bg', light: [255, 255, 255, 1], ctx: { ...ctx, areaFrac: 0.8, depth: 1, tag: 'main' } },
+  ];
+  const { mapping } = T2.buildMapping(model, rows);
+  for (const k of ['border|153,153,153,1', 'border|255,255,255,1']) assert.ok(M.rgbToOklab(mapping[k])[0] <= 0.505, k);
+});

@@ -439,6 +439,18 @@
               m = { same: sub === bgCss, css: sub };
             }
           }
+          // A thin box with no text painting its bg is a rule (gnu.org `div.thin`, 2px): keep it gray (4.25).
+          if (el !== html && el !== body && !el.firstElementChild && !(el.textContent || '').trim()) {
+            const r = el.getBoundingClientRect();
+            if (r.width > 0 && r.height > 0 && Math.min(r.width, r.height) <= 3) {
+              const mp0 = Color.parse(m.css);
+              const line = mp0 && lineGray(mp0);
+              if (line) {
+                const css = Color.toCss(line);
+                m = { same: css === bgCss, css };
+              }
+            }
+          }
           if (!m.same) writes.push(['background-color', m.css]);
           const mp = Color.parse(m.css);
           if (mp && mp.a > 0.5) bgEff = mp;
@@ -989,6 +1001,16 @@
   const HL_MAX_C = 0.06;
   const HL_MAX_CHARS = 160;
 
+  /** Pure: a neutral line color with OKLab L clamped into [0.30, 0.50]; null for colored lines (kept). */
+  function lineGray(c) {
+    const o = Color.rgbToOklch(c);
+    if (o.c > 0.04) return null;
+    const l = Math.min(0.5, Math.max(0.3, o.l));
+    if (Math.abs(l - o.l) < 0.002) return null;
+    const rgb = Color.oklchToRgb({ l, c: o.c, h: o.h });
+    return { r: Math.round(rgb.r), g: Math.round(rgb.g), b: Math.round(rgb.b), a: c.a === undefined ? 1 : c.a };
+  }
+
   /** Pure: is this box an inline text highlight? Inline-level, short text, a background of its own that differs from the parent's. */
   function isTextHighlight({ tag, display, textLength, ownBg, parentBg }) {
     if (/^(input|select|textarea|button|html|body)$/.test(tag || '')) return false;
@@ -1131,7 +1153,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, splitBatch, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 

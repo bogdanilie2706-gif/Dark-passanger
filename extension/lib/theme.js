@@ -142,7 +142,8 @@
   const ACCENT_BAR_AREA = 0.005;
   const ACCENT_DARKEN = 0.08;
   const ACCENT_FLOOR_L = 0.32;
-  const MAPPING_REV = 6; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24)
+  const BORDER_MAX_L = 0.5;
+  const MAPPING_REV = 7; // 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -224,6 +225,9 @@
         }
         L = L2;
       }
+      // Thin neutral rules/borders stay gray, never near-white (4.25, owner: gnu.org heading rule;
+      // designers turn light-theme borders L 0.8-0.95 into median L 0.37, p90 0.54).
+      if (k.startsWith('border|') && lc <= CHROMA_ACCENT) L = Math.min(L, BORDER_MAX_L);
       if (lc > CHROMA_ACCENT) {
         // Accent surfaces (4.24, owner: bars on HN, simonwillison, gnu.org, Moodle too bright):
         // never lighter than in the light theme (designers' median change is 0), and bars or

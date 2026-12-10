@@ -53,3 +53,11 @@ test('box-shadow layer roles: thin rings are borders, fills and glows are backgr
   assert.strictEqual(shadowLayerRole('rgba(255, 255, 255, 0.8) 0px 0px 12px 0px'), 'bg');
   assert.strictEqual(shadowLayerRole('rgb(255, 235, 59) 0px -6px 0px 0px inset'), 'bg');
 });
+
+test('lineGray clamps neutral rules into L 0.30-0.50 and leaves colored ones', () => {
+  const { lineGray } = require('../lib/apply.js');
+  const l = Color.rgbToOklch(lineGray({ r: 122, g: 123, b: 124, a: 1 })).l;
+  assert.ok(l <= 0.505 && l >= 0.295, String(l));
+  assert.ok(Color.rgbToOklch(lineGray({ r: 20, g: 20, b: 20, a: 1 })).l >= 0.295);
+  assert.strictEqual(lineGray({ r: 200, g: 30, b: 30, a: 1 }), null);
+});
