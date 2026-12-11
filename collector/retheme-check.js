@@ -1,6 +1,7 @@
 // Regression check for task 4.12: re-theming a subtree (e.g. Moodle toggles a class on <body>
 // while scrolling) must not change colors that were already themed. Bootstrap-style buttons with
 // `transition: background-color` used to drift darker on every re-theme (mapped twice).
+// Pseudo-element colors (duolingo's ::before buttons, 4.36) must not drift either.
 // Usage: node retheme-check.js   (exits 1 on drift)
 import http from 'node:http';
 import path from 'node:path';
@@ -18,12 +19,15 @@ body{background:#fff;color:#212529;font:16px sans-serif}
 .btn-light{background:#f8f9fa;color:#1d2125}
 .card{background:#f5f5f5;padding:8px;transition:background-color .3s}
 body.scrolled .note{font-weight:bold}
+.cta{position:relative;display:inline-block;padding:12px 40px;color:#fff}
+.cta::before{content:"";position:absolute;inset:0;z-index:-1;background:#58cc02;color:#58a700;box-shadow:0 4px 0 currentColor;border-radius:12px}
 </style></head><body><div class="card"><p>Course text</p>
 <a class="btn btn-primary" id="b1">Primary</a> <a class="btn btn-light" id="b2">Light</a>
-<p class="note">note</p></div></body></html>`;
+<p class="note">note</p></div><p><a class="cta" id="b3" href="#">Get started</a></p></body></html>`;
 
 const READ = `(() => ['b1','b2'].map((id) => { const cs = getComputedStyle(document.getElementById(id)); return cs.backgroundColor + ' / ' + cs.color; })
-  .concat(getComputedStyle(document.querySelector('.card')).backgroundColor))()`;
+  .concat(getComputedStyle(document.querySelector('.card')).backgroundColor)
+  .concat((() => { const ps = getComputedStyle(document.getElementById('b3'), '::before'); return ps.backgroundColor + ' / ' + ps.color; })()))()`;
 
 async function main() {
   const server = http.createServer((req, res) => {

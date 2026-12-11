@@ -50,6 +50,7 @@
         shadowRoots: new Set(), // open shadow roots found so far (their content is themed too)
         textColor: new WeakMap(), // element -> original computed text color (to see what children inherit)
         bodyText: new WeakMap(), // element -> is (or inherits) paragraph text
+        pseudoRules: new Map(), // style container (html or shadow root) -> Map('id::before' -> rule)
       };
       states.set(doc, st);
     }
@@ -421,6 +422,18 @@
     let bgImagesRemoved = 0;
     let gradientsMapped = 0;
     const vw = win.innerWidth || 0;
+    const vh = win.innerHeight || 0;
+    // A small labeled accent button keeps more of its own color than the shared mapping (4.36).
+    const liftIfButton = (el, light, lightCss, m, labelCss) => {
+      if (!vw || !vh || Color.rgbToOklch(light).c < BTN_MIN_C) return m;
+      const mp = Color.parse(m.css);
+      const label = Color.parse(labelCss);
+      if (!mp || !label || !isSmallLabeled(el, vw, vh)) return m;
+      const out = liftAccentButton(light, mp, label);
+      if (out === mp) return m;
+      const css = Color.toCss(out);
+      return { same: css === lightCss, css };
+    };
     const svgShapes = new Map(); // svg root -> its light/colored shapes (4.31)
     const defaultBgCss = Color.toCss({ r: defaultBg.r, g: defaultBg.g, b: defaultBg.b, a: 1 });
     const stats = { elements: elements.length, overrides: 0, pseudoOverrides: 0, uniqueColors: 0, bgImagesRemoved: 0, gradientsMapped: 0, ms: 0 };
@@ -456,6 +469,15 @@
       const blanket = html.hasAttribute(SETTLED_ATTR) ? null : doc.getElementById(EARLY_STYLE_ID);
       const blanketMedia = blanket ? blanket.media : '';
       if (blanket) blanket.media = 'not all';
+      // Our own ::before/::after rules would be read back as the page's colors and mapped again
+      // (colors drifted on every re-theme, duolingo button 4.36): read with them switched off.
+      const pseudoSheets = [];
+      if (elements.some((el) => el.hasAttribute && el.hasAttribute('data-dp-id'))) {
+        for (const box of st.pseudoRules.keys()) {
+          const ps = (box === html ? doc : box).getElementById(PSEUDO_STYLE_ID);
+          if (ps && !ps.disabled) { ps.disabled = true; pseudoSheets.push(ps); }
+        }
+      }
       try {
         for (const el of elements) {
           if (!el.isConnected) continue;
@@ -506,6 +528,7 @@
                 }
               }
             }
+            if (el !== html && el !== body && !onHighlight) m = liftIfButton(el, bg, bgCss, m, cs.color);
             if (!m.same) writes.push(['background-color', m.css]);
             const mp = Color.parse(m.css);
             if (mp && mp.a > 0.5) bgEff = mp;
@@ -648,7 +671,7 @@
             const pbgCss = ps.backgroundColor;
             const pbg = Color.parse(pbgCss);
             if (pbg && pbg.a > 0) {
-              const m = mapCached('bg', pbgCss, pbg, null);
+              const m = liftIfButton(el, pbg, pbgCss, mapCached('bg', pbgCss, pbg, null), cs.color);
               if (!m.same) decls.push(['background-color', m.css]);
               const mp = Color.parse(m.css);
               if (mp && mp.a > 0.5) pctx = mp;
@@ -665,7 +688,9 @@
             const pcolCss = ps.color === cs.color ? colorCss : ps.color;
             const pcol = Color.parse(pcolCss);
             if (pcol && pcol.a > 0) {
-              const m = mapCached('text', pcolCss, pcol, pctx);
+              // An empty pseudo (content "") shows no text: its color only paints currentColor
+              // borders/shadows (duolingo button's 3D edge), so it is a decoration, not text (4.36).
+              const m = content === '""' ? mapCached('border', pcolCss, pcol, null) : mapCached('text', pcolCss, pcol, pctx);
               if (!m.same) decls.push(['color', m.css]);
             }
             for (const side of SIDES) {
@@ -676,11 +701,12 @@
               const m = mapCached('border', css, c, null);
               if (!m.same) decls.push([`border-${side}-color`, m.css]);
             }
-            if (decls.length) pseudoJobs.push([el, pseudo, decls]);
+            if (decls.length || el.hasAttribute('data-dp-id')) pseudoJobs.push([el, pseudo, decls]);
           }
         }
       } finally {
         if (blanket) blanket.media = blanketMedia;
+        for (const ps of pseudoSheets) ps.disabled = false;
       }
 
       // Pass 2: write.
@@ -717,8 +743,12 @@
           }
           const rn = el.getRootNode ? el.getRootNode() : null;
           const box = rn && rn.host ? rn : html; // document styles don't reach into shadow trees
-          if (!byRoot.has(box)) byRoot.set(box, []);
-          byRoot.get(box).push(`[data-dp-id="${id}"]${pseudo}{${decls.map(([p, v]) => `${p}:${v} !important`).join(';')}}`);
+          let rules = st.pseudoRules.get(box);
+          if (!rules) st.pseudoRules.set(box, (rules = new Map()));
+          // One rule per element and pseudo, replaced on every re-theme (rules used to pile up).
+          if (decls.length) rules.set(id + pseudo, `[data-dp-id="${id}"]${pseudo}{${decls.map(([p, v]) => `${p}:${v} !important`).join(';')}}`);
+          else if (!rules.delete(id + pseudo)) continue;
+          byRoot.set(box, rules);
           pseudoOverrides += decls.length;
         }
         for (const [box, rules] of byRoot) {
@@ -728,7 +758,7 @@
             ps.id = PSEUDO_STYLE_ID;
             box.appendChild(ps);
           }
-          ps.appendChild(doc.createTextNode((ps.textContent ? '\n' : '') + rules.join('\n')));
+          ps.textContent = Array.from(rules.values()).join('\n');
         }
       }
       if (html.getAttribute('data-dp-applied') !== currentLabel) html.setAttribute('data-dp-applied', currentLabel);
@@ -1240,6 +1270,40 @@
     return Math.abs(a.l - b.l) > 0.005 || Math.abs(a.c - b.c) > 0.005;
   }
 
+  const BTN_MIN_C = 0.09; // accent surfaces only (same as theme.js ACCENT_MIN_C)
+  const BTN_KEEP_DL = 0.12; // a button is lowered at most this much OKLab L from its light color
+  const BTN_MAX_AREA = 0.03; // of the viewport
+  const BTN_MAX_H = 120; // px
+  const BTN_LABEL_CONTRAST = 4.7; // 4.5 plus margin: the label itself is mapped too (duolingo white -> rgb(255,246,255))
+
+  /** A small box with a short label inside: a button, chip or badge, not a bar or a section. */
+  function isSmallLabeled(el, vw, vh) {
+    const t = (el.textContent || '').trim();
+    if (!t || t.length > 60) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.height <= BTN_MAX_H && r.width * r.height <= BTN_MAX_AREA * vw * vh;
+  }
+
+  /**
+   * Pure (4.36, owner: duolingo "Get started" too dark): a small accent button keeps more of its own
+   * color than a big surface of the same color (duolingo's green footer and green button share one
+   * mapping). Hue and chroma are kept, lightness is lowered at most BTN_KEEP_DL, and further only as
+   * far as its light label needs for 4.5:1; never darker than `mapped`. Dark labels: unchanged.
+   */
+  function liftAccentButton(light, mapped, label) {
+    const o = Color.rgbToOklch(light);
+    const m = Color.rgbToOklch(mapped);
+    if (o.c < BTN_MIN_C || o.l < 0.4 || Color.rgbToOklch(label).l < 0.85) return mapped;
+    let l = Math.max(m.l, o.l - BTN_KEEP_DL);
+    let rgb = Color.oklchToRgb({ l, c: o.c, h: o.h });
+    while (l > m.l && Color.contrast(rgb, label) < BTN_LABEL_CONTRAST) {
+      l = Math.max(m.l, l - 0.01);
+      rgb = Color.oklchToRgb({ l, c: o.c, h: o.h });
+    }
+    if (l <= m.l + 0.01) return mapped;
+    return { r: Math.round(rgb.r), g: Math.round(rgb.g), b: Math.round(rgb.b), a: mapped.a === undefined ? 1 : mapped.a };
+  }
+
   /** Pure: the dark output for a highlight: mapped hue, lightness just above the dark parent, little chroma. */
   function subtleHighlight(mapped, parentDark) {
     const p = Color.rgbToOklch(parentDark);
@@ -1438,7 +1502,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
