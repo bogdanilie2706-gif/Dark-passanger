@@ -3,7 +3,7 @@
 **Name:** Dark Passenger
 
 **Summary** (≤ 250 characters):
-Dark themes for sites that don't have one, learned from real designer-made dark themes instead of plain color inversion. Keeps brand colors, readable text and photos. Remembered per site; runs fully offline.
+Automatic dark theme for light websites and PDFs, learned from real designer-made dark themes. Keeps brand colors, readable text and photos; remembered per site, runs on your device.
 
 **Categories:** Appearance · Accessibility
 
@@ -23,7 +23,12 @@ Instead of inverting colors, it uses a small model trained on how real designers
 - **Your adjustments.** From the toolbar button: turn the theme off for a site, make its background darker or lighter, or regenerate the theme.
 - **Private by design.** Everything runs inside your browser: the color model ships with the add-on and site themes are cached on your device. No account, no tracking, nothing is sent anywhere. It only re-reads things the page already uses: the PDF you opened, and small logos to check if they're dark.
 
-Themes you haven't used for 30 days are deleted automatically.
+Themes you haven't used for 30 days are deleted automatically. In private windows nothing is saved: the theme is built for the visit and forgotten when you close the last private window.
+
+**Screenshots** (1280×800, public pages only, no text added to the images; paste the captions into each screenshot's caption field):
+- `screenshots/wikipedia-light.png`: "Wikipedia as it normally looks."
+- `screenshots/wikipedia-dark-passenger.png`: "The same page with Dark Passenger: dark shades that fit the site, links keep their blue."
+- `screenshots/paulgraham-dark-passenger.png`: "A site with no dark theme of its own, themed on the first visit."
 
 **Support / homepage:** (owner: add a URL or email, or leave empty)
 
