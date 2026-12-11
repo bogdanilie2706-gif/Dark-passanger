@@ -1628,7 +1628,7 @@
     let n = 0;
     let sumL = 0;
     let sumC = 0;
-    let dark = 0; // dark neutral pixels (text of a wordmark)
+    let dark = 0; // dark ink pixels (text of a wordmark): neutral, or colored but very dark
     for (let i = 0; i < total; i++) {
       const a = data[i * 4 + 3] / 255;
       if (a < 0.2) {
@@ -1638,7 +1638,9 @@
       const o = Color.rgbToOklch({ r: data[i * 4], g: data[i * 4 + 1], b: data[i * 4 + 2], a: 1 });
       sumL += o.l;
       sumC += o.c;
-      if (o.l < 0.4 && o.c < 0.06) dark++;
+      // Very dark colored ink counts too (W3C's #002a56 ring lettering next to its blue mark, 4.58):
+      // it disappears on the dark page like black text and gets the recolored copy.
+      if ((o.l < 0.4 && o.c < 0.06) || o.l < 0.35) dark++;
       n++;
     }
     const transparentFrac = total ? transparent / total : 0;

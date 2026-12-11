@@ -94,3 +94,15 @@ test('recolorIconPixels: a very dark colored pixel gets a light color of the sam
   const n = Color.rgbToOklch({ r: 13, g: 0, b: 49, a: 1 });
   assert.ok(o.l > 0.75 && Math.abs(o.h - n.h) < 25, JSON.stringify([...d]));
 });
+
+test('blue mark with very dark navy lettering gets the recolor/backdrop path, not left as is (W3C, 4.58)', () => {
+  // half transparent; of the rest 40% navy #002a56 lettering, 60% blue #005a9c mark
+  const d = buf(20, 20, (i) => (i % 2 ? [0, 0, 0, 0] : (i % 10 < 4 ? [0, 42, 86, 255] : [0, 90, 156, 255])));
+  const r = A.classifyIconPixels(d, 20, 20);
+  assert.strictEqual(r.invert, false);
+  assert.strictEqual(r.backdrop, true);
+  // a mid blue mark alone stays as designed
+  const blue = buf(20, 20, (i) => (i % 2 ? [0, 0, 0, 0] : [0, 90, 156, 255]));
+  const b = A.classifyIconPixels(blue, 20, 20);
+  assert.strictEqual(b.invert || b.backdrop, false);
+});

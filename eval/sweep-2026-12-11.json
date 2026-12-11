@@ -14,7 +14,9 @@
         },
         {
           "url": "https://www.theguardian.com/international",
-          "issues": [],
+          "issues": [
+            "consent dialog only (no content visible); themed fine"
+          ],
           "fixedBy": "ok"
         },
         {
@@ -32,15 +34,17 @@
         {
           "url": "https://www.nasa.gov/",
           "issues": [
-            "ext-check inherit FAIL: 16/20 children keep parent color (light grays rgb(215,216,216)/rgb(169,176,186) all mapped to rgb(169,169,169))",
-            "visual: fine; inherit check to look at"
+            "white hero heading and paragraph dimmed to gray over the photo",
+            "ext-check inherit FAIL (light grays mapped to one gray); visual fine"
           ],
-          "fixedBy": null
+          "fixedBy": "4.57"
         },
         {
           "url": "https://www.notion.com/",
-          "issues": [],
-          "fixedBy": "ok"
+          "issues": [
+            "black 'Get Notion free' button stays black on the dark page (same as Dark Reader); style, not a defect"
+          ],
+          "fixedBy": "ok (noted)"
         },
         {
           "url": "https://commission.europa.eu/index_en",
@@ -49,8 +53,10 @@
         },
         {
           "url": "https://www.w3.org/",
-          "issues": [],
-          "fixedBy": "ok"
+          "issues": [
+            "W3C logo's #002a56 ring lettering vanished on the dark page (blue mark only)"
+          ],
+          "fixedBy": "4.58 (very dark colored ink counts as dark: recolored copy)"
         },
         {
           "url": "https://unibuc.ro/",
@@ -66,7 +72,8 @@
           ],
           "fixedBy": "4.57 (white-ish text over big media keeps its color + halo)"
         }
-      ]
+      ],
+      "notes": "mailchimp (report set) recheck: Google one-tap is a cross-origin iframe and stays light (cannot be themed)"
     }
   ]
 }
