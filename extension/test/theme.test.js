@@ -307,3 +307,11 @@ test('buildMapping: a big accent band is darkened by at most 0.2 OKLab L (4.50, 
   const li = M.rgbToOklab(light)[0];
   assert.ok(lo >= li - 0.2 - 1e-3 && lo <= li, `L ${lo} vs light ${li}`);
 });
+
+test('siteTint: tinted dark text grays give a hue; neutral or colored text gives none (4.52)', () => {
+  const t = (light) => ({ prop: 'text', light, ctx: ctx({ hasText: true }) });
+  const slate = T.siteTint([t([3, 7, 18, 1]), t([75, 85, 99, 1]), t([17, 24, 39, 1]), t([37, 99, 235, 1])]);
+  assert.ok(slate && Math.cos(slate.h - (-1.7)) > 0.9, JSON.stringify(slate));
+  assert.equal(T.siteTint([t([0, 0, 0, 1]), t([51, 51, 51, 1]), t([3, 7, 18, 1])]), null);
+  assert.equal(T.siteTint([t([12, 60, 38, 1]), t([12, 60, 38, 1])]), null); // dark green text is a color, not a gray
+});

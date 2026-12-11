@@ -147,7 +147,7 @@
   // Django's own dark theme keeps it at 0.53, Dark Reader at 0.57).
   const ACCENT_MAX_DROP = 0.2;
   const ACCENT_MIN_C = 0.09; // muted decorative tints (joshwcomeau clouds/footer, C ~0.07) are not accents
-  const MAPPING_REV = 12; // 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
+  const MAPPING_REV = 13; // 13: site tint on neutral dark surfaces (4.52); 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -251,7 +251,56 @@
       }
     }
     if (opts.separate !== false) separateSurfaces(mapping, rows);
+    if (opts.tint !== false) tintSurfaces(mapping, rows);
     return { version: mappingVersion(model), mapping, palette: pal, rows: rows.length };
+  }
+
+  // Site tint (4.52, owner on tailwindcss.com: its own dark theme's deep blue page "fits really
+  // well, take that color as an example for more backgrounds"). Sites whose dark text grays share
+  // one hue (tailwind's slate: rgb(3,7,18), rgb(75,85,99)) get that hue on their neutral dark
+  // surfaces, at low chroma; sites with neutral text stay neutral.
+  const TINT = { minC: 0.012, maxC: 0.04, share: 0.6, coherence: 0.85, scale: 0.7, cap: 0.03, maxL: 0.4 };
+
+  /** Pure: {a, b} unit hue and chroma of the site's tinted dark text grays, or null. */
+  function siteTint(rows) {
+    let all = 0;
+    let n = 0;
+    let sa = 0;
+    let sb = 0;
+    let sc = 0;
+    for (const r of rows) {
+      if (r.prop !== 'text' || (r.light[3] !== undefined && r.light[3] < 1)) continue;
+      const [L, a, b] = M.rgbToOklab(r.light);
+      if (L >= 0.5) continue;
+      const C = Math.hypot(a, b);
+      if (C > TINT.maxC) continue; // colored text (links, accents) says nothing about the grays
+      all++;
+      if (C < TINT.minC) continue;
+      n++;
+      sa += a / C;
+      sb += b / C;
+      sc += C;
+    }
+    if (!all || n / all < TINT.share) return null;
+    const len = Math.hypot(sa, sb) / n;
+    if (len < TINT.coherence) return null;
+    return { h: Math.atan2(sb, sa), c: sc / n };
+  }
+
+  function tintSurfaces(mapping, rows) {
+    const t = siteTint(rows);
+    if (!t) return;
+    const C = Math.min(TINT.cap, t.c * TINT.scale);
+    for (const k of Object.keys(mapping)) {
+      if (!k.startsWith('bg|')) continue;
+      const light = k.slice(3).split(',').map(Number);
+      if (light[3] !== undefined && light[3] < 1) continue;
+      const ll = M.rgbToOklab(light);
+      if (ll[0] < BIG.lightMin || Math.hypot(ll[1], ll[2]) > 0.02) continue;
+      const [L, a, b] = M.rgbToOklab(mapping[k]);
+      if (L > TINT.maxL || Math.hypot(a, b) > C) continue;
+      mapping[k] = oklchClamp(L, C, t.h);
+    }
   }
 
   /** Synthetic bg row for the page canvas, from the shallowest rows' parent bg (null if no rows). */
@@ -486,7 +535,7 @@
     };
   }
 
-  const api = { BODY_CONTRAST, textTarget, isAccentText, darkenAccentText, accentTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
+  const api = { BODY_CONTRAST, textTarget, isAccentText, darkenAccentText, accentTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, siteTint, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
   if (inNode) module.exports = api;
   else root.DPTheme = api;
 })(typeof self !== 'undefined' ? self : this);
