@@ -14,6 +14,7 @@
   const PSEUDO_STYLE_ID = 'dark-passenger-pseudo';
   const SIDES = ['top', 'right', 'bottom', 'left'];
   const EARLY_STYLE_ID = 'dark-passenger-style';
+  const HOLD_STYLE_ID = 'dark-passenger-hold'; // content.js: transitions off until settled
   const SETTLED_ATTR = 'data-dp-settled'; // set by content.js once the anti-flash blanket can go
 
   // ---- current map function (baseline unless a learned mapping is set) ----
@@ -425,6 +426,13 @@
     const stats = { elements: elements.length, overrides: 0, pseudoOverrides: 0, uniqueColors: 0, bgImagesRemoved: 0, gradientsMapped: 0, ms: 0 };
     if (!html) return stats;
 
+    // Switching the blanket off to read would start the page's own transitions (vuejs.org body:
+    // background-color .5s) from the blanket color, and that is what we would read (4.35).
+    // content.js keeps transitions off (HOLD style) until settled; without it, freeze per pass.
+    const unsettled = !html.hasAttribute(SETTLED_ATTR) && !!doc.getElementById(EARLY_STYLE_ID) && !doc.getElementById(HOLD_STYLE_ID);
+    return unsettled ? withPaused(() => withFrozenStyles(doc, win, themePass)) : themePass();
+
+    function themePass() {
     return withPaused(() => {
       // Elements we themed before (class/style changed): drop our overrides so we read their real look.
       // CSS transitions (e.g. Bootstrap buttons) would make the computed color report our previous
@@ -741,6 +749,7 @@
       stats.ms = Date.now() - t0;
       return stats;
     });
+    }
   }
 
   function applyBaseline(doc, win, mapFn) {
@@ -1065,6 +1074,11 @@
     return !!active;
   }
 
+  /** Elements and roots still queued for the observer (0 when idle or not observing). */
+  function pendingWork() {
+    return active ? active.carry.length + active.roots.size : 0;
+  }
+
   const FREEZE_STYLE_ID = 'dark-passenger-freeze';
 
   /**
@@ -1073,6 +1087,21 @@
    * right after we revert our overrides, so the light-render rows would contain our own dark
    * colors. Styles are flushed before the freeze is lifted, so no fade starts afterwards.
    */
+  /** Transitions off while fn reads and writes; style flushes only (no layout: per batch). */
+  function withFrozenStyles(doc, win, fn) {
+    const root = doc.documentElement;
+    const st = doc.createElement('style');
+    st.id = FREEZE_STYLE_ID;
+    st.textContent = '*,*::before,*::after{transition:none !important}';
+    root.appendChild(st);
+    try {
+      return fn();
+    } finally {
+      win.getComputedStyle(doc.body || root).backgroundColor; // commit our values, transitions still off
+      st.remove();
+    }
+  }
+
   function withoutTransitions(doc, win, fn) {
     const root = doc.documentElement;
     if (!root) return fn();
@@ -1410,7 +1439,7 @@
 
   const api = {
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

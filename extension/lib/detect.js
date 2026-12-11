@@ -9,7 +9,7 @@
   const GRID_COLS = 6;
   const GRID_ROWS = 8;
   // Our own style elements never count as page signals.
-  const OWN_IDS = ['dark-passenger-style', 'dark-passenger-pseudo', 'dark-passenger-freeze'];
+  const OWN_IDS = ['dark-passenger-style', 'dark-passenger-pseudo', 'dark-passenger-freeze', 'dark-passenger-hold'];
 
   function isOwn(node) {
     return !!node && OWN_IDS.includes(node.id);

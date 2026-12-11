@@ -15,6 +15,7 @@
   if (!host) return;
 
   const STYLE_ID = 'dark-passenger-style';
+  const HOLD_ID = 'dark-passenger-hold';
 
   // Tiny anti-flash style; the real theme is the baseline mapping in DPApply. Until the first theme
   // pass starts (html[data-dp-settled]) it also paints body dark and makes every other box
@@ -71,7 +72,18 @@
   function settle() {
     if (!document.documentElement || document.documentElement.hasAttribute(SETTLED_ATTR)) return;
     document.documentElement.setAttribute(SETTLED_ATTR, '');
+    getComputedStyle(document.documentElement).backgroundColor; // our values in, transitions still off
+    dropHold();
     rememberPageBg();
+  }
+
+  // Safety net for a page that never goes idle (a stylesheet that never loads): drop the blanket
+  // after SETTLE_MAX_MS, but not while batches are still being themed (Wikipedia: ~10 s here).
+  function settleLater() {
+    setTimeout(() => {
+      if (DPApply.pendingWork() > 0) settleLater();
+      else settle();
+    }, SETTLE_MAX_MS);
   }
 
   // Blanket in the cached page color (saved by rememberPageBg on an earlier themed visit).
@@ -106,7 +118,7 @@
     try {
       if (!DPApply.startObserver(document, window, { onIdle: settle })) return false;
       DPApply.applyIconRules(document, window).catch(() => {});
-      setTimeout(settle, SETTLE_MAX_MS);
+      settleLater();
       return true;
     } catch (e) {
       return false;
@@ -143,7 +155,7 @@
       return;
     }
     // Safety net: a page that never goes idle still loses the blanket.
-    setTimeout(settle, SETTLE_MAX_MS);
+    settleLater();
     whenDomReady(() => {
       if (!themeEnabled()) return;
       try {
@@ -213,12 +225,26 @@
     el.id = STYLE_ID;
     el.textContent = EARLY_CSS;
     document.documentElement.appendChild(el);
+    // Page transitions stay off until settled: theme passes switch the blanket off to read, and a
+    // transition (vuejs.org body: background-color .5s) would report the blanket color (4.35).
+    if (!document.documentElement.hasAttribute(SETTLED_ATTR) && !document.getElementById(HOLD_ID)) {
+      const hold = document.createElement('style');
+      hold.id = HOLD_ID;
+      hold.textContent = '*,*::before,*::after{transition:none !important}';
+      document.documentElement.appendChild(hold);
+    }
+  }
+
+  function dropHold() {
+    const el = document.getElementById(HOLD_ID);
+    if (el) el.remove();
   }
 
   // Site skipped or theme off: the anti-flash style goes before anything else is done.
   function dropEarlyStyle() {
     const el = document.getElementById(STYLE_ID);
     if (el) el.remove();
+    dropHold();
     if (document.documentElement) document.documentElement.removeAttribute(SETTLED_ATTR);
   }
 
@@ -244,6 +270,7 @@
   function removeStyle() {
     const el = document.getElementById(STYLE_ID);
     if (el) el.remove();
+    dropHold();
     try {
       DPApply.revertBaseline(document);
     } catch (e) {
