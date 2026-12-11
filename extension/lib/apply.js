@@ -1952,8 +1952,128 @@
     return 'dimmed';
   }
 
+  // 4.61: a logo drawn as a CSS background image (un.org's "United Nations" wordmark, an SVG on the
+  // home link) skipped the <img> icon rule and stayed dark on the dark page. Candidates: links and
+  // logo-named elements with one url() background, no-repeat, logo-sized. The image is read from
+  // the same address (same-origin: through an <img>; otherwise the cached fetch used for icons) and
+  // a dark glyph, or a dark wordmark beside a colored mark, gets the recolored copy as its background.
+  const BG_LOGO_SCAN_MAX = 300;
+  const BG_LOGO_RESCAN_MS = [800, 2500, 6000];
+  const bgLogoDone = new WeakMap(); // el -> 'pending' | null (not a dark logo) | {url, size}
+  function bgLogoUrl(cs) {
+    const img = cs.backgroundImage || '';
+    if (!/^url\(/.test(img) || img.includes(',') || /^url\(["']?data:/.test(img)) return null;
+    if (String(cs.backgroundRepeat).trim() !== 'no-repeat') return null;
+    return (img.match(/^url\(\s*["']?([^"')]+)["']?\s*\)$/) || [])[1] || null;
+  }
+  function loadReadable(doc, url) {
+    const svgImage = (b) => b.text().then((text) => new Promise((resolve) => {
+      const im = doc.createElement('img');
+      im.onload = () => resolve(im);
+      im.onerror = () => resolve(null);
+      im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
+    }));
+    let sameOrigin = false;
+    try { sameOrigin = new URL(url, doc.baseURI).origin === new URL(doc.baseURI).origin; } catch (e) { return Promise.resolve(null); }
+    if (sameOrigin) {
+      return new Promise((resolve) => {
+        const im = doc.createElement('img');
+        im.onload = () => resolve(im.naturalWidth > 0 ? im : null);
+        im.onerror = () => resolve(null);
+        im.src = url;
+      });
+    }
+    if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return Promise.resolve(null);
+    return fetch(url, { cache: 'force-cache', credentials: 'omit' })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => (!b ? null : /svg/i.test(b.type) ? svgImage(b) : createImageBitmap(b)))
+      .catch(() => null);
+  }
+  function writeBgLogo(el, res) {
+    withPaused(() => {
+      if (el.dataset[ATTR] === undefined) {
+        el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+      }
+      if (res.size) el.style.setProperty('background-size', res.size, 'important');
+      el.style.setProperty('background-image', Color.cssUrl(res.url), 'important');
+    });
+  }
+  function applyBgLogos(doc, win) {
+    const els = doc.querySelectorAll('a, [class*="logo" i], [id*="logo" i]');
+    const n = Math.min(els.length, BG_LOGO_SCAN_MAX);
+    for (let i = 0; i < n; i++) {
+      const el = els[i];
+      const done = bgLogoDone.get(el);
+      if (done !== undefined) {
+        // A re-theme that restored the element's own style also dropped our copy: put it back.
+        if (done && done !== 'pending' && !el.style.getPropertyValue('background-image').includes('data:')) writeBgLogo(el, done);
+        continue;
+      }
+      const cs = win.getComputedStyle(el);
+      const url = bgLogoUrl(cs);
+      if (!url) continue;
+      const r = el.getBoundingClientRect();
+      if (!(r.width >= 24 && r.height >= 12) || !(isLogoSized(r.width, r.height, 0, 0) || (r.width <= 400 && r.height <= 96 && r.width >= 2 * r.height))) continue;
+      bgLogoDone.set(el, 'pending');
+      let abs;
+      try { abs = new URL(url, doc.baseURI).href; } catch (e) { continue; }
+      if (!/^https?:/i.test(abs)) continue;
+      loadReadable(doc, abs).then((src) => {
+        bgLogoDone.set(el, null);
+        if (!src || !el.isConnected) return;
+        const nw = src.naturalWidth || src.width;
+        const nh = src.naturalHeight || src.height;
+        if (!nw || !nh) return;
+        const scale = Math.min(1, 64 / Math.max(nw, nh));
+        const w = Math.max(1, Math.round(nw * scale));
+        const h = Math.max(1, Math.round(nh * scale));
+        let url2;
+        try {
+          const c = doc.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(src, 0, 0, w, h);
+          const cls = classifyIconPixels(ctx.getImageData(0, 0, w, h).data, w, h);
+          if (!cls.invert && !cls.backdrop) return;
+          const W = Math.max(1, Math.round(Math.min(RECOLOR_MAX_W, 2 * r.width)));
+          const H = Math.max(1, Math.round(W * nh / nw));
+          const big = doc.createElement('canvas');
+          big.width = W;
+          big.height = H;
+          const bx = big.getContext('2d', { willReadFrequently: true });
+          bx.drawImage(src, 0, 0, W, H);
+          const id = bx.getImageData(0, 0, W, H);
+          recolorIconPixels(id.data);
+          bx.putImageData(id, 0, 0);
+          url2 = big.toDataURL('image/png');
+        } catch (e) {
+          return;
+        }
+        const size = String(cs.backgroundSize).trim();
+        // An auto size took the file's own size: keep it, since the copy has other pixel dimensions.
+        // An SVG's reported size can exceed what the box showed (un.org: 300x92 in a 275x78 link):
+        // then it is fitted to the box.
+        let bgSize = null;
+        if (size === 'auto' || size === 'auto auto') bgSize = nw <= r.width + 1 && nh <= r.height + 1 ? nw + 'px ' + nh + 'px' : 'contain';
+        const res = { url: url2, size: bgSize };
+        bgLogoDone.set(el, res);
+        writeBgLogo(el, res);
+      });
+    }
+  }
+
   async function applyIconRules(doc, win) {
     const res = { checked: 0, inverted: 0, dimmed: 0, tainted: 0 };
+    // Background images come with the stylesheets, which may still be loading (and this may run
+    // before <body> exists): look again a little later and once everything has loaded. Each scan is
+    // cheap (at most BG_LOGO_SCAN_MAX elements, each element once).
+    const view = win || doc.defaultView;
+    if (view && typeof view.setTimeout === 'function') {
+      const again = () => { try { if (doc.body && doc.documentElement.hasAttribute('data-dp-applied')) applyBgLogos(doc, view); } catch (e) { /* ignore */ } };
+      for (const ms of BG_LOGO_RESCAN_MS) view.setTimeout(again, ms);
+      if (doc.readyState !== 'complete') view.addEventListener('load', again, { once: true });
+    }
     if (!doc.body) return res;
     const st = getState(doc);
     withPaused(() => {
@@ -1972,11 +2092,12 @@
         else if (out === 'tainted') res.tainted++;
       }
     });
+    try { applyBgLogos(doc, win || doc.defaultView); } catch (e) { /* ignore */ }
     return res;
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare,
+    keepsTextOverMedia, opaqueShare, bgLogoUrl,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };

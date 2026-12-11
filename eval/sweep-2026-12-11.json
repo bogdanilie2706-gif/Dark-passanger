@@ -129,6 +129,62 @@
           "fixedBy": "4.59"
         }
       ]
+    },
+    {
+      "batch": 3,
+      "date": "2026-12-11",
+      "sites": [
+        {
+          "url": "https://www.un.org/en/",
+          "issues": [
+            "\"United Nations\" wordmark (CSS background-image SVG on the home link) stayed black on the dark page"
+          ],
+          "fixedBy": "4.61"
+        },
+        {
+          "url": "https://www.bbc.com/",
+          "issues": [
+            "consent dialog BBC blocks dark on the dark dialog (minor)"
+          ],
+          "fixedBy": "noted"
+        },
+        {
+          "url": "https://www.nps.gov/index.htm",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.weather.gov/",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.allrecipes.com/",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.smithsonianmag.com/",
+          "issues": [
+            "bot check"
+          ],
+          "fixedBy": "skipped"
+        },
+        {
+          "url": "https://www.loc.gov/",
+          "issues": [
+            "bot check"
+          ],
+          "fixedBy": "skipped"
+        },
+        {
+          "url": "https://www.craigslist.org/about/sites",
+          "issues": [
+            "bot check"
+          ],
+          "fixedBy": "skipped"
+        }
+      ]
     }
   ]
 }

@@ -106,3 +106,15 @@ test('blue mark with very dark navy lettering gets the recolor/backdrop path, no
   const b = A.classifyIconPixels(blue, 20, 20);
   assert.strictEqual(b.invert || b.backdrop, false);
 });
+
+test('bgLogoUrl: one no-repeat url() background is a logo candidate; tiles, gradients, lists and data: are not (4.61)', () => {
+  const { bgLogoUrl } = require('../lib/apply.js');
+  const cs = (backgroundImage, backgroundRepeat = 'no-repeat') => ({ backgroundImage, backgroundRepeat });
+  assert.strictEqual(bgLogoUrl(cs('url("https://www.un.org/images/logo-en.svg")')), 'https://www.un.org/images/logo-en.svg');
+  assert.strictEqual(bgLogoUrl(cs('url(/logo.png)')), '/logo.png');
+  assert.strictEqual(bgLogoUrl(cs('url("/logo.png")', 'repeat')), null);
+  assert.strictEqual(bgLogoUrl(cs('linear-gradient(red, blue)')), null);
+  assert.strictEqual(bgLogoUrl(cs('url("/a.png"), url("/b.png")')), null);
+  assert.strictEqual(bgLogoUrl(cs('url("data:image/png;base64,AAAA")')), null);
+  assert.strictEqual(bgLogoUrl(cs('none')), null);
+});
