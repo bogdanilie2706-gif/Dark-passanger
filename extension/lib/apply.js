@@ -1266,6 +1266,9 @@
     if (!(textLength > 0 && textLength <= HL_MAX_CHARS)) return false;
     if (!ownBg || ownBg.a < 0.5 || !parentBg) return false;
     const a = Color.rgbToOklch(ownBg);
+    // An accent-colored inline-block is a button or badge (Moodle .btn-primary), not a text
+    // highlight: it keeps its accent (4.37). Plain inline runs (code, mark) are highlights in any color.
+    if (display !== 'inline' && a.c >= BTN_MIN_C && a.l >= 0.4) return false;
     const b = Color.rgbToOklch(parentBg);
     return Math.abs(a.l - b.l) > 0.005 || Math.abs(a.c - b.c) > 0.005;
   }

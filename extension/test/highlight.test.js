@@ -81,3 +81,10 @@ test('evenGradientAnchor/shiftLike: subtle light gradients follow the bg color (
   const out = A.shiftLike({ r: 192, g: 154, b: 0, a: 1 }, own, { r: 255, g: 223, b: 118, a: 1 });
   assert.ok(Math.abs(out.r - 192) + Math.abs(out.g - 154) < 20, JSON.stringify(out));
 });
+
+test('accent inline-block is a button, not a highlight; accent inline run still is (4.37)', () => {
+  const blue = { r: 15, g: 108, b: 191, a: 1 }; // Moodle .btn-primary
+  assert.strictEqual(isTextHighlight({ tag: 'a', display: 'inline-block', textLength: 7, ownBg: blue, parentBg: white }), false);
+  assert.strictEqual(isTextHighlight({ tag: 'mark', display: 'inline', textLength: 7, ownBg: { r: 255, g: 230, b: 0, a: 1 }, parentBg: white }), true);
+  assert.strictEqual(isTextHighlight({ tag: 'code', display: 'inline-block', textLength: 7, ownBg: chip, parentBg: white }), true);
+});
