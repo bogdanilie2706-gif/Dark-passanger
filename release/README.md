@@ -9,7 +9,7 @@ Everything needed to submit Dark Passenger 0.2.0 (or 0.1.0, see below) to Firefo
 | `dark_passenger-0.1.0.zip` | the earlier package without the PDF viewer (built 2026-12-10, kept for reference) |
 | `listing.md` | name, summary, description, categories, tags to paste into the listing |
 | `privacy.md` | privacy policy (the add-on collects no data) |
-| `screenshots/` | listing screenshots (1280×800): Wikipedia light vs dark, Paul Graham's site dark |
+| `screenshots/` | listing screenshots (1280×800): Wikipedia light vs dark, scikit-learn docs dark |
 
 ## Rebuild the package
 ```powershell

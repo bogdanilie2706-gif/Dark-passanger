@@ -1781,6 +1781,7 @@
       return 'tainted';
     }
     const cls = classifyIconPixels(data, w, h);
+    if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h) && recolorIcon(doc, img, img, 0, 0, { clearWhite: true })) return 'recolored';
     if (cls.backdrop) {
       if (recolorIcon(doc, img, img)) return 'recolored';
       backdropIcon(img);
@@ -1798,13 +1799,19 @@
    */
   const RECOLOR_NEUTRAL = 40; // max - min channel spread of a "neutral" pixel
   const RECOLOR_DARK_L = 0.35; // very dark colored pixels (mailchimp's #0D0031 navy text) read as black
-  function recolorIconPixels(data) {
+  function recolorIconPixels(data, opts) {
     const cache = new Map();
+    const clearWhite = !!(opts && opts.clearWhite);
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] === 0) continue;
       const r = data[i];
       const g = data[i + 1];
       const b = data[i + 2];
+      // 4.63: the white paper of a flat logo drawn on opaque white goes, so the page shows through.
+      if (clearWhite && r >= FLAT_WHITE && g >= FLAT_WHITE && b >= FLAT_WHITE) {
+        data[i + 3] = 0;
+        continue;
+      }
       if (Math.max(r, g, b) - Math.min(r, g, b) <= RECOLOR_NEUTRAL) {
         data[i] = 255 - r;
         data[i + 1] = 255 - g;
@@ -1826,13 +1833,41 @@
     return data;
   }
 
+  // 4.63: a flat logo/wordmark drawn on opaque white (paulgraham.com's title GIF): white border,
+  // mostly white paper, a few flat colors (a photo on white has many), some ink. Gets the recolored
+  // copy with the white made transparent.
+  const FLAT_WHITE = 245;
+  function isFlatWhiteLogo(data, w, h) {
+    const total = w * h;
+    if (!total || !isWhiteBoxPixels(data, w, h)) return false;
+    const counts = new Map();
+    let opaque = 0;
+    let white = 0;
+    let ink = 0;
+    for (let i = 0; i < total; i++) {
+      const j = i * 4;
+      if (data[j + 3] < 250) continue;
+      opaque++;
+      const r = data[j];
+      const g = data[j + 1];
+      const b = data[j + 2];
+      if (r >= FLAT_WHITE && g >= FLAT_WHITE && b >= FLAT_WHITE) white++;
+      else if (Color.rgbToOklch({ r, g, b, a: 1 }).l < 0.75) ink++;
+      const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    if (opaque < 0.95 * total || white < 0.4 * total || ink < 0.02 * total) return false;
+    const top = Array.from(counts.values()).sort((a, b) => b - a).slice(0, 4).reduce((a, b) => a + b, 0);
+    return top >= 0.92 * opaque;
+  }
+
   const RECOLOR_MAX_W = 640;
   /**
    * Paint a recolored copy of `source` (the img itself, or a readable copy of a cross-origin file)
    * over the img: the original content is moved out of its box and the copy is the background.
    * Style only, so reverting the style attribute restores the original. False if it can't be read.
    */
-  function recolorIcon(doc, img, source, natW, natH) {
+  function recolorIcon(doc, img, source, natW, natH, opts) {
     const view = doc.defaultView;
     const r = img.getBoundingClientRect();
     const nw = natW || img.naturalWidth || r.width;
@@ -1848,7 +1883,7 @@
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       ctx.drawImage(source, 0, 0, w, h);
       const id = ctx.getImageData(0, 0, w, h);
-      recolorIconPixels(id.data);
+      recolorIconPixels(id.data, opts);
       ctx.putImageData(id, 0, 0);
       url = canvas.toDataURL('image/png');
     } catch (e) {
@@ -1859,6 +1894,13 @@
       img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
     }
     img.style.setProperty('object-position', '-100000px 0', 'important');
+    // 4.64: a light chip the site paints behind the logo (scikit-learn's white padded sponsor logo)
+    // would sit under now-light lettering: it goes, and the copy stays in the content box.
+    if (view) {
+      const bg = Color.parse(view.getComputedStyle(img).backgroundColor);
+      if (bg && bg.a >= 0.5 && Color.rgbToOklch(bg).l >= 0.8) img.style.setProperty('background-color', 'transparent', 'important');
+    }
+    img.style.setProperty('background-origin', 'content-box', 'important');
     img.style.setProperty('background-image', Color.cssUrl(url), 'important');
     img.style.setProperty('background-size', fit === 'contain' || fit === 'cover' ? fit : (fit === 'none' || fit === 'scale-down' ? 'contain' : '100% 100%'), 'important');
     img.style.setProperty('background-position', 'center', 'important');
@@ -1960,7 +2002,8 @@
         const cls = classifyIconPixels(data, w, h);
         const nw = src.naturalWidth || src.width;
         const nh = src.naturalHeight || src.height;
-        if (cls.backdrop) withPaused(() => { if (!recolorIcon(doc, img, src, nw, nh)) backdropIcon(img); });
+        if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h)) withPaused(() => recolorIcon(doc, img, src, nw, nh, { clearWhite: true }));
+        else if (cls.backdrop) withPaused(() => { if (!recolorIcon(doc, img, src, nw, nh)) backdropIcon(img); });
         else if (cls.invert) withPaused(() => invertIcon(img));
       })
       .catch(() => {});
@@ -2154,7 +2197,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };

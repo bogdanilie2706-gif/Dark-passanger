@@ -28,7 +28,7 @@ Themes you haven't used for 30 days are deleted automatically. In private window
 **Screenshots** (1280×800, public pages only, no text added to the images; paste the captions into each screenshot's caption field):
 - `screenshots/wikipedia-light.png`: "Wikipedia as it normally looks."
 - `screenshots/wikipedia-dark-passenger.png`: "The same page with Dark Passenger: dark shades that fit the site, links keep their blue."
-- `screenshots/paulgraham-dark-passenger.png`: "A site with no dark theme of its own, themed on the first visit."
+- `screenshots/scikit-learn-dark-passenger.png`: "Documentation without a dark theme of its own: code, links and logos stay readable."
 
 **Support / homepage:** (owner: add a URL or email, or leave empty)
 

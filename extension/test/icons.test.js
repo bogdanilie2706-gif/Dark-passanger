@@ -131,3 +131,40 @@ test('pseudoPaintsButton: a full-size pseudo paints the button; a hidden or thin
   assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(1, 0, 0, 1, 0, 0)' }, 40), true);
   assert.strictEqual(pseudoPaintsButton({ ...base, display: 'none' }, 40), false);
 });
+
+test('4.63: a flat wordmark on opaque white is a flat white logo', () => {
+  // 40x10: white paper, a gray "ink" band in the middle rows.
+  const d = buf(40, 10, (i) => {
+    const x = i % 40;
+    const y = Math.floor(i / 40);
+    return y >= 3 && y <= 6 && x >= 4 && x < 36 && x % 3 !== 0 ? [60, 60, 60, 255] : [255, 255, 255, 255];
+  });
+  assert.strictEqual(A.isFlatWhiteLogo(d, 40, 10), true);
+  const cls = A.classifyIconPixels(d, 40, 10);
+  assert.strictEqual(cls.invert || cls.backdrop, false);
+});
+
+test('4.63: a photo on white (many colors) is not a flat white logo', () => {
+  const d = buf(40, 40, (i) => {
+    const x = i % 40;
+    const y = Math.floor(i / 40);
+    if (x < 3 || y < 3 || x > 36 || y > 36) return [255, 255, 255, 255];
+    return [(x * 37 + y * 11) % 200, (x * 13 + y * 29) % 180, (x * 7 + y * 17) % 160, 255];
+  });
+  assert.strictEqual(A.isFlatWhiteLogo(d, 40, 40), false);
+});
+
+test('4.63: a transparent logo or an all-white box is not a flat white logo', () => {
+  const t = buf(20, 20, (i) => (i % 3 === 0 ? [0, 0, 0, 255] : [0, 0, 0, 0]));
+  assert.strictEqual(A.isFlatWhiteLogo(t, 20, 20), false);
+  const w = buf(20, 20, () => [255, 255, 255, 255]);
+  assert.strictEqual(A.isFlatWhiteLogo(w, 20, 20), false);
+});
+
+test('4.63: clearWhite makes the white paper transparent and inverts the ink', () => {
+  const d = new Uint8ClampedArray([255, 255, 255, 255, 40, 40, 40, 255, 230, 30, 30, 255]);
+  A.recolorIconPixels(d, { clearWhite: true });
+  assert.strictEqual(d[3], 0);
+  assert.deepStrictEqual(Array.from(d.slice(4, 8)), [215, 215, 215, 255]);
+  assert.deepStrictEqual(Array.from(d.slice(8, 12)), [230, 30, 30, 255]); // brand red kept
+});
