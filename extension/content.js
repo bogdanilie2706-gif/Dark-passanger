@@ -369,87 +369,122 @@
     scheduleAfterSheets(() => detectNative(enabled));
   }
 
-  // Anti-flash first, synchronously: storage answers only after the first paint on fast pages.
-  // 6.10d: nothing may leave the blanket behind (sandboxed/srcdoc frames, storage errors).
-  const giveUp = () => { try { decided = true; removeStyle(); } catch (e) { /* ignore */ } };
-  try {
-    insertEarlyStyle();
-  } catch (e) {
-    giveUp();
-    return;
+  // 6.11b: sub-frames cost a storage read, a blanket and a theme pass each (ads, trackers, consent
+  // widgets). Tiny frames (< 80 px a side) are left alone; frames from another origin only when
+  // large (>= 350x250: embedded docs, editors, consent dialogs). Frames often start at 0x0 or
+  // hidden and grow later, so a frame too small at document_start is checked again on each resize
+  // and on load until it is big enough (a listener, no polling).
+  const FRAME_MIN = 80;
+  const XFRAME_MIN_W = 350;
+  const XFRAME_MIN_H = 250;
+  function frameBigEnough() {
+    if (isTop) return true;
+    let cross = false;
+    try {
+      void window.parent.location.href;
+    } catch (e) {
+      cross = true;
+    }
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    return cross ? w >= XFRAME_MIN_W && h >= XFRAME_MIN_H : w >= FRAME_MIN && h >= FRAME_MIN;
+  }
+  if (frameBigEnough()) {
+    start();
+  } else {
+    const recheck = () => {
+      if (!frameBigEnough()) return;
+      window.removeEventListener('resize', recheck);
+      window.removeEventListener('load', recheck);
+      start();
+    };
+    window.addEventListener('resize', recheck);
+    window.addEventListener('load', recheck);
   }
 
-  Promise.all([
-    DPStorage.touchSite(area, host, Date.now()),
-    DPStorage.getSettings(area).catch(() => ({})),
-  ]).then(([entry, s]) => {
-    settings = s || {};
-    forced = DPStorage.isForced(entry);
-    if (DPStorage.skipsTheme(entry)) {
-      decided = true;
-      dropEarlyStyle();
+  function start() {
+    // Anti-flash first, synchronously: storage answers only after the first paint on fast pages.
+    // 6.10d: nothing may leave the blanket behind (sandboxed/srcdoc frames, storage errors).
+    const giveUp = () => { try { decided = true; removeStyle(); } catch (e) { /* ignore */ } };
+    try {
+      insertEarlyStyle();
+    } catch (e) {
+      giveUp();
       return;
     }
-    try {
-      useEntry(entry);
-    } catch (e) {
-      hasMapping = false;
-    }
-    // First visit: theme optimistically until detection decides.
-    if (forced || entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
-    if (entry.enabled) {
-      tintBlanket(entry);
-      applyStyle();
-    } else dropEarlyStyle();
-    if (entry.native === undefined) scheduleDetect(entry.enabled);
-    else decided = true;
-    if ((forced || entry.native === false) && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);
-  }).catch(giveUp);
 
-  // Re-theme in place with the current entry + settings (tweak changes need no regeneration).
-  function reapply(entry) {
-    try {
-      useEntry(entry);
-      DPApply.stopObserver();
-      DPApply.applyBaseline(document, window);
-      DPApply.applyIconRules(document, window).catch(() => {});
-      DPApply.startObserver(document, window, { initialPass: false });
-    } catch (e) {
-      // ignore
-    }
-  }
+    Promise.all([
+      DPStorage.touchSite(area, host, Date.now()),
+      DPStorage.getSettings(area).catch(() => ({})),
+    ]).then(([entry, s]) => {
+      settings = s || {};
+      forced = DPStorage.isForced(entry);
+      if (DPStorage.skipsTheme(entry)) {
+        decided = true;
+        dropEarlyStyle();
+        return;
+      }
+      try {
+        useEntry(entry);
+      } catch (e) {
+        hasMapping = false;
+      }
+      // First visit: theme optimistically until detection decides.
+      if (forced || entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
+      if (entry.enabled) {
+        tintBlanket(entry);
+        applyStyle();
+      } else dropEarlyStyle();
+      if (entry.native === undefined) scheduleDetect(entry.enabled);
+      else decided = true;
+      if ((forced || entry.native === false) && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);
+    }).catch(giveUp);
 
-  browser.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== 'local') return;
-    if (changes.settings) {
-      settings = changes.settings.newValue || {};
-      if (lastEntry && !DPStorage.skipsTheme(lastEntry) && themeEnabled()) reapply(lastEntry);
+    // Re-theme in place with the current entry + settings (tweak changes need no regeneration).
+    function reapply(entry) {
+      try {
+        useEntry(entry);
+        DPApply.stopObserver();
+        DPApply.applyBaseline(document, window);
+        DPApply.applyIconRules(document, window).catch(() => {});
+        DPApply.startObserver(document, window, { initialPass: false });
+      } catch (e) {
+        // ignore
+      }
     }
-    if (!changes.sites || isPrivate) return;
-    onSiteChange((changes.sites.oldValue || {})[host], (changes.sites.newValue || {})[host]);
-  });
-  // The popup of a private window tells its tab directly (no storage event for private entries).
-  if (isPrivate) {
-    browser.runtime.onMessage.addListener((msg) => {
-      if (msg && msg.type === 'dp-private-changed' && msg.host === host) onSiteChange(msg.oldValue, msg.newValue);
+
+    browser.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName !== 'local') return;
+      if (changes.settings) {
+        settings = changes.settings.newValue || {};
+        if (lastEntry && !DPStorage.skipsTheme(lastEntry) && themeEnabled()) reapply(lastEntry);
+      }
+      if (!changes.sites || isPrivate) return;
+      onSiteChange((changes.sites.oldValue || {})[host], (changes.sites.newValue || {})[host]);
     });
-  }
-
-  function onSiteChange(oldE, rawNew) {
-    const newE = DPStorage.sanitizeEntry(rawNew);
-    if (newE) forced = DPStorage.isForced(newE);
-    if (newE && DPStorage.skipsTheme(newE)) {
-      notNative = false;
-      removeStyle();
-      return;
+    // The popup of a private window tells its tab directly (no storage event for private entries).
+    if (isPrivate) {
+      browser.runtime.onMessage.addListener((msg) => {
+        if (msg && msg.type === 'dp-private-changed' && msg.host === host) onSiteChange(msg.oldValue, msg.newValue);
+      });
     }
-    const tweakKey = (e) => JSON.stringify((e && e.manualTweaks) || {});
-    if (newE && tweakKey(oldE) !== tweakKey(newE) && themeEnabled()) reapply(newE);
-    const was = oldE ? oldE.enabled : undefined;
-    const now = newE ? newE.enabled : undefined;
-    const wasNative = oldE ? oldE.native === true : false;
-    if (was === now && !wasNative) return;
-    if (now) applyStyle();
-    else removeStyle();
+
+    function onSiteChange(oldE, rawNew) {
+      const newE = DPStorage.sanitizeEntry(rawNew);
+      if (newE) forced = DPStorage.isForced(newE);
+      if (newE && DPStorage.skipsTheme(newE)) {
+        notNative = false;
+        removeStyle();
+        return;
+      }
+      const tweakKey = (e) => JSON.stringify((e && e.manualTweaks) || {});
+      if (newE && tweakKey(oldE) !== tweakKey(newE) && themeEnabled()) reapply(newE);
+      const was = oldE ? oldE.enabled : undefined;
+      const now = newE ? newE.enabled : undefined;
+      const wasNative = oldE ? oldE.native === true : false;
+      if (was === now && !wasNative) return;
+      if (now) applyStyle();
+      else removeStyle();
+    }
   }
 })();
