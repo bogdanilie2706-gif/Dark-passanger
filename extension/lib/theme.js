@@ -143,7 +143,7 @@
   const ACCENT_DARKEN = 0.08;
   const ACCENT_FLOOR_L = 0.32;
   const ACCENT_MIN_C = 0.09; // muted decorative tints (joshwcomeau clouds/footer, C ~0.07) are not accents
-  const MAPPING_REV = 10; // 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
+  const MAPPING_REV = 11; // 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -162,6 +162,10 @@
   // moves the shade per site (owner decision); minArea 0.1 was best of 0.1/0.3/0.5 on the hold-out
   // set: "bg by area" 9.25 -> 8.21, site-mean dE 10.44 -> 10.34 (see DECISIONS.md, 2026-12-10).
   const BIG = { minArea: 0.1, lightMin: 0.85, target: 0.21, keep: 0.3 };
+  // The page canvas itself is held at most this far above the target (4.45, owner on tailwindcss.com:
+  // "could be darker still"; its white page and white cards share one color, which the model put at
+  // L 0.41, and the prior's keep 0.3 left the page at 0.27).
+  const CANVAS_MAX_DL = 0.02;
 
   function buildMapping(model, rows, opts = {}) {
     const weightOf = WEIGHTS[opts.weight || DEFAULT_WEIGHT];
@@ -199,6 +203,7 @@
       bigArea.set(k, Math.max(bigArea.get(k) || 0, r.ctx.areaFrac || 0));
     }
     if (canvas) bigArea.set(keyOf('bg', canvas.light), Math.max(bigArea.get(keyOf('bg', canvas.light)) || 0, 1));
+    const canvasKey = canvas ? keyOf('bg', canvas.light) : null;
     const big = opts.big === undefined ? BIG : opts.big;
     const mapping = {};
     for (const [k, e] of acc) {
@@ -224,6 +229,7 @@
           b = C * Math.sin(Math.atan2(ll[2], ll[1]));
         }
         L = L2;
+        if (canvasKey === k) L = Math.min(L, big.target + CANVAS_MAX_DL);
       }
       if (lc > CHROMA_ACCENT) {
         // Accent surfaces (4.24, owner: bars on HN, simonwillison, gnu.org, Moodle too bright):

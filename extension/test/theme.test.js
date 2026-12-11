@@ -284,3 +284,17 @@ test('buildMapping: muted tints are not treated as accents (4.23, joshwcomeau cl
   const off = T.buildMapping(model, rows, { accentDarken: false }).mapping['bg|102,140,179,1'];
   assert.deepStrictEqual(on, off);
 });
+
+test('buildMapping: the page canvas is held near the page target even when the model says lighter (4.45)', () => {
+  const rows = [
+    { prop: 'bg', light: [255, 255, 255, 1], ctx: ctx({ areaFrac: 0.4, depth: 4, tag: 'div', bgLight: [255, 255, 255, 1], parentBgLight: [255, 255, 255, 1] }) },
+    { prop: 'text', light: [0, 0, 0, 1], ctx: ctx({ depth: 5, tag: 'span', hasText: true, bgLight: [255, 255, 255, 1], parentBgLight: [255, 255, 255, 1] }) },
+  ];
+  // keep 1: the prior does nothing, only the cap can pull it.
+  const big = { minArea: 0.1, lightMin: 0.85, target: 0.21, keep: 1 };
+  const capped = T.buildMapping(model, rows, { big, separate: false });
+  assert.ok(Lof(capped.mapping['bg|255,255,255,1']) <= 0.235, `canvas L ${Lof(capped.mapping['bg|255,255,255,1'])}`);
+  // Without a canvas row nothing is capped.
+  const free = T.buildMapping(model, rows, { big, separate: false, canvas: false });
+  assert.ok(Lof(free.mapping['bg|255,255,255,1']) >= Lof(capped.mapping['bg|255,255,255,1']) - 1e-6);
+});
