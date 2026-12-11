@@ -4,6 +4,7 @@
 // baseline.png (rule-based theme), darkreader.png, and for ownDark sites also real-dark.png; plus meta.json
 // (failed: {file: reason} for frames that could not be taken).
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { pageChallenge } from './challenge.js';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,7 +29,21 @@ async function gap(url) {
 }
 async function load(page, url) {
   await gap(url);
-  await page.goto(url, { waitUntil: 'load', timeout: 45000 }).catch((e) => console.log(`    load warning: ${e.message}`));
+  return page.goto(url, { waitUntil: 'load', timeout: 45000 }).catch((e) => { console.log(`    load warning: ${e.message}`); return null; });
+}
+
+// Visit a site; on a bot/human check mark it skipped (0.4e) and stop: never solve or retry.
+async function loadChecked(page, s) {
+  if (s.challenge) throw new Error(`skipped: bot check (${s.challenge})`);
+  const res = await load(page, s.url);
+  const why = await pageChallenge(page, res);
+  if (why) {
+    s.challenge = why;
+    s.meta.skipped = `bot check: ${why}`;
+    console.log(`  ${s.host}: SKIP, bot check (${why})`);
+    throw new Error(`skipped: bot check (${why})`);
+  }
+  return res;
 }
 
 export function parseArgs(argv) {
@@ -75,9 +90,9 @@ async function main() {
   for (const f of ['csscolor.js', 'detect.js', 'color.js', 'baseline.js', 'apply.js']) libSrc.push(await readFile(path.join(LIB_DIR, f), 'utf8'));
   const drSrc = await readFile(require.resolve('darkreader/darkreader.js'), 'utf8');
   await shotsWithPlainBrowser('light', sites, async (page, s) => {
-    await guard(s, 'light.png', async () => { await load(page, s.url); await sleep(1500); await shot(s, page, 'light.png'); });
+    await guard(s, 'light.png', async () => { await loadChecked(page, s); await sleep(1500); await shot(s, page, 'light.png'); });
     await guard(s, 'baseline.png', async () => {
-      await load(page, s.url);
+      await loadChecked(page, s);
       await sleep(1500);
       for (const src of libSrc) await page.evaluate(src);
       await page.evaluate('DPApply.applyBaseline(document, window)');
@@ -85,7 +100,7 @@ async function main() {
       await shot(s, page, 'baseline.png');
     });
     await guard(s, 'darkreader.png', async () => {
-      await load(page, s.url);
+      await loadChecked(page, s);
       await sleep(1500);
       await page.evaluate(`(() => { const d = window.define; window.define = undefined; try { ${drSrc}
 ; } finally { window.define = d; } DarkReader.setFetchMethod(window.fetch); DarkReader.enable({ brightness: 100, contrast: 100, sepia: 0 }); })()`);
@@ -96,7 +111,7 @@ async function main() {
   // 2. dark scheme, no extension: real-dark.png.
   const own = sites.filter((s) => s.group === 'ownDark');
   if (own.length) {
-    await shotsWithPlainBrowser('dark', own, (page, s) => guard(s, 'real-dark.png', async () => { await load(page, s.url); await sleep(1500); await shot(s, page, 'real-dark.png'); }));
+    await shotsWithPlainBrowser('dark', own, (page, s) => guard(s, 'real-dark.png', async () => { await loadChecked(page, s); await sleep(1500); await shot(s, page, 'real-dark.png'); }));
   }
   // 3. extension, light scheme: two visits per site.
   const { default: puppeteer } = await import('puppeteer-core');
@@ -110,13 +125,13 @@ async function main() {
       await guard(s, 'dp.png', async () => {
         let page = await browser.newPage();
         await page.setViewport(VIEW);
-        await load(page, s.url);
+        await loadChecked(page, s);
         await sleep(3500);
         await page.close();
         await sleep(1200);
         page = await browser.newPage();
         await page.setViewport(VIEW);
-        await load(page, s.url);
+        await loadChecked(page, s);
         await sleep(4000);
         s.meta.applied = await page.evaluate(() => document.documentElement.getAttribute('data-dp-applied')).catch(() => null);
         await shot(s, page, 'dp.png');

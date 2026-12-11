@@ -2,12 +2,20 @@
   "_comment": "Owner-editable. noDark: sites without their own dark theme. ownDark: hold-out sites WITH a native dark theme (test).",
   "noDark": [
     {
-      "url": "https://school.moodledemo.net/",
-      "label": "University LMS (Moodle demo) · no dark theme"
+      "url": "https://www.duolingo.com/",
+      "label": "Language learning (illustrations, bright colored buttons) · no dark theme"
     },
     {
-      "url": "https://news.ycombinator.com/",
-      "label": "Tech news forum · no dark theme"
+      "url": "https://www.khanacademy.org/",
+      "label": "Online courses (cards, illustrations) · no dark theme"
+    },
+    {
+      "url": "https://www.who.int/",
+      "label": "Health organization (colored sections, cards, photos) · no dark theme"
+    },
+    {
+      "url": "https://www.wwf.org.uk/",
+      "label": "Charity (colored sections, photos, badges) · no dark theme"
     },
     {
       "url": "https://en.wikipedia.org/wiki/Firefox",
@@ -16,10 +24,6 @@
     {
       "url": "https://www.python.org/",
       "label": "Programming language home page (colored sections, buttons) · no dark theme"
-    },
-    {
-      "url": "https://www.raspberrypi.com/",
-      "label": "Hardware maker (product cards, colored sections) · no dark theme"
     },
     {
       "url": "https://www.mozilla.org/en-US/",
@@ -40,16 +44,16 @@
       "label": "Personal tech blog · has its own dark theme"
     },
     {
-      "url": "https://gwern.net/",
-      "label": "Long-form essays · has its own dark theme"
-    },
-    {
       "url": "https://www.joshwcomeau.com/css/interactive-guide-to-flexbox/",
       "label": "Developer blog and tutorials · has its own dark theme"
     },
     {
       "url": "https://scikit-learn.org/stable/getting_started.html",
       "label": "Machine-learning library docs · has its own dark theme"
+    },
+    {
+      "url": "https://tailwindcss.com/",
+      "label": "CSS framework site (gradients, cards, code) · has its own dark theme"
     }
   ]
 }
