@@ -44,3 +44,14 @@ test('blendStack: stripe hero copies (yellow under 50% blue, hard-light) blend t
   assert.deepStrictEqual(blendStack({ r: 255, g: 255, b: 255, a: 1 }, { r: 10, g: 20, b: 30, a: 1 }, 'normal'), { r: 10, g: 20, b: 30, a: 1 });
   assert.deepStrictEqual(blendStack({ r: 200, g: 100, b: 50, a: 1 }, { r: 0, g: 0, b: 0, a: 0 }, 'overlay'), { r: 200, g: 100, b: 50, a: 1 });
 });
+
+test('a strong outline keeps >= 3:1 on the dark page; faint separators are left alone (4.55)', () => {
+  const { visibleOutline } = require('../lib/apply.js');
+  const Color = require('../lib/color.js');
+  const white = { r: 255, g: 255, b: 255, a: 1 };
+  const darkBg = { r: 24, g: 24, b: 24, a: 1 };
+  const out = visibleOutline({ r: 0, g: 0, b: 0, a: 1 }, white, { r: 40, g: 40, b: 40, a: 1 }, darkBg);
+  assert.ok(out && Color.contrast(out, darkBg) >= 3, JSON.stringify(out));
+  assert.equal(visibleOutline({ r: 221, g: 221, b: 221, a: 1 }, white, { r: 40, g: 40, b: 40, a: 1 }, darkBg), null);
+  assert.equal(visibleOutline({ r: 0, g: 0, b: 0, a: 1 }, white, { r: 120, g: 120, b: 120, a: 1 }, darkBg), null);
+});

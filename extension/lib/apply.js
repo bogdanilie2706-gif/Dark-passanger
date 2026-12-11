@@ -709,12 +709,22 @@
           // hairlines use multiply): use their lightening counterparts (4.46).
           const blend = DARK_BLEND[cs.mixBlendMode];
           if (blend) writes.push(['mix-blend-mode', blend]);
+          let lightUnder = null; // the light-page color around this element's border (4.55)
           for (const side of SIDES) {
             if (!(parseFloat(cs.getPropertyValue(`border-${side}-width`)) > 0)) continue;
             const css = cs.getPropertyValue(`border-${side}-color`);
             const c = Color.parse(css);
             if (!c || c.a === 0) continue;
-            const m = mapCached('border', css, c, null);
+            let m = mapCached('border', css, c, null);
+            if (c.a >= 0.99) {
+              if (!lightUnder) lightUnder = bg && bg.a >= 0.99 ? bg : originalParentBg(st, win, el);
+              const mp = Color.parse(m.css);
+              const vis = mp && visibleOutline(c, lightUnder, mp, bgEff);
+              if (vis) {
+                const v = Color.toCss(vis);
+                m = { same: v === css, css: v };
+              }
+            }
             if (!m.same) writes.push([`border-${side}-color`, m.css]);
           }
           for (const [prop, val] of [['text-shadow', cs.textShadow], ['box-shadow', cs.boxShadow]]) {
@@ -1457,6 +1467,26 @@
     return Color.contrast(light, label) >= 4.5;
   }
 
+  // A border drawn as a strong outline on the light page (python.org's black 2px button and banner
+  // frames, 7:1 or more against what is around it) stays an outline: >= 3:1 (WCAG non-text) against
+  // the dark surface, instead of the faint gray of ordinary separators (4.55).
+  const OUTLINE_LIGHT_CONTRAST = 7;
+  const OUTLINE_DARK_CONTRAST = 3;
+
+  /** Pure: the border color to use instead of `mapped`, or null to keep `mapped`. */
+  function visibleOutline(light, lightBg, mapped, darkBg) {
+    if (!darkBg || Color.contrast(light, lightBg) < OUTLINE_LIGHT_CONTRAST) return null;
+    if (Color.contrast(mapped, darkBg) >= OUTLINE_DARK_CONTRAST) return null;
+    const o = Color.rgbToOklch(mapped);
+    const dark = Color.rgbToOklch(darkBg).l < 0.5;
+    for (let l = o.l; l >= 0 && l <= 1; l += dark ? 0.01 : -0.01) {
+      const rgb = Color.oklchToRgb({ l, c: o.c, h: o.h });
+      const out = { r: Math.round(rgb.r), g: Math.round(rgb.g), b: Math.round(rgb.b), a: 1 };
+      if (Color.contrast(out, darkBg) >= OUTLINE_DARK_CONTRAST) return out;
+    }
+    return null;
+  }
+
   const STACK_BLENDS = new Set(['hard-light', 'overlay']);
 
   /** Pure: what a text color `top` (with alpha) drawn with `mode` over `under` looks like. */
@@ -1772,7 +1802,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
