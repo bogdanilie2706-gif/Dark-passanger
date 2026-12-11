@@ -298,3 +298,12 @@ test('buildMapping: the page canvas is held near the page target even when the m
   const free = T.buildMapping(model, rows, { big, separate: false, canvas: false });
   assert.ok(Lof(free.mapping['bg|255,255,255,1']) >= Lof(capped.mapping['bg|255,255,255,1']) - 1e-6);
 });
+
+test('buildMapping: a big accent band is darkened by at most 0.2 OKLab L (4.50, Django Documentation band)', () => {
+  const light = [68, 183, 139, 1];
+  const rows = [{ prop: 'bg', light, ctx: ctx({ areaFrac: 0.09, depth: 2, tag: 'section', bgLight: light, parentBgLight: [255, 255, 255, 1] }) }];
+  const out = T.buildMapping(model, rows, { separate: false, canvas: false }).mapping['bg|68,183,139,1'];
+  const lo = M.rgbToOklab(out)[0];
+  const li = M.rgbToOklab(light)[0];
+  assert.ok(lo >= li - 0.2 - 1e-3 && lo <= li, `L ${lo} vs light ${li}`);
+});

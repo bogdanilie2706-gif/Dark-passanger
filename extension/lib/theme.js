@@ -142,8 +142,12 @@
   const ACCENT_BAR_AREA = 0.005;
   const ACCENT_DARKEN = 0.08;
   const ACCENT_FLOOR_L = 0.32;
+  // An accent surface is never darkened by more than this (4.50, owner twice on Django's
+  // 'Documentation' band, light L 0.71: the model put it at 0.40 and the bar step at the floor 0.32;
+  // Django's own dark theme keeps it at 0.53, Dark Reader at 0.57).
+  const ACCENT_MAX_DROP = 0.2;
   const ACCENT_MIN_C = 0.09; // muted decorative tints (joshwcomeau clouds/footer, C ~0.07) are not accents
-  const MAPPING_REV = 11; // 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
+  const MAPPING_REV = 12; // 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -239,7 +243,7 @@
           const area = bigArea.get(k) || 0;
           let La = Math.min(L, ll[0]);
           if (area >= ACCENT_BAR_AREA) La = Math.max(ACCENT_FLOOR_L, La - ACCENT_DARKEN);
-          L = La;
+          L = Math.max(La, ll[0] - ACCENT_MAX_DROP);
         }
         mapping[k] = oklchClamp(L, lc, Math.atan2(ll[2], ll[1]));
       } else {
