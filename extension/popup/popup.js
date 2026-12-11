@@ -33,6 +33,11 @@
     saveGlobal();
   });
 
+  // Dark PDFs (7.3): own key, so switching it never re-themes open pages.
+  const pdfBox = document.getElementById('darkPdfs');
+  pdfBox.checked = (await browser.storage.local.get('darkPdfs')).darkPdfs !== false;
+  pdfBox.addEventListener('change', () => browser.storage.local.set({ darkPdfs: pdfBox.checked }));
+
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   let host = null;
   try {

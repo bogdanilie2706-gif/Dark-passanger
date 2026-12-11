@@ -11,10 +11,10 @@
       "data_collection_permissions": { "required": ["none"] }
     }
   },
-  "permissions": ["storage", "alarms", "tabs"],
+  "permissions": ["storage", "alarms", "tabs", "webRequest", "webRequestBlocking"],
   "host_permissions": ["<all_urls>"],
   "background": {
-    "scripts": ["lib/storage.js", "lib/csscolor.js", "lib/model.js", "lib/theme.js", "background.js"]
+    "scripts": ["lib/storage.js", "lib/csscolor.js", "lib/model.js", "lib/theme.js", "lib/pdfroute.js", "background.js"]
   },
   "content_scripts": [
     {
@@ -24,6 +24,9 @@
       "all_frames": true,
       "match_about_blank": true
     }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["pdf/viewer.html"], "matches": ["<all_urls>"] }
   ],
   "action": {
     "default_popup": "popup/popup.html",

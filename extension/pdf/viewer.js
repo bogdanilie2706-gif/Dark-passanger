@@ -148,6 +148,16 @@ document.addEventListener('keydown', (e) => {
 
 async function main() {
   const file = new URLSearchParams(location.search).get('file');
+  // 7.3: back to Firefox's viewer for this one load (the background lets it through once).
+  $('original').addEventListener('click', async () => {
+    if (!file || !/^https?:/i.test(file)) return;
+    try {
+      await browser.runtime.sendMessage({ type: 'dp-pdf-bypass', url: file });
+    } catch (e) {
+      // Not an extension context (tests): just navigate.
+    }
+    location.href = file;
+  });
   if (!file) return showError('No PDF given (?file=<url>).');
   let url;
   try {

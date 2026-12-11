@@ -1,4 +1,4 @@
-/* global DPStorage, DPTheme, browser */
+/* global DPStorage, DPTheme, DPPdfRoute, browser */
 'use strict';
 
 const ALARM = 'dp-cleanup';
@@ -59,8 +59,25 @@ browser.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === ALARM) cleanup();
 });
 
+// Dark PDFs (7.3): top-level PDF responses open in our viewer (off switch in the popup).
+const PDF_VIEWER = browser.runtime.getURL('pdf/viewer.html');
+const pdfBypass = new Set(); // PDFs the reader chose to open in Firefox's own viewer (used once)
+let darkPdfs = true;
+browser.storage.local.get('darkPdfs').then((r) => { darkPdfs = r.darkPdfs !== false; }, () => {});
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.darkPdfs) darkPdfs = changes.darkPdfs.newValue !== false;
+});
+browser.webRequest.onHeadersReceived.addListener((details) => {
+  const to = DPPdfRoute.pdfRedirect(details, { enabled: darkPdfs, bypass: pdfBypass, viewer: PDF_VIEWER });
+  return to ? { redirectUrl: to } : undefined;
+}, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] }, ['blocking', 'responseHeaders']);
+
 browser.runtime.onMessage.addListener((msg) => {
   if (!msg) return undefined;
+  if (msg.type === 'dp-pdf-bypass' && typeof msg.url === 'string' && /^https?:/i.test(msg.url)) {
+    pdfBypass.add(msg.url);
+    return Promise.resolve(true);
+  }
   if (msg.type === 'dp-build-mapping') {
     return loadModel().then((model) => {
       const { rows, ...rest } = DPTheme.buildMapping(model, msg.rows || []);
