@@ -168,6 +168,9 @@
       } catch (e) {
         // ignore
       }
+      // 4.65: logos drawn as CSS backgrounds (and their rescans) are only found by the icon pass;
+      // cached visits start here and never ran it.
+      DPApply.applyIconRules(document, window).catch(() => {});
     });
   }
 
