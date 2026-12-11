@@ -1,5 +1,7 @@
 // End-to-end check of the extension's PDF viewer (Phase 7) in the system Firefox.
-// Usage: node pdf-check.js [--ext dir] [--out dir]
+// Usage: node pdf-check.js [--ext dir] [--out dir] [--report [dir]]
+// --report: also write original/dark page shots of the test PDFs for the owner report (7.6),
+//   one folder per PDF in out/report (pdf-<name>/light.png, dp.png, meta.json), read by report.js.
 // Serves out/pdfs (make-test-pdfs.mjs) on 127.0.0.1, opens pdf/viewer.html?file=..., checks that
 // every test PDF renders, page navigation (button + keyboard) and zoom work, and saves screenshots
 // to out/pdf-viewer/<name>-p<page>.png.
@@ -21,6 +23,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--ext') o.ext = path.resolve(argv[++i]);
     else if (argv[i] === '--out') o.out = path.resolve(argv[++i]);
+    else if (argv[i] === '--report') o.report = argv[i + 1] && !argv[i + 1].startsWith('--') ? path.resolve(argv[++i]) : path.join(__dirname, 'out', 'report');
     else throw new Error(`Unknown option: ${argv[i]}`);
   }
   return o;
@@ -294,6 +297,22 @@ async function main() {
     await open(page, base, viewer('missing.pdf'));
     const s = await waitRendered(page, null, 8000);
     check(!!s.error, `missing file shows an error (${s.error})`);
+
+    if (opts.report) {
+      console.log('report shots');
+      for (const [name, label, pg] of [['text', 'Body text, headings, a blue link line', 1], ['chart', 'Colored bar chart, legend and a gray table', 1], ['image', 'A photo, a caption and a small dark icon', 1]]) {
+        const dir = path.join(opts.report, `pdf-${name}`);
+        await mkdir(dir, { recursive: true });
+        await open(page, base, viewer(`${name}.pdf`));
+        let r = await waitRendered(page, `${pg}@1`);
+        await bounded(page.screenshot({ path: path.join(dir, 'dp.png') }));
+        await page.click('#mode');
+        for (let t = 0; t < 50 && r.dark !== '0'; t++) { await sleep(100); r = await waitRendered(page, `${pg}@1`); }
+        await bounded(page.screenshot({ path: path.join(dir, 'light.png') }));
+        await writeFile(path.join(dir, 'meta.json'), JSON.stringify({ group: 'pdf', url: '', label: `Test PDF ${name}.pdf: ${label}`, applied: true }));
+        check(r.dark === '0', `report shots for ${name}.pdf (light + dark)`);
+      }
+    }
 
     // 7.5 edge cases.
     console.log('edge cases');
