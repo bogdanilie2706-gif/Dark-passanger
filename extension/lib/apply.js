@@ -419,6 +419,8 @@
 
     const defaultBg = map('bg', { r: 255, g: 255, b: 255, a: 1 }, {});
     const jobs = [];
+    const jobOf = new Map(); // element -> its writes array in jobs
+    const stacks = []; // text drawn with a contrast blend over a copy of itself (4.47)
     const pseudoJobs = [];
     let bgImagesRemoved = 0;
     let gradientsMapped = 0;
@@ -697,7 +699,8 @@
             }
             writes.push(['color-scheme', 'dark']);
           }
-          if (writes.length) jobs.push([el, writes, hasTransition(cs)]);
+          if (writes.length) { jobs.push([el, writes, hasTransition(cs)]); jobOf.set(el, writes); }
+          if (STACK_BLENDS.has(cs.mixBlendMode) && el.parentElement && (el.textContent || '').trim()) stacks.push([el, cs.mixBlendMode]);
 
           for (const pseudo of ['::before', '::after']) {
             const ps = win.getComputedStyle(el, pseudo);
@@ -755,6 +758,38 @@
       } finally {
         if (blanket) blanket.media = blanketMedia;
         for (const ps of pseudoSheets) ps.disabled = false;
+      }
+
+      // Stacked text copies (4.47, stripe.com hero): an overlay copy with hard-light/overlay over a
+      // plain copy of the same text blends to a third color (yellow + 50% blue -> gray on white).
+      // Mapped one by one they give a new color (green). Element by element (both copies have the
+      // same tree), the overlay gets the mapped light-page blend and a normal blend mode, and the
+      // copy below goes transparent where the overlay paints.
+      for (const [top, mode] of stacks) {
+        const text = top.textContent.trim();
+        const under = Array.from(top.parentElement.children).find((b) => b !== top && b.textContent.trim() === text && st.textColor.has(b));
+        if (!under) continue;
+        const tl = [top, ...top.querySelectorAll('*')];
+        const ul = [under, ...under.querySelectorAll('*')];
+        if (tl.length !== ul.length) continue;
+        const pageLight = originalParentBg(st, win, top);
+        const setProp = (el, prop, value) => {
+          let w = jobOf.get(el);
+          if (!w) { w = []; jobs.push([el, w, false]); jobOf.set(el, w); }
+          const i = w.findIndex((x) => x[0] === prop);
+          if (i >= 0) w[i] = [prop, value]; else w.push([prop, value]);
+        };
+        for (let i = 0; i < tl.length; i++) {
+          const tc = Color.parse(st.textColor.get(tl[i]) || '');
+          const uc = Color.parse(st.textColor.get(ul[i]) || '');
+          if (!tc || tc.a === 0 || !uc) continue; // the overlay paints nothing here: the copy below shows
+          const backdrop = blendStack(pageLight, uc, 'normal'); // the copy's color over the light page
+          const blended = blendStack(backdrop, tc, mode);
+          const m = mapCached('text', Color.toCss(blended), blended, st.effBg.get(under) || defaultBg, false);
+          setProp(tl[i], 'color', m.css);
+          setProp(ul[i], 'color', 'transparent');
+        }
+        setProp(top, 'mix-blend-mode', 'normal');
       }
 
       // Pass 2: write.
@@ -1379,6 +1414,21 @@
     return Color.contrast(light, label) >= 4.5;
   }
 
+  const STACK_BLENDS = new Set(['hard-light', 'overlay']);
+
+  /** Pure: what a text color `top` (with alpha) drawn with `mode` over `under` looks like. */
+  function blendStack(under, top, mode) {
+    const a = top.a === undefined ? 1 : top.a;
+    const ch = (d, s) => {
+      d /= 255;
+      s /= 255;
+      const hard = (b, src) => (src <= 0.5 ? b * 2 * src : 1 - (1 - b) * (1 - (2 * src - 1)));
+      const r = mode === 'overlay' ? hard(s, d) : mode === 'normal' ? s : hard(d, s);
+      return Math.round(255 * ((1 - a) * d + a * r));
+    };
+    return { r: ch(under.r, top.r), g: ch(under.g, top.g), b: ch(under.b, top.b), a: 1 };
+  }
+
   // On a dark page the darkening blend modes act like their lightening twins did on the light page.
   const DARK_BLEND = { multiply: 'screen', darken: 'lighten', 'color-burn': 'color-dodge' };
 
@@ -1670,7 +1720,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 

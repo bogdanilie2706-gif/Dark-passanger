@@ -32,3 +32,13 @@ test('a vivid yellow button with a black label is kept; white-label or pale butt
   assert.equal(keepsBrightCta({ r: 243, g: 168, b: 30, a: 0.5 }, black), false); // translucent
 });
 
+
+test('blendStack: stripe hero copies (yellow under 50% blue, hard-light) blend to the gray seen on white (4.47)', () => {
+  const { blendStack } = require('../lib/apply.js');
+  const out = blendStack({ r: 221, g: 214, b: 0, a: 1 }, { r: 0, g: 14, b: 255, a: 0.5 }, 'hard-light');
+  const o = Color.rgbToOklch(out);
+  assert.ok(o.c < 0.04, `near gray, chroma ${o.c}`);
+  assert.ok(o.l > 0.5 && o.l < 0.65, `mid gray, L ${o.l}`);
+  assert.deepStrictEqual(blendStack({ r: 255, g: 255, b: 255, a: 1 }, { r: 10, g: 20, b: 30, a: 1 }, 'normal'), { r: 10, g: 20, b: 30, a: 1 });
+  assert.deepStrictEqual(blendStack({ r: 200, g: 100, b: 50, a: 1 }, { r: 0, g: 0, b: 0, a: 0 }, 'overlay'), { r: 200, g: 100, b: 50, a: 1 });
+});
