@@ -703,6 +703,17 @@
             }
             if (decls.length || el.hasAttribute('data-dp-id')) pseudoJobs.push([el, pseudo, decls]);
           }
+          if ((el.localName === 'input' || el.localName === 'textarea') && el.placeholder) {
+            // ::placeholder keeps its own color (django's dark green on our dark input, 4.43):
+            // map it as text on the input's mapped background.
+            const pp = win.getComputedStyle(el, '::placeholder');
+            const pc = Color.parse(pp.color);
+            if (pc && pc.a > 0) {
+              const m = mapCached('text', pp.color, pc, bgEff);
+              const decls = m.same ? [] : [['color', m.css]];
+              if (decls.length || el.hasAttribute('data-dp-id')) pseudoJobs.push([el, '::placeholder', decls]);
+            }
+          }
         }
       } finally {
         if (blanket) blanket.media = blanketMedia;
