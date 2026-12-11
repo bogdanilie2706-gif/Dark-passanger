@@ -88,3 +88,19 @@ test('isFlatGraphic: a logo on white is flat, a noisy photo is not (7.11)', () =
   for (let i = 0; i < photo.length; i += 4) { photo[i] = (i * 7) % 256; photo[i + 1] = (i * 13) % 256; photo[i + 2] = (i * 29) % 256; photo[i + 3] = 255; }
   assert.equal(D.isFlatGraphic(photo, w, h, [0, 0, w, h]), false);
 });
+
+test('fillRects: filled paths give their box in page space; strokes and clips do not (7.12)', () => {
+  const OPS = { save: 10, restore: 11, transform: 12, constructPath: 91, fill: 22, eoFill: 23, stroke: 20, endPath: 28, paintFormXObjectBegin: 74, paintFormXObjectEnd: 75 };
+  const fnArray = [OPS.transform, OPS.constructPath, OPS.constructPath, OPS.constructPath, OPS.save, OPS.transform, OPS.constructPath, OPS.restore];
+  const argsArray = [[2, 0, 0, 2, 0, 0], [OPS.fill, [], [0, 0, 10, 5]], [OPS.stroke, [], [0, 0, 99, 99]], [OPS.endPath, [], [0, 0, 99, 99]], null, [1, 0, 0, 1, 5, 5], [OPS.eoFill, [], [0, 0, 1, 1]], null];
+  assert.deepStrictEqual(D.fillRects({ fnArray, argsArray }, OPS), [[0, 0, 20, 10], [10, 10, 12, 12]]);
+});
+
+test('darkShare: share of a box darker than a lightness', () => {
+  const w = 10;
+  const h = 10;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < data.length; i += 4) { const v = (i / 4) % w < 9 ? 20 : 255; data[i] = data[i + 1] = v; data[i + 2] = 120; data[i + 3] = 255; }
+  assert.ok(Math.abs(D.darkShare(data, w, h, [0, 0, w, h], 0.45) - 0.9) < 1e-9);
+  assert.equal(D.darkShare(data, w, h, [9, 0, 10, 10], 0.45), 0);
+});

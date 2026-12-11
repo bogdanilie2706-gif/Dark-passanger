@@ -201,11 +201,12 @@ window.addEventListener('afterprint', () => {
 // Map every pixel outside the page's images to the dark palette (hue kept, lightness inverted).
 const SHADING_MIN_AREA = 0.05; // of the page
 const SHADING_DARK_L = 0.45; // mean OKLab L below this: the panel is already dark
+const FILL_DARK_SHARE = 0.85; // a flat fill is kept when this share of it is darker than SHADING_DARK_L
 async function darken(page, viewport, ratio, id) {
   const n = page.pageNumber;
   if (!state.rects.has(n)) {
     const ops = await page.getOperatorList();
-    state.rects.set(n, { images: DPPdfDark.imageRects(ops, pdfjsLib.OPS), shadings: DPPdfDark.shadingRects(ops, pdfjsLib.OPS) });
+    state.rects.set(n, { images: DPPdfDark.imageRects(ops, pdfjsLib.OPS), shadings: DPPdfDark.shadingRects(ops, pdfjsLib.OPS), fills: DPPdfDark.fillRects(ops, pdfjsLib.OPS) });
   }
   if (id !== state.renderId) return false; // a newer render took over the canvas
   const t = viewport.transform;
@@ -215,7 +216,7 @@ async function darken(page, viewport, ratio, id) {
     const [x1, y1] = pt(r[2], r[3]);
     return [Math.min(x0, x1) * ratio, Math.min(y0, y1) * ratio, Math.max(x0, x1) * ratio, Math.max(y0, y1) * ratio];
   };
-  const { images, shadings } = state.rects.get(n);
+  const { images, shadings, fills = [] } = state.rects.get(n);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
   // Photos stay as they are; flat graphics on white (logos, icons, diagrams) are darkened (7.11).
@@ -243,6 +244,20 @@ async function darken(page, viewport, ratio, id) {
     darkShadings++;
   }
   root.dataset.darkShadings = darkShadings;
+  // Big flat fills that are already dark (a slide's deep blue background) stay too, with their
+  // white text (7.12); a dark fill mostly covered by light cards later is not kept (FILL_DARK_SHARE).
+  let darkFills = 0;
+  for (const r of fills.map(toPx)) {
+    const area = (r[2] - r[0]) * (r[3] - r[1]);
+    if (area < SHADING_MIN_AREA * pageArea) continue;
+    if (skip.some((s) => s[0] <= r[0] && s[1] <= r[1] && s[2] >= r[2] && s[3] >= r[3])) continue;
+    if (DPPdfDark.darkShare(img.data, canvas.width, canvas.height, r, SHADING_DARK_L) < FILL_DARK_SHARE) continue;
+    const lab = DPPdfDark.meanLab(img.data, canvas.width, canvas.height, r);
+    if (lab) { for (let i = 0; i < 3; i++) tone[i] += lab[i] * area; toneW += area; }
+    skip.push(r);
+    darkFills++;
+  }
+  root.dataset.darkFills = darkFills;
   const paper = toneW ? [Math.min(0.32, Math.max(DPPdfDark.PAGE_L - 0.05, tone[0] / toneW)), tone[1] / toneW, tone[2] / toneW] : undefined;
   DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip, paper);
   ctx.putImageData(img, 0, 0);

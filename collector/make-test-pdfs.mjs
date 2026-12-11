@@ -134,6 +134,49 @@ async function imagePdf() {
   return doc.save();
 }
 
+// 7.12 (owner: "PowerPoint presentations in PDF, clever designs that might break the algorithms"):
+// a designed slide deck. 1: full-bleed deep blue slide with white text; 2: light slide with a colored
+// title band and a colored callout with white text; 3: white text on a full-slide photo with a dark
+// translucent overlay; 4: overlapping translucent circles with labels on a pale tint.
+async function slidesPdf() {
+  const doc = await PDFDocument.create();
+  doc.setTitle('Dark Passenger test: designed slides');
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const W = 960;
+  const H = 540;
+  const white = rgb(1, 1, 1);
+  let p = doc.addPage([W, H]);
+  p.drawRectangle({ x: 0, y: 0, width: W, height: H, color: rgb(0.06, 0.16, 0.42) });
+  p.drawRectangle({ x: 0, y: 0, width: 18, height: H, color: rgb(0.98, 0.72, 0.1) });
+  p.drawText('Quarterly review', { x: 70, y: 330, size: 54, font: bold, color: white });
+  p.drawText('A full-bleed dark slide: it is already dark, keep it as designed', { x: 72, y: 280, size: 20, font, color: rgb(0.8, 0.86, 1) });
+  p = doc.addPage([W, H]);
+  p.drawRectangle({ x: 0, y: H - 90, width: W, height: 90, color: rgb(0.85, 0.2, 0.25) });
+  p.drawText('Colored title band', { x: 50, y: H - 62, size: 34, font: bold, color: white });
+  p.drawText('Body text on white paper, with a callout box on the right.', { x: 50, y: 360, size: 20, font, color: rgb(0.15, 0.15, 0.15) });
+  p.drawRectangle({ x: 600, y: 140, width: 300, height: 220, color: rgb(0.12, 0.55, 0.35) });
+  p.drawText('Callout:', { x: 625, y: 320, size: 22, font: bold, color: white });
+  p.drawText('white text on green', { x: 625, y: 285, size: 20, font, color: white });
+  const photo = await doc.embedPng(encodePng(320, 180, (x, y) => [
+    Math.round(120 + 100 * Math.sin(x / 30)), Math.round(90 + 80 * (y / 179)), Math.round(60 + 140 * (x / 319)),
+  ]));
+  p = doc.addPage([W, H]);
+  p.drawImage(photo, { x: 0, y: 0, width: W, height: H });
+  p.drawRectangle({ x: 0, y: 0, width: W, height: 200, color: rgb(0, 0, 0), opacity: 0.55 });
+  p.drawText('White text over a photo', { x: 50, y: 110, size: 44, font: bold, color: white });
+  p.drawText('on a translucent dark strip: both must stay as they are', { x: 52, y: 70, size: 20, font, color: rgb(0.9, 0.9, 0.9) });
+  p = doc.addPage([W, H]);
+  p.drawRectangle({ x: 0, y: 0, width: W, height: H, color: rgb(0.95, 0.96, 1) });
+  p.drawText('Overlapping shapes', { x: 50, y: 470, size: 34, font: bold, color: rgb(0.1, 0.1, 0.2) });
+  const circles = [[380, 260, rgb(0.9, 0.3, 0.3)], [520, 260, rgb(0.2, 0.5, 0.9)], [450, 150, rgb(0.95, 0.75, 0.1)]];
+  for (const [x, y, c] of circles) p.drawCircle({ x, y, size: 120, color: c, opacity: 0.55 });
+  p.drawText('Design', { x: 300, y: 300, size: 18, font: bold, color: rgb(0.1, 0.1, 0.1) });
+  p.drawText('Code', { x: 560, y: 300, size: 18, font: bold, color: rgb(0.1, 0.1, 0.1) });
+  p.drawText('Data', { x: 430, y: 90, size: 18, font: bold, color: rgb(0.1, 0.1, 0.1) });
+  return doc.save();
+}
+
 async function bigPdf() {
   const doc = await PDFDocument.create();
   doc.setTitle('Dark Passenger test: 100 pages');
@@ -165,7 +208,7 @@ async function lockedPdf() {
 async function main() {
   const out = path.resolve(process.argv[2] || path.join(__dirname, 'out', 'pdfs'));
   await mkdir(out, { recursive: true });
-  for (const [name, make] of [['text.pdf', textPdf], ['chart.pdf', chartPdf], ['image.pdf', imagePdf], ['big.pdf', bigPdf], ['locked.pdf', lockedPdf]]) {
+  for (const [name, make] of [['text.pdf', textPdf], ['chart.pdf', chartPdf], ['image.pdf', imagePdf], ['slides.pdf', slidesPdf], ['big.pdf', bigPdf], ['locked.pdf', lockedPdf]]) {
     const bytes = await make();
     await writeFile(path.join(out, name), bytes);
     console.log(`${name}  ${bytes.length} bytes`);

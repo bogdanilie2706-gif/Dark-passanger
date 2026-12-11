@@ -204,11 +204,12 @@ async function main() {
     // Report shots (7.6, 0.4i): test PDFs and the owner's PDFs, original vs dark viewer.
     const reportShots = async () => {
       console.log('report shots');
-      for (const [name, label, pg] of [['text', 'Body text, headings, a blue link line', 1], ['chart', 'Colored bar chart, legend and a gray table', 1], ['image', 'A photo, a caption and a small dark icon', 1]]) {
-        const dir = path.join(opts.report, `pdf-${name}`);
+      for (const [name, label, pg] of [['text', 'Body text, headings, a blue link line', 1], ['chart', 'Colored bar chart, legend and a gray table', 1], ['image', 'A photo, a caption and a small dark icon', 1], ['slides', 'Designed slides (7.12): full-bleed dark slide, colored band + callout, text over a photo, translucent shapes', 1], ['slides', 'Designed slides, page 2: colored title band and callout', 2], ['slides', 'Designed slides, page 3: white text over a photo', 3], ['slides', 'Designed slides, page 4: overlapping translucent circles', 4]]) {
+        const dir = path.join(opts.report, `pdf-${name}${pg > 1 ? '-p' + pg : ''}`);
         await mkdir(dir, { recursive: true });
         await open(page, base, viewer(`${name}.pdf`));
-        let r = await waitRendered(page, `${pg}@1`);
+        let r = await waitRendered(page, '1@1');
+        for (let k = 2; k <= pg; k++) { await page.click('#next'); r = await waitRendered(page, `${k}@1`); }
         await bounded(page.screenshot({ path: path.join(dir, 'dp.png') }));
         await page.click('#mode');
         for (let t = 0; t < 50 && r.dark !== '0'; t++) { await sleep(100); r = await waitRendered(page, `${pg}@1`); }
