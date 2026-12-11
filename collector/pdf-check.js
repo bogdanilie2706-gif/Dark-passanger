@@ -14,6 +14,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXT_ID = 'dark-passenger@local';
 const EXT_UUID = '5d1c3e2a-7b9f-4c61-9d0e-2f8a6b4c1e37'; // fixed internal UUID for the test profile
 const PDF_DIR = path.join(__dirname, 'out', 'pdfs');
+const DL_DIR = path.join(os.tmpdir(), 'dp-pdf-downloads');
 
 function parseArgs(argv) {
   const o = { ext: path.join(__dirname, '..', 'extension'), out: path.join(__dirname, 'out', 'pdf-viewer') };
@@ -143,6 +144,8 @@ async function main() {
     throw new Error('test PDFs missing: run `node make-test-pdfs.mjs` in collector/');
   }
   await mkdir(opts.out, { recursive: true });
+  await rm(DL_DIR, { recursive: true, force: true });
+  await mkdir(DL_DIR, { recursive: true });
   const server = await serve(PDF_DIR);
   const base = `http://127.0.0.1:${server.address().port}/`;
   const { default: puppeteer } = await import('puppeteer-core');
@@ -152,7 +155,14 @@ async function main() {
     headless: true,
     // Scripting and screenshots of moz-extension:// pages need this in the (throwaway) test browser.
     env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' },
-    extraPrefsFirefox: { 'extensions.webextensions.uuids': JSON.stringify({ [EXT_ID]: EXT_UUID }) },
+    extraPrefsFirefox: {
+      'extensions.webextensions.uuids': JSON.stringify({ [EXT_ID]: EXT_UUID }),
+      // "Save" lands in a throwaway folder, without asking.
+      'browser.download.folderList': 2,
+      'browser.download.dir': DL_DIR,
+      'browser.download.useDownloadDir': true,
+      'browser.download.always_ask_before_handling_new_types': false,
+    },
   });
   let failed = false;
   let extDir = null;
@@ -221,6 +231,65 @@ async function main() {
     const hd = await bounded(page.evaluate(HASH, photo.map((v) => v * id.ratio)));
     await bounded(page.screenshot({ path: path.join(opts.out, 'image-dark.png') }));
     check(hl === hd && id.images === '1', `image: photo pixels identical (${hl} vs ${hd}, images ${id.images}), page ${id.bg}`);
+
+    // 7.4 viewer basics on text.pdf.
+    console.log('basics');
+    await open(page, base, viewer('text.pdf'));
+    let b = await waitRendered(page, '1@1');
+    const sel = await bounded(page.evaluate(() => {
+      const box = document.getElementById('text');
+      const r = document.createRange();
+      r.selectNodeContents(box);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+      return { spans: box.querySelectorAll('span').length, text: getSelection().toString() };
+    }));
+    check(sel.spans > 10 && sel.text.includes('Chapter 1') && sel.text.includes('contrast'), `text layer: ${sel.spans} pieces, selection copies "${sel.text.slice(0, 30).replace(/\s+/g, ' ')}…"`);
+    await bounded(page.evaluate(() => getSelection().removeAllRanges()));
+    await page.keyboard.down('Control');
+    await page.keyboard.press('f');
+    await page.keyboard.up('Control');
+    const focused = await bounded(page.evaluate(() => document.activeElement && document.activeElement.id));
+    check(focused === 'find', `Ctrl+F focuses the search box (${focused})`);
+    await page.keyboard.type('Chapter 4');
+    b = await waitRendered(page, '4@1');
+    check(b.rendered === '4@1' && Number(b.hits) >= 1, `search "Chapter 4" -> page 4, ${b.hits} highlighted`);
+    await bounded(page.evaluate(() => { const f = document.getElementById('find'); f.value = 'Chapter'; f.blur(); }));
+    await page.click('#findNext');
+    b = await waitRendered(page, '5@1');
+    check(b.rendered === '5@1', `next match -> page 5 (${b.rendered})`);
+    await page.click('#findPrev');
+    b = await waitRendered(page, '4@1');
+    check(b.rendered === '4@1', `previous match -> page 4 (${b.rendered})`);
+    await page.keyboard.press('End');
+    b = await waitRendered(page, '6@1');
+    check(b.rendered === '6@1', `End -> last page (${b.rendered})`);
+    await page.keyboard.press('Home');
+    b = await waitRendered(page, '1@1');
+    check(b.rendered === '1@1', `Home -> first page (${b.rendered})`);
+    await page.click('#mode');
+    b = await waitRendered(page, '1@1');
+    check(b.dark === '0', `light/dark switch -> original page (dark=${b.dark})`);
+    await page.click('#mode');
+    b = await waitRendered(page, '1@1');
+    check(b.dark === '1', `... and back to dark (dark=${b.dark})`);
+    const orig = await readFile(path.join(PDF_DIR, 'text.pdf'));
+    await page.click('#download');
+    let saved = null;
+    for (let t = 0; t < 50 && !saved; t++) {
+      await sleep(200);
+      saved = await readFile(path.join(DL_DIR, 'text.pdf')).catch(() => null);
+    }
+    check(saved && saved.equals(orig), `Save writes the original file (${saved ? saved.length : 'no file'} vs ${orig.length} bytes)`);
+    await bounded(page.evaluate(() => { window.print = () => { document.documentElement.dataset.printed = '1'; }; }));
+    await page.click('#print');
+    let pr = {};
+    for (let t = 0; t < 150 && pr.printed !== '1'; t++) {
+      await sleep(200);
+      pr = await bounded(page.evaluate(() => ({ ...document.documentElement.dataset, printing: document.documentElement.classList.contains('printing') })));
+    }
+    check(pr.printed === '1' && pr.printPages === '6' && pr.printing, `Print renders the 6 original pages for printing (${pr.printPages} in ${pr.printMs} ms)`);
+    await bounded(page.evaluate(() => window.dispatchEvent(new Event('afterprint'))));
 
     await open(page, base, viewer('missing.pdf'));
     const s = await waitRendered(page, null, 8000);

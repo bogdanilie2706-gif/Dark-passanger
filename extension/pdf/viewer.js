@@ -1,7 +1,9 @@
 // Dark Passenger PDF viewer: renders ?file=<url> with the bundled PDF.js (7.1), one page at a
 // time with page navigation and zoom; pages are darkened after rendering (7.2, ?dark=0 = light).
+// 7.4: text layer (select/copy), search across pages, save/print the original file, keyboard keys.
 import * as pdfjsLib from './vendor/pdf.min.mjs';
 import './darken.js'; /* global DPPdfDark */
+import './search.js'; /* global DPPdfSearch */
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('./vendor/pdf.worker.min.mjs', import.meta.url).href;
 
@@ -13,6 +15,9 @@ const state = {
   dark: new URLSearchParams(location.search).get('dark') !== '0',
   rects: new Map(), // page number -> image rectangles (PDF user space)
   renderId: 0,
+  textLayer: null,
+  texts: null, // promise of every page's text, for search
+  fileName: 'document.pdf',
 };
 const root = document.documentElement;
 
@@ -61,6 +66,7 @@ async function render() {
     await task.promise;
     if (state.dark && !(await darken(page, viewport, ratio, id))) return;
     if (id !== state.renderId) return;
+    if (!(await renderText(page, viewport, id))) return;
     root.dataset.rendered = `${state.page}@${state.scale}`;
   } catch (e) {
     if (e && e.name === 'RenderingCancelledException') return;
@@ -69,6 +75,127 @@ async function render() {
     if (state.task === task) state.task = null;
   }
 }
+
+// Invisible text over the canvas: selection, copy and the browser's own find work on it.
+async function renderText(page, viewport, id) {
+  if (state.textLayer) state.textLayer.cancel();
+  const box = $('text');
+  box.replaceChildren();
+  $('pageBox').style.setProperty('--total-scale-factor', String(viewport.scale));
+  const layer = new pdfjsLib.TextLayer({ textContentSource: page.streamTextContent(), container: box, viewport });
+  state.textLayer = layer;
+  try {
+    await layer.render();
+  } catch (e) {
+    if (id !== state.renderId) return false;
+    // A page without usable text still shows; only selection and search are missing.
+  }
+  if (id !== state.renderId) return false;
+  const end = document.createElement('div');
+  end.className = 'endOfContent';
+  box.append(end);
+  markHits();
+  return true;
+}
+
+// Highlight the text-layer pieces that contain the search text.
+function markHits() {
+  const q = $('find').value;
+  let hits = 0;
+  for (const span of $('text').querySelectorAll('span')) {
+    const hit = !!q.trim() && DPPdfSearch.countIn(span.textContent, q) > 0;
+    span.classList.toggle('hit', hit);
+    if (hit) hits++;
+  }
+  root.dataset.hits = hits;
+}
+
+function allTexts() {
+  if (!state.texts) {
+    const pdf = state.pdf;
+    state.texts = Promise.all(Array.from({ length: pdf.numPages }, (_, i) =>
+      pdf.getPage(i + 1).then((p) => p.getTextContent()).then(DPPdfSearch.pageText, () => '')));
+  }
+  return state.texts;
+}
+
+async function find(dir, includeFrom) {
+  const q = $('find').value;
+  const info = $('findInfo');
+  if (!state.pdf || !q.trim()) {
+    info.textContent = '';
+    root.dataset.found = '';
+    markHits();
+    return;
+  }
+  const texts = await allTexts();
+  if (q !== $('find').value) return; // typed on meanwhile
+  const p = DPPdfSearch.findPage(texts, q, state.page, dir, includeFrom);
+  root.dataset.found = p;
+  if (!p) {
+    info.textContent = 'No matches';
+    markHits();
+    return;
+  }
+  const total = texts.reduce((n, t) => n + DPPdfSearch.countIn(t, q), 0);
+  info.textContent = `p. ${p} · ${total} in all`;
+  if (p !== state.page) goTo(p);
+  else markHits();
+}
+
+// Save the original bytes (what was downloaded, not the dark rendering).
+async function download() {
+  if (!state.pdf) return;
+  const data = await state.pdf.getData();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'application/pdf' }));
+  a.download = state.fileName;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  root.dataset.saved = data.length;
+}
+
+// Print the original (light) pages: rendered into images that only the print view shows.
+const PRINT_SCALE = 1.5;
+async function printPdf() {
+  if (!state.pdf || root.classList.contains('printing')) return;
+  const btn = $('print');
+  btn.disabled = true;
+  const out = $('printPages');
+  out.replaceChildren();
+  const t0 = performance.now();
+  try {
+    for (let n = 1; n <= state.pdf.numPages; n++) {
+      btn.textContent = `Print ${n}/${state.pdf.numPages}`;
+      const page = await state.pdf.getPage(n);
+      const vp = page.getViewport({ scale: PRINT_SCALE });
+      const c = document.createElement('canvas');
+      c.width = Math.floor(vp.width);
+      c.height = Math.floor(vp.height);
+      await page.render({ canvas: c, canvasContext: c.getContext('2d'), viewport: vp, intent: 'print' }).promise; // print intent: no rAF pacing (display intent took ~2.6 s/page)
+      const blob = await new Promise((r) => c.toBlob(r));
+      const img = new Image();
+      img.src = URL.createObjectURL(blob);
+      await img.decode().catch(() => {});
+      out.append(img);
+    }
+    root.dataset.printPages = out.children.length;
+    root.dataset.printMs = Math.round(performance.now() - t0);
+    root.classList.add('printing');
+    window.print();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Print';
+  }
+}
+window.addEventListener('afterprint', () => {
+  if (!root.classList.contains('printing')) return;
+  root.classList.remove('printing');
+  for (const img of $('printPages').querySelectorAll('img')) URL.revokeObjectURL(img.src);
+  $('printPages').replaceChildren();
+});
 
 // Map every pixel outside the page's images to the dark palette (hue kept, lightness inverted).
 async function darken(page, viewport, ratio, id) {
@@ -135,11 +262,45 @@ $('mode').addEventListener('click', () => {
   applyMode();
   render().catch((e) => showError(String(e && e.message)));
 });
+let findTimer = null;
+$('find').addEventListener('input', () => {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(() => find(1, true).catch(() => {}), 250);
+});
+$('find').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    find(e.shiftKey ? -1 : 1, false).catch(() => {});
+  } else if (e.key === 'Escape') {
+    $('find').value = '';
+    find(1, true).catch(() => {});
+    $('find').blur();
+  }
+});
+$('findNext').addEventListener('click', () => find(1, false).catch(() => {}));
+$('findPrev').addEventListener('click', () => find(-1, false).catch(() => {}));
+$('download').addEventListener('click', () => download().catch((e) => showError(String(e && e.message))));
+$('print').addEventListener('click', () => printPdf().catch((e) => showError(String(e && e.message))));
 applyMode();
 document.addEventListener('keydown', (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && !e.altKey && !e.shiftKey) {
+    const k = e.key.toLowerCase();
+    if (k === 'f') {
+      $('find').focus();
+      $('find').select();
+    } else if (k === 's') download().catch((err) => showError(String(err && err.message)));
+    else if (k === 'p') printPdf().catch((err) => showError(String(err && err.message)));
+    else return;
+    e.preventDefault();
+    return;
+  }
+  if (mod || e.altKey) return;
   if (e.target && e.target.localName === 'input') return;
   if (e.key === 'ArrowRight' || e.key === 'PageDown') goTo(state.page + 1);
   else if (e.key === 'ArrowLeft' || e.key === 'PageUp') goTo(state.page - 1);
+  else if (e.key === 'Home') goTo(1);
+  else if (e.key === 'End' && state.pdf) goTo(state.pdf.numPages);
   else if (e.key === '+' || e.key === '=') zoomStep(1);
   else if (e.key === '-') zoomStep(-1);
   else return;
@@ -166,6 +327,7 @@ async function main() {
     return showError('Not a valid PDF address.');
   }
   $('title').textContent = decodeURIComponent(url.pathname.split('/').pop() || url.host);
+  state.fileName = /\.pdf$/i.test($('title').textContent) ? $('title').textContent : $('title').textContent + '.pdf';
   document.title = $('title').textContent + ' · Dark Passenger';
   try {
     state.pdf = await pdfjsLib.getDocument({

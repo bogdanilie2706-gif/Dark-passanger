@@ -11,3 +11,27 @@ html, body { margin: 0; height: 100%; background: #1b1b1b; color: #e6e6e6; font:
 .stage canvas { box-shadow: 0 0 0 1px #333; background: #1b1b1b; }
 html.light .stage canvas { background: #fff; }
 .msg { color: #f0a0a0; }
+.findinfo { min-width: 4em; color: #aaa; }
+#find { background: #2f2f2f; color: inherit; border: 1px solid #444; border-radius: 4px; padding: 3px 6px; font: inherit; }
+/* Text layer (7.4): invisible text over the canvas for selection, copy and search (rules from PDF.js). */
+.pagebox { position: relative; --scale-round-x: 1px; --scale-round-y: 1px; }
+.textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; z-index: 0;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; }
+.textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.textLayer .markedContent { display: contents; }
+.textLayer ::selection { background: color-mix(in srgb, AccentColor, transparent 50%); color: transparent; }
+.textLayer .endOfContent { display: block; position: absolute; inset: 100% 0 0; z-index: 0; user-select: none; }
+.textLayer .hit { background: rgb(255 200 0 / 0.35); border-radius: 2px; }
+.printpages { display: none; }
+@media print {
+  @page { margin: 0; }
+  html, body { background: #fff; height: auto; }
+  .bar { display: none !important; }
+  /* Print button: the original pages rendered for print; Firefox menu print: the page on screen. */
+  html.printing .stage { display: none !important; }
+  html.printing .printpages { display: block; }
+  .printpages img { display: block; width: 100%; break-after: page; }
+}

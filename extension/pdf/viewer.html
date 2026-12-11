@@ -15,14 +15,26 @@
     <span id="zoomLabel" class="zoom">100%</span>
     <button type="button" id="zoomIn" title="Zoom in (+)">+</button>
     <button type="button" id="fit" title="Fit width">Fit width</button>
+    <span class="sep"></span>
+    <input id="find" type="search" placeholder="Find (Ctrl+F)" aria-label="Find in document" size="14">
+    <button type="button" id="findPrev" title="Previous match (Shift+Enter)">&uarr;</button>
+    <button type="button" id="findNext" title="Next match (Enter)">&darr;</button>
+    <span id="findInfo" class="findinfo"></span>
+    <span class="sep"></span>
+    <button type="button" id="download" title="Save the original PDF (Ctrl+S)">Save</button>
+    <button type="button" id="print" title="Print the original pages (Ctrl+P)">Print</button>
     <button type="button" id="original" title="Open this PDF in Firefox's own viewer">Firefox viewer</button>
     <button type="button" id="mode" title="Switch between the dark and the original page">Light page</button>
     <span id="title" class="title"></span>
   </header>
   <main id="stage" class="stage">
-    <canvas id="page"></canvas>
+    <div id="pageBox" class="pagebox">
+      <canvas id="page"></canvas>
+      <div id="text" class="textLayer"></div>
+    </div>
     <p id="msg" class="msg" hidden></p>
   </main>
+  <div id="printPages" class="printpages"></div>
   <script type="module" src="viewer.js"></script>
 </body>
 </html>
