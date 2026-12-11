@@ -63,8 +63,14 @@ function serve(dir) {
       res.end('<!DOCTYPE html><title>start</title>');
       return;
     }
+    // private.pdf: like a PDF behind a login (Moodle pluginfile.php): only sent with the session cookie.
+    if (name === 'private.pdf' && !/(^|;\s*)dpsession=1/.test(req.headers.cookie || '')) {
+      res.writeHead(303, { Location: '/start' });
+      res.end();
+      return;
+    }
     try {
-      const body = await readFile(path.join(dir, name));
+      const body = await readFile(path.join(dir, name === 'private.pdf' ? 'text.pdf' : name));
       res.writeHead(200, { 'Content-Type': 'application/pdf', 'Access-Control-Allow-Origin': '*' });
       res.end(body);
     } catch (e) {
@@ -314,9 +320,23 @@ async function main() {
       }
     }
 
+    let t0;
+    // 7.8: a PDF that needs the site's session cookie still opens dark.
+    await bounded(page.goto(base + 'start', { waitUntil: 'load' }), 20000);
+    await bounded(page.evaluate(() => { document.cookie = 'dpsession=1; path=/'; }));
+    await open(page, base, viewer('private.pdf'));
+    b = await waitRendered(page, '1@1', 10000);
+    check(b.rendered === '1@1', `PDF behind a login cookie opens in the dark viewer (${b.rendered || b.error})`);
+    await bounded(page.goto(base + 'start', { waitUntil: 'load' }), 20000);
+    await bounded(page.evaluate(() => { document.cookie = 'dpsession=; path=/; max-age=0'; }));
+    await open(page, base, viewer('private.pdf'));
+    t0 = Date.now();
+    while (page.url().startsWith('moz-extension:') && Date.now() - t0 < 10000) await sleep(100);
+    check(page.url() === base + 'start', `expired session: the site's own page is shown, not an error (${page.url().replace(base, '')})`);
+
     // 7.5 edge cases.
     console.log('edge cases');
-    let t0 = Date.now();
+    t0 = Date.now();
     await open(page, base, viewer('big.pdf'));
     b = await waitRendered(page, '1@1');
     const firstMs = Number(b.firstMs); // viewer navigation start -> first page drawn

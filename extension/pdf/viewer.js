@@ -351,6 +351,12 @@ async function main() {
       $('msg').textContent = 'This PDF needs a password: opening it in Firefox\'s viewer…';
       return toFirefoxViewer(true);
     }
+    // 7.8: the server sent something that isn't a PDF (a login page when the session expired, an
+    // error page): let Firefox load the address itself, so the reader sees that page.
+    if (e && e.name === 'InvalidPDFException') {
+      root.dataset.fallback = 'invalid';
+      return toFirefoxViewer(true);
+    }
     return showError('Could not open the PDF: ' + (e && e.message));
   }
   await render();
