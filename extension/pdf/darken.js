@@ -121,6 +121,57 @@
   }
 
   /**
+   * Rectangles in PDF user space painted by smooth shadings (`sh`, gradients), from the clip path
+   * built just before them (PDF.js constructPath carries the path's [minX,minY,maxX,maxY]).
+   * A designer's dark gradient panel (JBL quick start guide) must stay dark like a photo (7.9);
+   * the viewer keeps only the ones that are already dark, see meanL.
+   */
+  function shadingRects(opList, OPS) {
+    const rects = [];
+    let ctm = [1, 0, 0, 1, 0, 0];
+    let clip = null;
+    const stack = [];
+    const { fnArray, argsArray } = opList;
+    for (let i = 0; i < fnArray.length; i++) {
+      const fn = fnArray[i];
+      const args = argsArray[i];
+      if (fn === OPS.save) stack.push([ctm, clip]);
+      else if (fn === OPS.restore) [ctm, clip] = stack.pop() || [ctm, clip];
+      else if (fn === OPS.transform) ctm = mul(ctm, args);
+      else if (fn === OPS.paintFormXObjectBegin) {
+        stack.push([ctm, clip]);
+        if (args && args[0] && args[0].length === 6) ctm = mul(ctm, Array.from(args[0]));
+      } else if (fn === OPS.paintFormXObjectEnd) [ctm, clip] = stack.pop() || [ctm, clip];
+      else if (fn === OPS.constructPath && args) {
+        const mm = args[2];
+        if (mm && mm.length === 4 && Number.isFinite(mm[0])) clip = boxOf(ctm, mm[0], mm[1], mm[2], mm[3]);
+      } else if (fn === OPS.shadingFill && clip) rects.push(clip.slice());
+    }
+    return rects;
+  }
+
+  /** Mean OKLab L of the RGBA pixels in a pixel box [x0,y0,x1,y1], sampled on a ~40x40 grid. */
+  function meanL(data, w, h, box) {
+    const x0 = Math.max(0, Math.floor(box[0]));
+    const y0 = Math.max(0, Math.floor(box[1]));
+    const x1 = Math.min(w, Math.ceil(box[2]));
+    const y1 = Math.min(h, Math.ceil(box[3]));
+    if (x1 <= x0 || y1 <= y0) return 1;
+    const sx = Math.max(1, Math.floor((x1 - x0) / 40));
+    const sy = Math.max(1, Math.floor((y1 - y0) / 40));
+    let sum = 0;
+    let n = 0;
+    for (let y = y0; y < y1; y += sy) {
+      for (let x = x0; x < x1; x += sx) {
+        const i = (y * w + x) * 4;
+        sum += rgbToOklab(data[i], data[i + 1], data[i + 2])[0];
+        n++;
+      }
+    }
+    return n ? sum / n : 1;
+  }
+
+  /**
    * Darken RGBA pixels in place, skipping `skip` rectangles in pixel space ([x0,y0,x1,y1]).
    * Returns the number of distinct colors mapped (cache size).
    */
@@ -147,7 +198,7 @@
     return cache.size;
   }
 
-  const api = { PAGE_L, INK_L, mapColor, imageRects, darkenPixels, rgbToOklab };
+  const api = { PAGE_L, INK_L, mapColor, imageRects, shadingRects, meanL, darkenPixels, rgbToOklab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPPdfDark = api;
 })(typeof self !== 'undefined' ? self : this);

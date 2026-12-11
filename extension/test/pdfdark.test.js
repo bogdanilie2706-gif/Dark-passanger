@@ -48,3 +48,23 @@ test('mapColor: saturated colors keep their lightness (clamped readable), neutra
   const gray = [237, 237, 237];
   assert.ok(L(D.mapColor(...gray)) < 0.3, 'light gray fills become dark');
 });
+
+test('shadingRects: a gradient fills the clip path built before it, in page space (7.9)', () => {
+  const OPS = { save: 10, restore: 11, transform: 12, constructPath: 91, shadingFill: 61, paintFormXObjectBegin: 74, paintFormXObjectEnd: 75 };
+  const fnArray = [OPS.transform, OPS.constructPath, OPS.save, OPS.transform, OPS.shadingFill, OPS.restore, OPS.save, OPS.shadingFill, OPS.restore];
+  const argsArray = [[2, 0, 0, 2, 10, 0], [28, [], [0, 100, 50, 150]], null, [5, 0, 0, 5, 0, 0], null, null, null, null, null];
+  const rects = D.shadingRects({ fnArray, argsArray }, OPS);
+  // The clip box is taken under the CTM when the path was built (x2 + 10), not the shading's own matrix.
+  assert.deepStrictEqual(rects, [[10, 200, 110, 300], [10, 200, 110, 300]]);
+  assert.deepStrictEqual(D.shadingRects({ fnArray: [OPS.shadingFill], argsArray: [null] }, OPS), []);
+});
+
+test('meanL: dark panel vs white paper', () => {
+  const w = 20;
+  const h = 10;
+  const data = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let y = 0; y < h; y++) for (let x = 0; x < 10; x++) { const i = (y * w + x) * 4; data[i] = data[i + 1] = data[i + 2] = 30; }
+  assert.ok(D.meanL(data, w, h, [0, 0, 10, 10]) < 0.3);
+  assert.ok(D.meanL(data, w, h, [10, 0, 20, 10]) > 0.99);
+  assert.equal(D.meanL(data, w, h, [30, 0, 40, 10]), 1); // off the canvas: treated as light (darkened)
+});

@@ -199,19 +199,36 @@ window.addEventListener('afterprint', () => {
 });
 
 // Map every pixel outside the page's images to the dark palette (hue kept, lightness inverted).
+const SHADING_MIN_AREA = 0.05; // of the page
+const SHADING_DARK_L = 0.45; // mean OKLab L below this: the panel is already dark
 async function darken(page, viewport, ratio, id) {
   const n = page.pageNumber;
-  if (!state.rects.has(n)) state.rects.set(n, DPPdfDark.imageRects(await page.getOperatorList(), pdfjsLib.OPS));
+  if (!state.rects.has(n)) {
+    const ops = await page.getOperatorList();
+    state.rects.set(n, { images: DPPdfDark.imageRects(ops, pdfjsLib.OPS), shadings: DPPdfDark.shadingRects(ops, pdfjsLib.OPS) });
+  }
   if (id !== state.renderId) return false; // a newer render took over the canvas
-  const skip = state.rects.get(n).map((r) => {
-    const t = viewport.transform;
+  const t = viewport.transform;
+  const toPx = (r) => {
     const pt = (x, y) => [t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]];
     const [x0, y0] = pt(r[0], r[1]);
     const [x1, y1] = pt(r[2], r[3]);
     return [Math.min(x0, x1) * ratio, Math.min(y0, y1) * ratio, Math.max(x0, x1) * ratio, Math.max(y0, y1) * ratio];
-  });
+  };
+  const { images, shadings } = state.rects.get(n);
+  const skip = images.map(toPx);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  // Big gradient panels that are already dark stay as designed (7.9, JBL guide): like photos.
+  const pageArea = canvas.width * canvas.height;
+  let darkShadings = 0;
+  for (const r of shadings.map(toPx)) {
+    if ((r[2] - r[0]) * (r[3] - r[1]) < SHADING_MIN_AREA * pageArea) continue;
+    if (DPPdfDark.meanL(img.data, canvas.width, canvas.height, r) >= SHADING_DARK_L) continue;
+    skip.push(r);
+    darkShadings++;
+  }
+  root.dataset.darkShadings = darkShadings;
   DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip);
   ctx.putImageData(img, 0, 0);
   root.dataset.images = skip.length;
