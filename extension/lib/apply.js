@@ -575,7 +575,8 @@
             if (!ctaBg && el.firstChild && (el.localName === 'a' || el.localName === 'button' || el.getAttribute('role') === 'button')) {
               for (const pseudo of ['::before', '::after']) {
                 const ps = win.getComputedStyle(el, pseudo);
-                const pb = ps.content && ps.content !== 'none' && ps.content !== 'normal' ? Color.parse(ps.backgroundColor) : null;
+                const pb = ps.content && ps.content !== 'none' && ps.content !== 'normal' &&
+                  pseudoPaintsButton(ps, el.getBoundingClientRect().height) ? Color.parse(ps.backgroundColor) : null;
                 if (pb && pb.a > 0) { ctaBg = pb; break; }
               }
             }
@@ -1515,6 +1516,19 @@
   const CTA_WHITE_MIN_CONTRAST = 2;
 
   /** Pure: keep this button (light bg, label color) unchanged? */
+  /**
+   * Pure (4.62): whether a ::before/::after paints the button under the label, not a thin hover
+   * underline (rspb.org.uk nav links: an 8px green bar at opacity 0, scaleX(0), which made dark
+   * nav text count as a label on a bright button and stay dark). Visible, and at least half as tall
+   * as the element (auto heights cover the content box).
+   */
+  function pseudoPaintsButton(ps, elHeight) {
+    if (ps.display === 'none' || ps.visibility === 'hidden' || Number(ps.opacity) === 0) return false;
+    if (/^matrix\(\s*0\s*,|^matrix\([^,]+,[^,]+,[^,]+,\s*0\s*,/.test(String(ps.transform || ''))) return false; // scaled to 0
+    const h = parseFloat(ps.height);
+    return !(Number.isFinite(h) && elHeight > 0 && h < 0.5 * elHeight);
+  }
+
   function keepsBrightCta(light, label) {
     const o = Color.rgbToOklch(light);
     if ((light.a !== undefined && light.a < 1) || o.c < CTA_MIN_C || o.l < CTA_MIN_L) return false;
@@ -2097,7 +2111,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, bgLogoUrl,
+    keepsTextOverMedia, opaqueShare, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };

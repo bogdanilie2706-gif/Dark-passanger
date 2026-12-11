@@ -118,3 +118,16 @@ test('bgLogoUrl: one no-repeat url() background is a logo candidate; tiles, grad
   assert.strictEqual(bgLogoUrl(cs('url("data:image/png;base64,AAAA")')), null);
   assert.strictEqual(bgLogoUrl(cs('none')), null);
 });
+
+test('pseudoPaintsButton: a full-size pseudo paints the button; a hidden or thin underline does not (4.62)', () => {
+  const { pseudoPaintsButton } = require('../lib/apply.js');
+  const base = { display: 'block', visibility: 'visible', opacity: '1', transform: 'none', height: '40px' };
+  assert.strictEqual(pseudoPaintsButton(base, 40), true); // duolingo-like button face
+  assert.strictEqual(pseudoPaintsButton({ ...base, height: 'auto' }, 40), true);
+  assert.strictEqual(pseudoPaintsButton({ ...base, height: '8px' }, 88), false); // rspb underline bar
+  assert.strictEqual(pseudoPaintsButton({ ...base, opacity: '0' }, 40), false);
+  assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(0, 0, 0, 1, 0, 0)' }, 40), false);
+  assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(1, 0, 0, 0, 0, 0)' }, 40), false);
+  assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(1, 0, 0, 1, 0, 0)' }, 40), true);
+  assert.strictEqual(pseudoPaintsButton({ ...base, display: 'none' }, 40), false);
+});
