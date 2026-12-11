@@ -16,8 +16,18 @@
 
   const STYLE_ID = 'dark-passenger-style';
 
-  // Tiny anti-flash style; the real theme is the baseline mapping in DPApply.
-  const EARLY_CSS = 'html{background:#1b1b1b !important;color-scheme:dark}';
+  // Tiny anti-flash style; the real theme is the baseline mapping in DPApply. Until the first theme
+  // pass starts (html[data-dp-settled]) it also paints body dark and makes every other box
+  // transparent with light text: the storage read takes ~0.5 s and pages paint before that
+  // (Wikipedia's white content boxes, 4.29). It is inserted synchronously at document_start and
+  // removed at once if the site is skipped. Readers of original colors switch it off (media).
+  const PRE = 'html:not([data-dp-settled])';
+  const EARLY_CSS = 'html{background:#1b1b1b !important;color-scheme:dark}' +
+    PRE + '>body{background-color:#1b1b1b !important;color:#dcdcdc !important}' +
+    PRE + '>body *:not(img):not(video):not(picture):not(canvas):not(iframe):not(svg *)' +
+    '{background-color:transparent !important;color:#dcdcdc !important;border-color:#3a3a3a !important}';
+  const SETTLED_ATTR = 'data-dp-settled';
+  const SETTLE_MAX_MS = 8000;
 
   // True once we know the site is not natively dark (cached or detected).
   let notNative = false;
@@ -51,6 +61,12 @@
     hasMapping = !!entry.mapping;
   }
 
+  // Every element has been themed once: from now on our inline colors do the work, so the blanket
+  // part of the anti-flash style goes (theme passes read the page with it switched off).
+  function settle() {
+    if (document.documentElement) document.documentElement.setAttribute(SETTLED_ATTR, '');
+  }
+
   function themeEnabled() {
     // Style element present means the theme is enabled for this site.
     return notNative && !!document.getElementById(STYLE_ID);
@@ -61,9 +77,11 @@
     if (!themeEnabled()) return;
     try {
       DPApply.applyBaseline(document, window);
+      settle();
       DPApply.applyIconRules(document, window).catch(() => {});
       DPApply.startObserver(document, window, { initialPass: false });
     } catch (e) {
+      settle(); // never leave the blanket on
       // Leave the page with only the anti-flash style.
     }
   }
@@ -74,7 +92,7 @@
   function startEarly() {
     let started = false;
     try {
-      started = DPApply.startObserver(document, window);
+      started = DPApply.startObserver(document, window, { onIdle: settle });
     } catch (e) {
       started = false;
     }
@@ -82,6 +100,8 @@
       whenDomReady(runBaseline);
       return;
     }
+    // Safety net: a page that never goes idle still loses the blanket.
+    setTimeout(settle, SETTLE_MAX_MS);
     whenDomReady(() => {
       if (!themeEnabled()) return;
       try {
@@ -137,13 +157,23 @@
     });
   }
 
+  function insertEarlyStyle() {
+    if (document.getElementById(STYLE_ID) || !document.documentElement) return;
+    const el = document.createElement('style');
+    el.id = STYLE_ID;
+    el.textContent = EARLY_CSS;
+    document.documentElement.appendChild(el);
+  }
+
+  // Site skipped or theme off: the anti-flash style goes before anything else is done.
+  function dropEarlyStyle() {
+    const el = document.getElementById(STYLE_ID);
+    if (el) el.remove();
+    if (document.documentElement) document.documentElement.removeAttribute(SETTLED_ATTR);
+  }
+
   function applyStyle() {
-    if (!document.getElementById(STYLE_ID)) {
-      const el = document.createElement('style');
-      el.id = STYLE_ID;
-      el.textContent = EARLY_CSS;
-      document.documentElement.appendChild(el);
-    }
+    insertEarlyStyle();
     if (!notNative) return;
     if (DPApply.isObserving()) return;
     if (document.readyState === 'loading') startEarly();
@@ -245,6 +275,9 @@
     scheduleAfterSheets(() => detectNative(enabled));
   }
 
+  // Anti-flash first, synchronously: storage answers only after the first paint on fast pages.
+  insertEarlyStyle();
+
   Promise.all([
     DPStorage.touchSite(browser.storage.local, host, Date.now()),
     DPStorage.getSettings(browser.storage.local).catch(() => ({})),
@@ -253,6 +286,7 @@
     forced = DPStorage.isForced(entry);
     if (DPStorage.skipsTheme(entry)) {
       decided = true;
+      dropEarlyStyle();
       return;
     }
     try {
@@ -263,6 +297,7 @@
     // First visit: theme optimistically until detection decides.
     if (forced || entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
     if (entry.enabled) applyStyle();
+    else dropEarlyStyle();
     if (entry.native === undefined) scheduleDetect(entry.enabled);
     else decided = true;
     if ((forced || entry.native === false) && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);

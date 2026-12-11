@@ -14,6 +14,7 @@
   const PSEUDO_STYLE_ID = 'dark-passenger-pseudo';
   const SIDES = ['top', 'right', 'bottom', 'left'];
   const EARLY_STYLE_ID = 'dark-passenger-style';
+  const SETTLED_ATTR = 'data-dp-settled'; // set by content.js once the anti-flash blanket can go
 
   // ---- current map function (baseline unless a learned mapping is set) ----
   let currentMapFn = null;
@@ -237,6 +238,18 @@
     return eff;
   }
 
+  /** Run read() with our early (anti-flash) style switched off. */
+  function readWithoutEarly(doc, read) {
+    const early = doc.getElementById(EARLY_STYLE_ID);
+    const prev = early ? early.media : '';
+    if (early) early.media = 'not all';
+    try {
+      return read();
+    } finally {
+      if (early) early.media = prev;
+    }
+  }
+
   // Our early style forces html background and color-scheme; read html's original values with it off.
   function readHtmlOriginal(doc, win) {
     const html = doc.documentElement;
@@ -419,223 +432,236 @@
       }
 
       // Pass 1: read computed styles and decide the new values (no DOM writes).
-      for (const el of elements) {
-        if (!el.isConnected) continue;
-        if (el.closest && el.closest(SKIP_SEL)) continue;
-        const cs = win.getComputedStyle(el);
-        // html's computed bg is our anti-flash gray while the early style is on: use its original.
-        let bgCss = cs.backgroundColor;
-        if (el === html) {
-          const h = readHtmlOriginal(doc, win);
-          st.origBg.set(el, h.lum);
-          st.origCanvas = h.canvas;
-          bgCss = h.bgCss;
-        } else {
-          st.origBg.set(el, Detect.opaqueLum(cs.backgroundColor));
-        }
-        st.origBgCss.set(el, bgCss);
-        let bgEff = parentBg(st, win, el, map, defaultBg);
-        const writes = [];
-        let onHighlight = false;
-
-        const bg = Color.parse(bgCss);
-        if (bg && bg.a > 0) {
-          let m = mapCached('bg', bgCss, bg, null);
-          if (el !== html && el !== body && /^inline/.test(cs.display) && isTextHighlight({
-            tag: el.localName, display: cs.display, textLength: (el.textContent || '').trim().length,
-            ownBg: bg, parentBg: originalParentBg(st, win, el),
-          })) {
-            const mp0 = Color.parse(m.css);
-            if (mp0) {
-              const sub = Color.toCss(subtleHighlight(mp0, bgEff));
-              m = { same: sub === bgCss, css: sub };
-              onHighlight = true;
-            }
+      // Until the page is settled the anti-flash style also blankets body and every box under it
+      // (4.29): read the original look with it switched off (one synchronous task, never painted).
+      const blanket = html.hasAttribute(SETTLED_ATTR) ? null : doc.getElementById(EARLY_STYLE_ID);
+      const blanketMedia = blanket ? blanket.media : '';
+      if (blanket) blanket.media = 'not all';
+      try {
+        for (const el of elements) {
+          if (!el.isConnected) continue;
+          if (el.closest && el.closest(SKIP_SEL)) continue;
+          const cs = win.getComputedStyle(el);
+          // html's computed bg is our anti-flash gray while the early style is on: use its original.
+          let bgCss = cs.backgroundColor;
+          if (el === html) {
+            const h = readHtmlOriginal(doc, win);
+            st.origBg.set(el, h.lum);
+            st.origCanvas = h.canvas;
+            bgCss = h.bgCss;
+          } else if (el === body && doc.getElementById(EARLY_STYLE_ID)) {
+            // The anti-flash style also paints body until the page is settled (4.29).
+            bgCss = readWithoutEarly(doc, () => win.getComputedStyle(body).backgroundColor);
+            st.origBg.set(el, Detect.opaqueLum(bgCss));
+          } else {
+            st.origBg.set(el, Detect.opaqueLum(cs.backgroundColor));
           }
-          // A thin box with no text painting its bg is a rule (gnu.org `div.thin`, 2px): keep it gray (4.25).
-          if (el !== html && el !== body && !el.firstElementChild && !(el.textContent || '').trim()) {
-            const r = el.getBoundingClientRect();
-            if (r.width > 0 && r.height > 0 && Math.min(r.width, r.height) <= 3) {
+          st.origBgCss.set(el, bgCss);
+          let bgEff = parentBg(st, win, el, map, defaultBg);
+          const writes = [];
+          let onHighlight = false;
+
+          const bg = Color.parse(bgCss);
+          if (bg && bg.a > 0) {
+            let m = mapCached('bg', bgCss, bg, null);
+            if (el !== html && el !== body && /^inline/.test(cs.display) && isTextHighlight({
+              tag: el.localName, display: cs.display, textLength: (el.textContent || '').trim().length,
+              ownBg: bg, parentBg: originalParentBg(st, win, el),
+            })) {
               const mp0 = Color.parse(m.css);
-              const line = mp0 && lineGray(mp0);
-              if (line) {
-                const css = Color.toCss(line);
-                m = { same: css === bgCss, css };
+              if (mp0) {
+                const sub = Color.toCss(subtleHighlight(mp0, bgEff));
+                m = { same: sub === bgCss, css: sub };
+                onHighlight = true;
               }
             }
-          }
-          if (!m.same) writes.push(['background-color', m.css]);
-          const mp = Color.parse(m.css);
-          if (mp && mp.a > 0.5) bgEff = mp;
-        }
-        let bgWritten = false;
-        const img = cs.backgroundImage;
-        if (img && img !== 'none') {
-          const hasUrl = img.includes('url(');
-          const hasGrad = img.includes('gradient(');
-          if (hasGrad) {
-            // A 1-3 px background-size paints a line (gradient underline): map it like a border.
-            const role = isLineSize(cs.backgroundSize) ? 'border' : 'bg';
-            let lightest = null;
-            let darkest = null;
-            let seeThrough = false; // a translucent stop lets the bg color show
-            // Near-equal opaque stops on an opaque bg color (python.org buttons: two yellows) follow
-            // the bg color's mapping, so a subtle light gradient stays one surface when dark.
-            const own = Color.parse(bgCss);
-            const anchor = role === 'bg' && own && own.a > 0.5 ? evenGradientAnchor(img, own) : null;
-            const anchorOut = anchor ? Color.parse(mapCached('bg', bgCss, own, null).css) : null;
-            const mapped = Color.replaceColors(img, (css) => {
-              const c = Color.parse(css);
-              if (!c) return css;
-              const out = anchorOut && c.a > 0.5 ? Color.toCss(shiftLike(anchorOut, own, c)) : mapCached(role, css, c, null).css;
-              const oc = Color.parse(out);
-              if (!oc || oc.a <= 0.5) seeThrough = true;
-              else if (role === 'bg') {
-                if (!lightest || Color.luminance(oc) > Color.luminance(lightest)) lightest = oc;
-                if (!darkest || Color.luminance(oc) < Color.luminance(darkest)) darkest = oc;
-              }
-              return out;
-            });
-            // Text on a gradient surface is checked against its worst stop when there is no
-            // opaque bg color showing through: the lightest of an all-dark gradient (joshwcomeau footer),
-            // the darkest of an even light one (python.org yellow buttons). Mixed gradients
-            // (scikit-learn hero, blue to peach) keep the parent bg: no single text color fits.
-            if (lightest && (!seeThrough || !((Color.parse(bgCss) || { a: 0 }).a > 0.5))) {
-              if (Color.luminance(lightest) <= GRADIENT_DARK_LUM) bgEff = lightest;
-              else if (Color.contrast(lightest, darkest) <= GRADIENT_EVEN_CONTRAST) bgEff = darkest;
-            }
-            if (mapped !== img) {
-              writes.push(['background-image', mapped]);
-              gradientsMapped++;
-            }
-          } else if (hasUrl) {
-            const isRoot = el === html || el === body;
-            const r = isRoot ? null : el.getBoundingClientRect();
-            const remove = shouldDropBgImage({
-              isRoot,
-              repeat: cs.backgroundRepeat,
-              size: cs.backgroundSize,
-              hasText: !isRoot && (el.textContent || '').trim().length > 0,
-              width: r ? r.width : 0,
-              height: r ? r.height : 0,
-              vw,
-            });
-            if (remove) {
-              writes.push(['background-image', 'none']);
-              bgImagesRemoved++;
-              if (!bg || bg.a === 0) {
-                writes.push(['background-color', defaultBgCss]);
-                bgWritten = true;
-                bgEff = defaultBg;
+            // A thin box with no text painting its bg is a rule (gnu.org `div.thin`, 2px): keep it gray (4.25).
+            if (el !== html && el !== body && !el.firstElementChild && !(el.textContent || '').trim()) {
+              const r = el.getBoundingClientRect();
+              if (r.width > 0 && r.height > 0 && Math.min(r.width, r.height) <= 3) {
+                const mp0 = Color.parse(m.css);
+                const line = mp0 && lineGray(mp0);
+                if (line) {
+                  const css = Color.toCss(line);
+                  m = { same: css === bgCss, css };
+                }
               }
             }
-          }
-        }
-        st.effBg.set(el, bgEff);
-
-        // Long paragraph text gets a higher contrast target (owner decision Q6); children that
-        // inherit the color inherit the flag, so a paragraph is never two-toned.
-        const pEl = parentOf(el);
-        const colorCss = originalTextColor(st, win, pEl, cs.color);
-        const inherits = pEl && st.textColor.get(pEl) === colorCss;
-        const isBody = isBodyText(el, cs) || (inherits && st.bodyText.get(pEl) === true) || isInlineBodyLink(el, cs, !!pEl && st.bodyText.get(pEl) === true);
-        st.textColor.set(el, colorCss);
-        st.bodyText.set(el, isBody);
-        const addText = (prop, css) => {
-          const c = Color.parse(css);
-          if (!c || c.a === 0) return;
-          // Text on an inline highlight chip gets 7:1 even when colored (4.34: 'more readable').
-          const m = mapCached('text', css, c, bgEff, prop === 'color' && (onHighlight ? 'hl' : isBody));
-          if (!m.same) writes.push([prop, m.css]);
-        };
-        addText('color', colorCss);
-        if (el.namespaceURI === SVG_NS) {
-          // Big filled shapes are scenery (joshwcomeau's clouds blend into the white page below):
-          // map their fill like a background so they stay continuous with it (4.23). Icons and
-          // glyphs keep the text mapping.
-          let shape = false;
-          if (/^(path|rect|circle|ellipse|polygon)$/.test(el.localName || '')) {
-            const r = el.getBoundingClientRect();
-            shape = r.width * r.height >= SVG_SCENERY_AREA * (vw || 1280) * (win.innerHeight || 800);
-          }
-          if (shape) {
-            const c = Color.parse(cs.fill);
-            if (c && c.a > 0) {
-              const m = mapCached('bg', cs.fill, c, null);
-              if (!m.same) writes.push(['fill', m.css]);
-            }
-          } else if (!glyphOnSvgShape(el, win, svgShapes, cs.fill)) {
-            addText('fill', cs.fill);
-          }
-          addText('stroke', cs.stroke);
-        }
-        for (const side of SIDES) {
-          if (!(parseFloat(cs.getPropertyValue(`border-${side}-width`)) > 0)) continue;
-          const css = cs.getPropertyValue(`border-${side}-color`);
-          const c = Color.parse(css);
-          if (!c || c.a === 0) continue;
-          const m = mapCached('border', css, c, null);
-          if (!m.same) writes.push([`border-${side}-color`, m.css]);
-        }
-        for (const [prop, val] of [['text-shadow', cs.textShadow], ['box-shadow', cs.boxShadow]]) {
-          // Halos and fills (Django extends its white column with `-1200px 0 0 0 #fff`) are
-          // background; a thin outer box-shadow ring is a border.
-          const mapped = mapShadowColors(val, (css, c, layer) =>
-            mapCached(prop === 'box-shadow' ? shadowLayerRole(layer) : 'bg', css, c, null).css);
-          if (mapped !== val) writes.push([prop, mapped]);
-        }
-        if (el === html) {
-          // Canvas background: html's own color is mapped above; when html is
-          // transparent, paint it with the mapped body bg (or the white-page default)
-          // so the canvas never stays white even if body propagation misbehaves.
-          if ((!bg || bg.a === 0) && !bgWritten) {
-            const bb = body ? Color.parse(win.getComputedStyle(body).backgroundColor) : null;
-            const m = bb && bb.a > 0 ? map('bg', bb, {}) : defaultBg;
-            writes.push(['background-color', Color.toCss({ r: m.r, g: m.g, b: m.b, a: 1 })]);
-          }
-          writes.push(['color-scheme', 'dark']);
-        }
-        if (writes.length) jobs.push([el, writes]);
-
-        for (const pseudo of ['::before', '::after']) {
-          const ps = win.getComputedStyle(el, pseudo);
-          const content = ps.content;
-          if (!content || content === 'none' || content === 'normal') continue;
-          const decls = [];
-          let pctx = bgEff;
-          const pbgCss = ps.backgroundColor;
-          const pbg = Color.parse(pbgCss);
-          if (pbg && pbg.a > 0) {
-            const m = mapCached('bg', pbgCss, pbg, null);
-            if (!m.same) decls.push(['background-color', m.css]);
+            if (!m.same) writes.push(['background-color', m.css]);
             const mp = Color.parse(m.css);
-            if (mp && mp.a > 0.5) pctx = mp;
+            if (mp && mp.a > 0.5) bgEff = mp;
           }
-          const pimg = ps.backgroundImage;
-          if (pimg && pimg.includes('gradient(')) {
-            // e.g. white fade overlays: ::after { background: linear-gradient(transparent, #fff) }
-            const mapped = Color.replaceColors(pimg, (css) => {
-              const c = Color.parse(css);
-              return c ? mapCached('bg', css, c, null).css : css;
-            });
-            if (mapped !== pimg) decls.push(['background-image', mapped]);
+          let bgWritten = false;
+          const img = cs.backgroundImage;
+          if (img && img !== 'none') {
+            const hasUrl = img.includes('url(');
+            const hasGrad = img.includes('gradient(');
+            if (hasGrad) {
+              // A 1-3 px background-size paints a line (gradient underline): map it like a border.
+              const role = isLineSize(cs.backgroundSize) ? 'border' : 'bg';
+              let lightest = null;
+              let darkest = null;
+              let seeThrough = false; // a translucent stop lets the bg color show
+              // Near-equal opaque stops on an opaque bg color (python.org buttons: two yellows) follow
+              // the bg color's mapping, so a subtle light gradient stays one surface when dark.
+              const own = Color.parse(bgCss);
+              const anchor = role === 'bg' && own && own.a > 0.5 ? evenGradientAnchor(img, own) : null;
+              const anchorOut = anchor ? Color.parse(mapCached('bg', bgCss, own, null).css) : null;
+              const mapped = Color.replaceColors(img, (css) => {
+                const c = Color.parse(css);
+                if (!c) return css;
+                const out = anchorOut && c.a > 0.5 ? Color.toCss(shiftLike(anchorOut, own, c)) : mapCached(role, css, c, null).css;
+                const oc = Color.parse(out);
+                if (!oc || oc.a <= 0.5) seeThrough = true;
+                else if (role === 'bg') {
+                  if (!lightest || Color.luminance(oc) > Color.luminance(lightest)) lightest = oc;
+                  if (!darkest || Color.luminance(oc) < Color.luminance(darkest)) darkest = oc;
+                }
+                return out;
+              });
+              // Text on a gradient surface is checked against its worst stop when there is no
+              // opaque bg color showing through: the lightest of an all-dark gradient (joshwcomeau footer),
+              // the darkest of an even light one (python.org yellow buttons). Mixed gradients
+              // (scikit-learn hero, blue to peach) keep the parent bg: no single text color fits.
+              if (lightest && (!seeThrough || !((Color.parse(bgCss) || { a: 0 }).a > 0.5))) {
+                if (Color.luminance(lightest) <= GRADIENT_DARK_LUM) bgEff = lightest;
+                else if (Color.contrast(lightest, darkest) <= GRADIENT_EVEN_CONTRAST) bgEff = darkest;
+              }
+              if (mapped !== img) {
+                writes.push(['background-image', mapped]);
+                gradientsMapped++;
+              }
+            } else if (hasUrl) {
+              const isRoot = el === html || el === body;
+              const r = isRoot ? null : el.getBoundingClientRect();
+              const remove = shouldDropBgImage({
+                isRoot,
+                repeat: cs.backgroundRepeat,
+                size: cs.backgroundSize,
+                hasText: !isRoot && (el.textContent || '').trim().length > 0,
+                width: r ? r.width : 0,
+                height: r ? r.height : 0,
+                vw,
+              });
+              if (remove) {
+                writes.push(['background-image', 'none']);
+                bgImagesRemoved++;
+                if (!bg || bg.a === 0) {
+                  writes.push(['background-color', defaultBgCss]);
+                  bgWritten = true;
+                  bgEff = defaultBg;
+                }
+              }
+            }
           }
-          const pcolCss = ps.color === cs.color ? colorCss : ps.color;
-          const pcol = Color.parse(pcolCss);
-          if (pcol && pcol.a > 0) {
-            const m = mapCached('text', pcolCss, pcol, pctx);
-            if (!m.same) decls.push(['color', m.css]);
+          st.effBg.set(el, bgEff);
+
+          // Long paragraph text gets a higher contrast target (owner decision Q6); children that
+          // inherit the color inherit the flag, so a paragraph is never two-toned.
+          const pEl = parentOf(el);
+          const colorCss = originalTextColor(st, win, pEl, cs.color);
+          const inherits = pEl && st.textColor.get(pEl) === colorCss;
+          const isBody = isBodyText(el, cs) || (inherits && st.bodyText.get(pEl) === true) || isInlineBodyLink(el, cs, !!pEl && st.bodyText.get(pEl) === true);
+          st.textColor.set(el, colorCss);
+          st.bodyText.set(el, isBody);
+          const addText = (prop, css) => {
+            const c = Color.parse(css);
+            if (!c || c.a === 0) return;
+            // Text on an inline highlight chip gets 7:1 even when colored (4.34: 'more readable').
+            const m = mapCached('text', css, c, bgEff, prop === 'color' && (onHighlight ? 'hl' : isBody));
+            if (!m.same) writes.push([prop, m.css]);
+          };
+          addText('color', colorCss);
+          if (el.namespaceURI === SVG_NS) {
+            // Big filled shapes are scenery (joshwcomeau's clouds blend into the white page below):
+            // map their fill like a background so they stay continuous with it (4.23). Icons and
+            // glyphs keep the text mapping.
+            let shape = false;
+            if (/^(path|rect|circle|ellipse|polygon)$/.test(el.localName || '')) {
+              const r = el.getBoundingClientRect();
+              shape = r.width * r.height >= SVG_SCENERY_AREA * (vw || 1280) * (win.innerHeight || 800);
+            }
+            if (shape) {
+              const c = Color.parse(cs.fill);
+              if (c && c.a > 0) {
+                const m = mapCached('bg', cs.fill, c, null);
+                if (!m.same) writes.push(['fill', m.css]);
+              }
+            } else if (!glyphOnSvgShape(el, win, svgShapes, cs.fill)) {
+              addText('fill', cs.fill);
+            }
+            addText('stroke', cs.stroke);
           }
           for (const side of SIDES) {
-            if (!(parseFloat(ps.getPropertyValue(`border-${side}-width`)) > 0)) continue;
-            const css = ps.getPropertyValue(`border-${side}-color`);
+            if (!(parseFloat(cs.getPropertyValue(`border-${side}-width`)) > 0)) continue;
+            const css = cs.getPropertyValue(`border-${side}-color`);
             const c = Color.parse(css);
             if (!c || c.a === 0) continue;
             const m = mapCached('border', css, c, null);
-            if (!m.same) decls.push([`border-${side}-color`, m.css]);
+            if (!m.same) writes.push([`border-${side}-color`, m.css]);
           }
-          if (decls.length) pseudoJobs.push([el, pseudo, decls]);
+          for (const [prop, val] of [['text-shadow', cs.textShadow], ['box-shadow', cs.boxShadow]]) {
+            // Halos and fills (Django extends its white column with `-1200px 0 0 0 #fff`) are
+            // background; a thin outer box-shadow ring is a border.
+            const mapped = mapShadowColors(val, (css, c, layer) =>
+              mapCached(prop === 'box-shadow' ? shadowLayerRole(layer) : 'bg', css, c, null).css);
+            if (mapped !== val) writes.push([prop, mapped]);
+          }
+          if (el === html) {
+            // Canvas background: html's own color is mapped above; when html is
+            // transparent, paint it with the mapped body bg (or the white-page default)
+            // so the canvas never stays white even if body propagation misbehaves.
+            if ((!bg || bg.a === 0) && !bgWritten) {
+              const bb = body ? Color.parse(win.getComputedStyle(body).backgroundColor) : null;
+              const m = bb && bb.a > 0 ? map('bg', bb, {}) : defaultBg;
+              writes.push(['background-color', Color.toCss({ r: m.r, g: m.g, b: m.b, a: 1 })]);
+            }
+            writes.push(['color-scheme', 'dark']);
+          }
+          if (writes.length) jobs.push([el, writes]);
+
+          for (const pseudo of ['::before', '::after']) {
+            const ps = win.getComputedStyle(el, pseudo);
+            const content = ps.content;
+            if (!content || content === 'none' || content === 'normal') continue;
+            const decls = [];
+            let pctx = bgEff;
+            const pbgCss = ps.backgroundColor;
+            const pbg = Color.parse(pbgCss);
+            if (pbg && pbg.a > 0) {
+              const m = mapCached('bg', pbgCss, pbg, null);
+              if (!m.same) decls.push(['background-color', m.css]);
+              const mp = Color.parse(m.css);
+              if (mp && mp.a > 0.5) pctx = mp;
+            }
+            const pimg = ps.backgroundImage;
+            if (pimg && pimg.includes('gradient(')) {
+              // e.g. white fade overlays: ::after { background: linear-gradient(transparent, #fff) }
+              const mapped = Color.replaceColors(pimg, (css) => {
+                const c = Color.parse(css);
+                return c ? mapCached('bg', css, c, null).css : css;
+              });
+              if (mapped !== pimg) decls.push(['background-image', mapped]);
+            }
+            const pcolCss = ps.color === cs.color ? colorCss : ps.color;
+            const pcol = Color.parse(pcolCss);
+            if (pcol && pcol.a > 0) {
+              const m = mapCached('text', pcolCss, pcol, pctx);
+              if (!m.same) decls.push(['color', m.css]);
+            }
+            for (const side of SIDES) {
+              if (!(parseFloat(ps.getPropertyValue(`border-${side}-width`)) > 0)) continue;
+              const css = ps.getPropertyValue(`border-${side}-color`);
+              const c = Color.parse(css);
+              if (!c || c.a === 0) continue;
+              const m = mapCached('border', css, c, null);
+              if (!m.same) decls.push([`border-${side}-color`, m.css]);
+            }
+            if (decls.length) pseudoJobs.push([el, pseudo, decls]);
+          }
         }
+      } finally {
+        if (blanket) blanket.media = blanketMedia;
       }
 
       // Pass 2: write.
@@ -917,6 +943,12 @@
       }
     }
     if (active === a && (a.carry.length || a.roots.size)) scheduleFlush();
+    else if (active === a && a.onIdle && a.doc.readyState !== 'loading') {
+      // Parsed and nothing queued: every element has been themed once (4.29).
+      const cb = a.onIdle;
+      a.onIdle = null;
+      try { cb(); } catch (e) { /* ignore */ }
+    }
     return stats;
   }
 
@@ -933,7 +965,10 @@
     }
   }
 
-  /** Watch for changes. opts.initialPass=false when a full pass (applyBaseline) has just run. */
+  /**
+   * Watch for changes. opts.initialPass=false when a full pass (applyBaseline) has just run;
+   * opts.onIdle runs once, the first time the parsed page has no queued work left.
+   */
   function startObserver(doc, win, opts = {}) {
     stopObserver();
     const html = doc.documentElement;
@@ -953,6 +988,7 @@
       sheetListener: null,
       rootTimer: 0,
       rootDirtySince: 0,
+      onIdle: typeof opts.onIdle === 'function' ? opts.onIdle : null,
     };
     a.onRecords = (records) => {
       if (active !== a) return;
