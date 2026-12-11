@@ -119,3 +119,18 @@ test('combineTweaks: global + site bg shift, clamped, other tweaks kept (4.18)',
   S.combineTweaks(site, { globalBgL: 0.05 });
   assert.deepStrictEqual(site, { bgL: 0.02 });
 });
+
+test('updateSite serializes read-modify-write so concurrent updates keep both fields', async () => {
+  let data = {};
+  const area = {
+    get: async () => JSON.parse(JSON.stringify(data)),
+    set: async (o) => { await new Promise((r) => setTimeout(r, 5)); data = { ...data, ...JSON.parse(JSON.stringify(o)) }; },
+  };
+  await Promise.all([
+    S.updateSite(area, 'a.test', 1, (e) => ({ ...e, native: false })),
+    S.updateSite(area, 'a.test', 1, (e) => ({ ...e, pageBg: 'rgb(1, 2, 3)' })),
+  ]);
+  const e = await S.getSite(area, 'a.test', 1);
+  assert.strictEqual(e.native, false);
+  assert.strictEqual(e.pageBg, 'rgb(1, 2, 3)');
+});

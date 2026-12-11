@@ -63,6 +63,20 @@
     return entry;
   }
 
+  // Read-modify-write of one entry, serialized within this page: two concurrent getSite/setSite
+  // pairs (late detection verdict + saved page color) would drop one of the writes.
+  let chain = Promise.resolve();
+  function updateSite(area, host, now, fn) {
+    const run = chain.then(async () => {
+      const entry = await getSite(area, host, now);
+      const next = fn(entry);
+      if (next) await setSite(area, host, next);
+      return { entry, next };
+    });
+    chain = run.catch(() => {});
+    return run;
+  }
+
   async function touchSite(area, host, now) {
     const sites = await readAll(area);
     const entry = sites[host]
@@ -117,6 +131,7 @@
     isForced,
     skipsTheme,
     getSite,
+    updateSite,
     setSite,
     touchSite,
     runCleanup,

@@ -67,3 +67,10 @@ test('lightShare: all black is 0, all white is 1', () => {
   assert.strictEqual(lightShare(makePng(black), 0.5, 4), 0);
   assert.strictEqual(lightShare(makePng(white), 0.5, 4), 1);
 });
+
+test('pageBgChanges counts background changes after the theme is applied', async () => {
+  const { pageBgChanges } = await import('../flash-check.js');
+  const fr = (bg, a) => ({ bg, a });
+  assert.equal(pageBgChanges([fr('white', ''), fr('rgb(1, 1, 1)', 'm'), fr('rgb(1, 1, 1)', 'm')]), 0);
+  assert.equal(pageBgChanges([fr('rgb(1, 1, 1)', 'm'), fr('rgb(9, 9, 9)', 'm'), fr('rgb(1, 1, 1)', 'm')]), 2);
+});

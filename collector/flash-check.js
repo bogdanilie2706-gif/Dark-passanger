@@ -1,5 +1,7 @@
 // Measures whether a page shows a light (white) frame while loading, with the extension installed.
-// Usage: node flash-check.js <url-or-/path>... [--serve dir] [--ms 2500] [--out dir]
+// Usage: node flash-check.js <url-or-/path>... [--serve dir] [--ms 2500] [--out dir] [--raf | --scroll]
+// --scroll: paint probe while scrolling to the bottom in ~1.6 s right after DOMContentLoaded;
+// FLASH also when the page background changes after our first themed frame.
 // Visit 1 = no cache (detection path), visit 2 = cached theme. Screenshots are taken in a loop
 // from the start of navigation; PASS if the lightest frame has <= 10% light pixels.
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -89,13 +91,14 @@ export function lightShare(pngBuffer, threshold = 0.5, step = 8) {
 
 export function parseArgs(argv) {
   const urls = [];
-  const opts = { serve: null, ms: 2500, out: null, raf: false };
+  const opts = { serve: null, ms: 2500, out: null, raf: false, scroll: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--serve') opts.serve = path.resolve(argv[++i]);
     else if (a === '--ms') opts.ms = Number(argv[++i]);
     else if (a === '--out') opts.out = path.resolve(argv[++i]);
     else if (a === '--raf') opts.raf = true;
+    else if (a === '--scroll') opts.raf = opts.scroll = true;
     else if (a.startsWith('--')) throw new Error(`Unknown option: ${a}`);
     else urls.push(a);
   }
@@ -113,35 +116,77 @@ export const RAF_PROBE = `(() => {
   const lum = (css) => { const m = css && css.match(/[0-9.]+/g); if (!m || (m.length > 3 && +m[3] < 0.5)) return null;
     const f = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
     return 0.2126 * f(+m[0]) + 0.7152 * f(+m[1]) + 0.0722 * f(+m[2]); };
-  const tick = () => {
+  // Sample after every rAF callback of the frame (ours included), right before paint: a
+  // ResizeObserver on a 1px box resized every frame fires in that step.
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none;opacity:0';
+  const sample = () => {
     if (out.length < 400 && document.documentElement) {
-      let light = 0, n = 0;
+      let light = 0, n = 0, le = '';
       for (const fx of [0.17, 0.5, 0.83]) for (const fy of [0.17, 0.5, 0.83]) {
         n++;
         let e = document.elementFromPoint(innerWidth * fx, innerHeight * fy), L = null;
-        for (; e && L === null; e = e.parentElement) L = lum(getComputedStyle(e).backgroundColor);
+        for (; e && L === null; e = e.parentElement) { L = lum(getComputedStyle(e).backgroundColor); if (L !== null) break; }
         if (L === null) L = lum(getComputedStyle(document.documentElement).backgroundColor);
         if (L === null) L = 1; // transparent all the way: the white default canvas
-        if (L > 0.5) light++;
+        if (L > 0.5) { light++; if (!le) le = e ? (e.outerHTML.slice(0, 140) + ' ' + getComputedStyle(e).backgroundColor + (e.hasAttribute('data-dp-orig-style') ? ' themed' : '')) : 'canvas'; }
       }
-      out.push({ t: Math.round(performance.now()), light: light / n, s: !!document.getElementById('dark-passenger-style'), r: document.readyState[0], a: document.documentElement.getAttribute('data-dp-applied') || '', o: document.querySelectorAll('[data-dp-orig-style]').length });
+      out.push({ t: Math.round(performance.now()), light: light / n, s: !!document.getElementById('dark-passenger-style'), r: document.readyState[0], a: document.documentElement.getAttribute('data-dp-applied') || '', o: document.querySelectorAll('[data-dp-orig-style]').length, bg: getComputedStyle(document.body || document.documentElement).backgroundColor, y: Math.round(scrollY), le, st: document.documentElement.hasAttribute('data-dp-settled') });
     }
+  };
+  const ro = new ResizeObserver(sample);
+  ro.observe(box);
+  const tick = () => {
+    if (!box.isConnected && document.documentElement) document.documentElement.appendChild(box);
+    box.style.width = box.style.width === '1px' ? '2px' : '1px';
     requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);
 })()`;
 
+export const SCROLL_DOWN = `(async () => {
+  for (let i = 1; i <= 10; i++) {
+    scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * i / 10);
+    await new Promise((r) => setTimeout(r, 160));
+  }
+})()`;
+
+/** Longest time between two painted frames (ms): how long the page was blocked. */
+export function longestGap(frames) {
+  let g = 0;
+  for (let i = 1; i < frames.length; i++) g = Math.max(g, frames[i].t - frames[i - 1].t);
+  return g;
+}
+
+/** How often the page background changes after the first dark frame (0 = stable, the 4.30 goal). */
+export function pageBgChanges(frames) {
+  let last = null, changes = 0;
+  for (const f of frames) {
+    if (!f.bg || !f.a) continue; // before our theme is applied
+    if (last !== null && f.bg !== last) changes++;
+    last = f.bg;
+  }
+  return changes;
+}
+
 async function visitRaf(browser, url, n, opts) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 800 });
   await page.evaluateOnNewDocument(RAF_PROBE);
-  await page.goto(url, { waitUntil: 'load', timeout: 45000 }).catch((e) => console.log(`  visit ${n}: navigation warning: ${e.message}`));
-  await sleep(1000);
+  await page.goto(url, { waitUntil: opts.scroll ? 'domcontentloaded' : 'load', timeout: 45000 }).catch((e) => console.log(`  visit ${n}: navigation warning: ${e.message}`));
+  if (opts.scroll) {
+    // Fast scroll: top to bottom in ~1.6 s, the way a reader flicks through a long page (4.30).
+    await page.evaluate(SCROLL_DOWN).catch(() => {});
+    await sleep(3000);
+  } else await sleep(1000);
   const frames = await page.evaluate(() => window.__dpFrames || []).catch(() => []);
   const lightOnes = frames.filter((f) => f.light > FLASH_LIMIT);
-  const verdict = frames.length && !lightOnes.length ? 'PASS' : 'FLASH';
-  console.log(`  visit ${n} (raf): frames=${frames.length} light frames=${lightOnes.length} first=${frames.length ? frames[0].t : 'n/a'} ms ${verdict}`);
-  console.log(`    ${frames.slice(0, 12).map((f) => `${f.t}:${f.light.toFixed(2)}${f.s ? "S" : "-"}${f.r}${f.a ? "A" : ""}#${f.o}`).join(' ')}`);
+  for (const f of lightOnes.slice(0, 3)) console.log(`      light @${f.t} ms: ${f.le}`);
+  const bgs = pageBgChanges(frames);
+  const verdict = frames.length && !lightOnes.length && (!opts.scroll || bgs <= 0) ? 'PASS' : 'FLASH';
+  console.log(`  visit ${n} (raf): frames=${frames.length} light frames=${lightOnes.length}${opts.scroll ? ` bg changes=${bgs} bottom=${Math.max(0, ...frames.map((f) => f.y))}px` : ''} longest gap=${longestGap(frames)} ms settled=${(frames.find((f) => f.st) || { t: 'never' }).t} first=${frames.length ? frames[0].t : 'n/a'} ms ${verdict}`);
+  console.log(`    ${frames.slice(0, Number(process.env.DP_FRAMES || 12)).map((f) => `${f.t}:${f.light.toFixed(2)}${f.s ? "S" : "-"}${f.r}${f.a ? "A" : ""}#${f.o}`).join(' ')}`);
+  if (process.env.DP_BGLOG) { let l=null; for (const f of frames) if (f.bg!==l) { console.log(`      ${f.t} ms bg=${f.bg} a=${f.a}`); l=f.bg; } }
   return { page, flash: verdict === 'FLASH' };
 }
 

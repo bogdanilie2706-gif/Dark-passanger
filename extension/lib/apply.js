@@ -56,7 +56,7 @@
   }
 
   // ---- pure batching helpers ----
-  const MAX_BATCH = 2000;
+  const MAX_BATCH = 1000;
 
   /** De-duplicate (keeping first-seen order) and split into {batch, rest} with batch.length <= max. */
   function splitBatch(items, max = MAX_BATCH) {
@@ -238,6 +238,12 @@
     return eff;
   }
 
+  /** True when the computed style animates some property (any non-zero transition duration). */
+  function hasTransition(cs) {
+    const d = cs.transitionDuration;
+    return !!d && /[1-9]/.test(d);
+  }
+
   /** Run read() with our early (anti-flash) style switched off. */
   function readWithoutEarly(doc, read) {
     const early = doc.getElementById(EARLY_STYLE_ID);
@@ -324,6 +330,11 @@
    * Returns {dark, luminance}.
    */
   function originalLook(doc, win) {
+    // Learn-first visits detect with only the blanket in the page: read the page without it (4.30).
+    return readWithoutEarly(doc, () => originalLookNow(doc, win));
+  }
+
+  function originalLookNow(doc, win) {
     const st = getState(doc);
     const html = doc.documentElement;
     if (!html) return Detect.luminanceFromSamples([1]);
@@ -618,7 +629,7 @@
             }
             writes.push(['color-scheme', 'dark']);
           }
-          if (writes.length) jobs.push([el, writes]);
+          if (writes.length) jobs.push([el, writes, hasTransition(cs)]);
 
           for (const pseudo of ['::before', '::after']) {
             const ps = win.getComputedStyle(el, pseudo);
@@ -666,9 +677,15 @@
 
       // Pass 2: write.
       let overrides = 0;
-      for (const [el, writes] of jobs) {
+      for (const [el, writes, animated] of jobs) {
         if (el.dataset[ATTR] === undefined) {
           el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+        }
+        // Pass 1 just computed its original (light) colors: with a transition, writing ours would
+        // animate light -> dark in front of the reader (vuejs.org buttons). Freeze it like re-themes.
+        if (animated && !el.style.getPropertyValue('transition-property')) {
+          el.style.setProperty('transition-property', 'none', 'important');
+          frozen.push(el);
         }
         let w = st.written.get(el);
         if (!w) {
@@ -780,6 +797,9 @@
     const links = a.doc.querySelectorAll('link[rel~="stylesheet"]');
     for (const l of Array.from(links)) {
       if (l.disabled || a.failedLinks.has(l)) continue;
+      // No href (Moodle saved pages: href="" resolves to the page itself) never gets a sheet.
+      const href = l.getAttribute('href');
+      if (!href || !href.trim() || l.href === a.doc.URL) continue;
       if (!l.sheet) return true;
     }
     return false;
@@ -943,8 +963,9 @@
       }
     }
     if (active === a && (a.carry.length || a.roots.size)) scheduleFlush();
-    else if (active === a && a.onIdle && a.doc.readyState !== 'loading') {
-      // Parsed and nothing queued: every element has been themed once (4.29).
+    else if (active === a && a.onIdle && a.doc.readyState !== 'loading' && !stylesheetsPending(a)) {
+      // Parsed, stylesheets in, nothing queued: every element has been themed once (4.29). A sheet
+      // that loads later re-queues its targets and brings us back here.
       const cb = a.onIdle;
       a.onIdle = null;
       try { cb(); } catch (e) { /* ignore */ }

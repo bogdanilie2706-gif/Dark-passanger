@@ -22,12 +22,17 @@
   // (Wikipedia's white content boxes, 4.29). It is inserted synchronously at document_start and
   // removed at once if the site is skipped. Readers of original colors switch it off (media).
   const PRE = 'html:not([data-dp-settled])';
-  const EARLY_CSS = 'html{background:#1b1b1b !important;color-scheme:dark}' +
-    PRE + '>body{background-color:#1b1b1b !important;color:#dcdcdc !important}' +
+  // The page color is the one saved from the last themed visit when there is one (4.30: the page
+  // background never changes between the blanket and the theme).
+  const earlyCss = (bg) => 'html{background:' + bg + ' !important;color-scheme:dark}' +
+    PRE + '>body{background-color:' + bg + ' !important;color:#dcdcdc !important}' +
     PRE + '>body *:not(img):not(video):not(picture):not(canvas):not(iframe):not(svg *)' +
     '{background-color:transparent !important;color:#dcdcdc !important;border-color:#3a3a3a !important}';
+  const EARLY_CSS = earlyCss('#1b1b1b');
+  const RGB_RE = /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/;
   const SETTLED_ATTR = 'data-dp-settled';
   const SETTLE_MAX_MS = 8000;
+  const LEARN_MAX_MS = 8000; // learn-first: baseline theme if no mapping arrived by then
 
   // True once we know the site is not natively dark (cached or detected).
   let notNative = false;
@@ -64,7 +69,25 @@
   // Every element has been themed once: from now on our inline colors do the work, so the blanket
   // part of the anti-flash style goes (theme passes read the page with it switched off).
   function settle() {
-    if (document.documentElement) document.documentElement.setAttribute(SETTLED_ATTR, '');
+    if (!document.documentElement || document.documentElement.hasAttribute(SETTLED_ATTR)) return;
+    document.documentElement.setAttribute(SETTLED_ATTR, '');
+    rememberPageBg();
+  }
+
+  // Blanket in the cached page color (saved by rememberPageBg on an earlier themed visit).
+  function tintBlanket(entry) {
+    const el = document.getElementById(STYLE_ID);
+    if (el && entry && entry.mapping && RGB_RE.test(entry.pageBg || '')) el.textContent = earlyCss(entry.pageBg);
+  }
+
+  function rememberPageBg() {
+    if (!isTop || !hasMapping || !lastEntry || !document.body) return;
+    let bg = getComputedStyle(document.body).backgroundColor;
+    if (!RGB_RE.test(bg)) bg = getComputedStyle(document.documentElement).backgroundColor;
+    if (!RGB_RE.test(bg) || bg === lastEntry.pageBg) return;
+    lastEntry = { ...lastEntry, pageBg: bg };
+    DPStorage.updateSite(browser.storage.local, host, Date.now(), (e) =>
+      (!e.mapping || e.pageBg === bg ? null : { ...e, pageBg: bg })).catch(() => {});
   }
 
   function themeEnabled() {
@@ -72,9 +95,28 @@
     return notNative && !!document.getElementById(STYLE_ID);
   }
 
+  // Nothing of ours in the page yet (only the blanket).
+  function untouched() {
+    return !DPApply.isObserving() && !document.documentElement.hasAttribute('data-dp-applied');
+  }
+
+  // First theming of a parsed page: the observer's initial pass works through it in batches, one
+  // per frame (Wikipedia: 13k elements were one 2.3 s task), under the blanket; settle when done.
+  function themeInBatches() {
+    try {
+      if (!DPApply.startObserver(document, window, { onIdle: settle })) return false;
+      DPApply.applyIconRules(document, window).catch(() => {});
+      setTimeout(settle, SETTLE_MAX_MS);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   // Full pass over the current DOM, then watch for later changes.
   function runBaseline() {
     if (!themeEnabled()) return;
+    if (untouched() && document.body && themeInBatches()) return;
     try {
       DPApply.applyBaseline(document, window);
       settle();
@@ -118,10 +160,12 @@
     if (!isTop || hasMapping || building || !themeEnabled()) return;
     building = true;
     let rows = [];
+    // Nothing themed yet in the learn-first case (only the blanket): no revert needed (4.30).
+    const themed = DPApply.isObserving() || document.documentElement.hasAttribute('data-dp-applied');
     DPApply.withoutTransitions(document, window, () => {
       try {
         DPApply.stopObserver();
-        DPApply.revertBaseline(document);
+        if (themed) DPApply.revertBaseline(document);
         const early = document.getElementById(STYLE_ID);
         const prev = early ? early.media : '';
         if (early) early.media = 'not all';
@@ -133,25 +177,31 @@
       } catch (e) {
         rows = [];
       }
-      runBaseline();
+      if (themed) runBaseline();
     });
     if (!rows.length) {
       building = false;
+      runBaseline();
       return;
     }
     browser.runtime.sendMessage({ type: 'dp-build-mapping', rows }).then(async (res) => {
-      if (!res || !res.mapping) return;
-      const entry = await DPStorage.getSite(browser.storage.local, host, Date.now());
-      const next = { ...entry, mapping: res.mapping, modelVersion: res.version };
-      await DPStorage.setSite(browser.storage.local, host, next);
+      if (!res || !res.mapping) {
+        if (themeEnabled() && !DPApply.isObserving()) runBaseline();
+        return;
+      }
+      const { entry, next } = await DPStorage.updateSite(browser.storage.local, host, Date.now(),
+        (e) => ({ ...e, mapping: res.mapping, modelVersion: res.version }));
       if (DPStorage.skipsTheme(entry) || !themeEnabled()) return;
       useEntry(next);
+      if (untouched() && themeInBatches()) return;
       DPApply.stopObserver();
       DPApply.applyBaseline(document, window);
+      settle();
       DPApply.applyIconRules(document, window).catch(() => {});
       DPApply.startObserver(document, window, { initialPass: false });
     }).catch(() => {
-      // Stay on the baseline.
+      // No mapping: the baseline theme.
+      if (themeEnabled() && !DPApply.isObserving()) runBaseline();
     }).finally(() => {
       building = false;
     });
@@ -176,6 +226,17 @@
     insertEarlyStyle();
     if (!notNative) return;
     if (DPApply.isObserving()) return;
+    if (isTop && !hasMapping) {
+      // No mapping yet: keep only the dark blanket until the learned one is built, then theme
+      // once (one background for the whole visit, one full pass instead of three; 4.30).
+      scheduleAfterSheets(() => {
+        if (decided && notNative) buildLearned();
+      });
+      setTimeout(() => {
+        if (!hasMapping && themeEnabled() && !DPApply.isObserving()) runBaseline();
+      }, LEARN_MAX_MS);
+      return;
+    }
     if (document.readyState === 'loading') startEarly();
     else runBaseline();
   }
@@ -220,6 +281,7 @@
     // Dark rules but a light page: keep the optimistic theme and look once more after load
     // (a dark theme switched on by a script would show up by then).
     if (verdict.recheck && !late) {
+      if (enabled && isTop && !hasMapping) buildLearned(); // reverted if the recheck finds it native
       let queued = false;
       const again = () => {
         if (queued) return;
@@ -245,12 +307,12 @@
     }
     // Only the top frame records the verdict: a small transparent frame must not overwrite the site's.
     if (!isTop) return;
-    DPStorage.getSite(browser.storage.local, host, Date.now()).then((entry) => {
+    DPStorage.updateSite(browser.storage.local, host, Date.now(), (entry) => {
       const next = { ...entry, native: verdict.skip };
       if (verdict.skip) next.nativeReason = verdict.reason;
       else delete next.nativeReason;
-      return DPStorage.setSite(browser.storage.local, host, next);
-    });
+      return next;
+    }).catch(() => {});
   }
 
   function scheduleAfterSheets(fn) {
@@ -296,8 +358,10 @@
     }
     // First visit: theme optimistically until detection decides.
     if (forced || entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
-    if (entry.enabled) applyStyle();
-    else dropEarlyStyle();
+    if (entry.enabled) {
+      tintBlanket(entry);
+      applyStyle();
+    } else dropEarlyStyle();
     if (entry.native === undefined) scheduleDetect(entry.enabled);
     else decided = true;
     if ((forced || entry.native === false) && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);

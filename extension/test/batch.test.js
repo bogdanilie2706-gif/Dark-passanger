@@ -13,11 +13,11 @@ test('splitBatch caps the batch and queues the rest', () => {
   const items = Array.from({ length: 5000 }, (_, i) => ({ i }));
   const { batch, rest } = A.splitBatch(items);
   assert.strictEqual(batch.length, A.MAX_BATCH);
-  assert.strictEqual(rest.length, 3000);
-  assert.strictEqual(rest[0], items[2000]);
+  assert.strictEqual(rest.length, 5000 - A.MAX_BATCH);
+  assert.strictEqual(rest[0], items[A.MAX_BATCH]);
   const again = A.splitBatch(rest, 2000);
   assert.strictEqual(again.batch.length, 2000);
-  assert.strictEqual(again.rest.length, 1000);
+  assert.strictEqual(again.rest.length, 5000 - A.MAX_BATCH - 2000);
 });
 
 test('collectFromRecords takes added elements and attribute targets, not text nodes', () => {
