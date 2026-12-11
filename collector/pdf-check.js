@@ -223,7 +223,7 @@ async function main() {
         const dir = path.join(opts.report, `pdf-own${String(i + 1).padStart(2, '0')}`);
         await mkdir(dir, { recursive: true });
         await open(page, base, viewer('owner/' + file));
-        let r = await waitRendered(page, '1@1', 30000);
+        let r = await waitRendered(page, '1@1', 60000); // big owner PDFs (JBL guide) on a slow machine
         if (r.error || r.rendered !== '1@1') { check(false, `owner PDF ${i + 1} renders (${JSON.stringify(r).slice(0, 200)})`); continue; }
         await sleep(300);
         await bounded(page.screenshot({ path: path.join(dir, 'dp.png') }));
