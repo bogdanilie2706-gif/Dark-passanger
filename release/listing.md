@@ -19,13 +19,16 @@ Instead of inverting colors, it uses a small model trained on how real designers
 - **One theme per site, remembered.** The first visit learns the site's colors; later visits are dark while the page loads, without a white flash.
 - **Readable text.** Text is checked against the background it's actually shown on; long paragraphs get extra contrast.
 - **Images stay as they are.** Photos are never inverted; small dark icons and logos on transparent backgrounds are lightened so they stay visible.
+- **Dark PDFs.** PDFs you open from a web page show in a dark viewer: pages are darkened with their colors' hue kept (charts still read the same), photos are untouched, text can be selected and searched (Ctrl+F), and Save/Print give you the original file. One switch in the toolbar popup turns it off; a button opens the PDF in Firefox's own viewer.
 - **Your adjustments.** From the toolbar button: turn the theme off for a site, make its background darker or lighter, or regenerate the theme.
-- **Private by design.** Everything runs inside your browser. No account, no tracking, no network requests: the model ships with the add-on.
+- **Private by design.** Everything runs inside your browser. No account, no tracking, no requests of its own: the model ships with the add-on (the PDF viewer only downloads the PDF you opened, from its own address).
 
 Themes you haven't used for 30 days are deleted automatically.
 
 **Support / homepage:** (owner: add a URL or email, or leave empty)
 
 **License:** (owner: choose one, e.g. MIT)
+
+**Version notes (0.2.0):** Dark PDF viewer (switch "Dark PDFs" in the popup). Small brand buttons keep their color; fewer white flashes while a page loads.
 
 **Version notes (0.1.0):** First public version.

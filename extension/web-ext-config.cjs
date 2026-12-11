@@ -9,9 +9,7 @@ module.exports = {
     'node_modules/**',
     'icons/README.md',
     'README.md',
-    // Phase 7 (dark PDF viewer) ships in 0.2.0, never in the 0.1.0 package.
-    'pdf',
-    'pdf/**',
+    // 0.2.0 ships the dark PDF viewer (pdf/, with the vendored PDF.js build).
     'scripts',
     'scripts/**',
   ],
