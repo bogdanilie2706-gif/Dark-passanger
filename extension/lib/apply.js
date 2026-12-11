@@ -835,7 +835,15 @@
           setProp(tl[i], 'color', m.css);
           setProp(ul[i], 'color', 'transparent');
         }
-        setProp(top, 'mix-blend-mode', 'normal');
+        // Over artwork (a canvas/video under the copies), the light page tinted the text with the
+        // art's colors. 'luminosity' keeps our light gray on the dark page and takes the art's hue
+        // where it crosses it (owner on stripe.com: "keep that text design with the color", 4.51).
+        if (overMedia(top)) {
+          setProp(top, 'mix-blend-mode', 'luminosity');
+          if (!(jobOf.get(top) || []).some((w) => w[0] === 'text-shadow')) setProp(top, 'text-shadow', HALO);
+        } else {
+          setProp(top, 'mix-blend-mode', 'normal');
+        }
       }
 
       // Pass 2: write.
@@ -1502,7 +1510,9 @@
     return { r: ch(under.r, top.r), g: ch(under.g, top.g), b: ch(under.b, top.b), a: 1 };
   }
 
-  const HALO = '0 0 3px rgba(0, 0, 0, 0.85), 0 0 1px rgba(0, 0, 0, 0.9)';
+  // The wide third layer darkens a bright spot behind a short word (stripe's Pricing over the
+  // pale part of the artwork, 4.51).
+  const HALO = '0 0 1px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.8), 0 0 12px rgba(0, 0, 0, 0.6)';
   const HALO_MIN_L = 0.7;
   const HALO_MEDIA_AREA = 0.05; // of the viewport
 
