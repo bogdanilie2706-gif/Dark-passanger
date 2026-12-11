@@ -59,3 +59,18 @@ test('keepsSiteFilter: coloring filters are the site design, darkening ones are 
   assert.strictEqual(A.keepsSiteFilter('brightness(0)'), false);
   assert.strictEqual(A.keepsSiteFilter('grayscale(1) opacity(0.6)'), false);
 });
+
+test('colored mark + dark text on transparency gets a backdrop, not inversion (4.42)', () => {
+  // half the visible pixels yellow (the "JS" badge), half near-black text, 50% transparent
+  const d = buf(16, 16, (i) => (i % 2 ? [0, 0, 0, 0] : i % 4 === 0 ? [247, 223, 30, 255] : [20, 20, 30, 255]));
+  const r = A.classifyIconPixels(d, 16, 16);
+  assert.strictEqual(r.invert, false);
+  assert.strictEqual(r.backdrop, true);
+});
+
+test('black glyph is inverted (no backdrop); colored-only logo gets neither', () => {
+  const g = A.classifyIconPixels(buf(16, 16, (i) => (i % 4 === 0 ? [0, 0, 0, 255] : [0, 0, 0, 0])), 16, 16);
+  assert.deepStrictEqual([g.invert, g.backdrop], [true, false]);
+  const c = A.classifyIconPixels(buf(16, 16, (i) => (i % 2 ? [0, 0, 0, 0] : [66, 184, 131, 255])), 16, 16);
+  assert.deepStrictEqual([c.invert, c.backdrop], [false, false]);
+});

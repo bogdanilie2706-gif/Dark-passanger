@@ -1370,12 +1370,16 @@
     return { r: 255, g: 255, b: 255, a: 1 };
   }
 
+  const ICON_BACKDROP_DARK = 0.3;
+  const ICON_BACKDROP = 'rgb(232, 232, 232)';
+
   function classifyIconPixels(data, w, h) {
     const total = w * h;
     let transparent = 0;
     let n = 0;
     let sumL = 0;
     let sumC = 0;
+    let dark = 0; // dark neutral pixels (text of a wordmark)
     for (let i = 0; i < total; i++) {
       const a = data[i * 4 + 3] / 255;
       if (a < 0.2) {
@@ -1385,13 +1389,18 @@
       const o = Color.rgbToOklch({ r: data[i * 4], g: data[i * 4 + 1], b: data[i * 4 + 2], a: 1 });
       sumL += o.l;
       sumC += o.c;
+      if (o.l < 0.4 && o.c < 0.06) dark++;
       n++;
     }
     const transparentFrac = total ? transparent / total : 0;
     const avgL = n ? sumL / n : 0;
     const avgC = n ? sumC / n : 0;
     const invert = n > 0 && transparentFrac >= 0.3 && avgL < 0.5 && avgC < 0.08;
-    return { transparentFrac, avgL, avgC, invert };
+    // 4.42: a colored mark next to dark text (VueMastery, "JavaScript Certification"): inverting would
+    // flip the brand colors, so these get a light backdrop instead.
+    const darkFrac = n ? dark / n : 0;
+    const backdrop = !invert && n > 0 && transparentFrac >= 0.3 && darkFrac >= ICON_BACKDROP_DARK;
+    return { transparentFrac, avgL, avgC, darkFrac, invert, backdrop };
   }
 
   // Wide-but-short logo / wordmark: shown size (else natural size) at most 400x64.
@@ -1443,14 +1452,63 @@
       ctx.drawImage(img, 0, 0, w, h);
       data = ctx.getImageData(0, 0, w, h).data;
     } catch (e) {
+      checkCrossOriginIcon(doc, img, w, h);
       return 'tainted';
     }
-    if (!classifyIconPixels(data, w, h).invert) return 'checked';
+    const cls = classifyIconPixels(data, w, h);
+    if (cls.backdrop) {
+      backdropIcon(img);
+      return 'backdrop';
+    }
+    if (!cls.invert) return 'checked';
+    invertIcon(img);
+    return 'inverted';
+  }
+
+  /** Light chip behind a logo with dark text; the ring (box-shadow) adds no layout. */
+  function backdropIcon(img) {
+    if (img.dataset[ATTR] === undefined) {
+      img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
+    }
+    img.style.setProperty('background-color', ICON_BACKDROP, 'important');
+    img.style.setProperty('box-shadow', '0 0 0 3px ' + ICON_BACKDROP, 'important');
+    img.style.setProperty('border-radius', '3px', 'important');
+  }
+
+  function invertIcon(img) {
     if (img.dataset[ATTR] === undefined) {
       img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
     }
     img.style.setProperty('filter', 'invert(1) hue-rotate(180deg)', 'important');
-    return 'inverted';
+  }
+
+  // 4.42: an image from another host (CDN, vuejs.org sponsor logos) taints the canvas, so its pixels
+  // can't be read and dark logos stayed dark on the dark page. For small/logo-sized images only, read
+  // the same file through the content script's own fetch (host permission; normally answered from the
+  // HTTP cache, no cookies sent) as an ImageBitmap, which a canvas can read. SVG files can't become an
+  // ImageBitmap and stay as they are.
+  const crossChecked = new WeakSet();
+  function checkCrossOriginIcon(doc, img, w, h) {
+    if (crossChecked.has(img) || typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return;
+    crossChecked.add(img);
+    const url = img.currentSrc || img.src;
+    if (!/^https?:/i.test(url || '')) return;
+    fetch(url, { cache: 'force-cache', credentials: 'omit' })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((b) => (b && !/svg/i.test(b.type) ? createImageBitmap(b) : null))
+      .then((bmp) => {
+        if (!bmp || !img.isConnected) return;
+        const canvas = doc.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(bmp, 0, 0, w, h);
+        const data = ctx.getImageData(0, 0, w, h).data;
+        const cls = classifyIconPixels(data, w, h);
+        if (cls.backdrop) withPaused(() => backdropIcon(img));
+        else if (cls.invert) withPaused(() => invertIcon(img));
+      })
+      .catch(() => {});
   }
 
   // Task 4.26: a picture drawn on an opaque white canvas (diagrams, scanned figures on
@@ -1504,6 +1562,11 @@
     withPaused(() => {
       for (const img of Array.from(doc.querySelectorAll('img'))) {
         st.iconSeen.add(img);
+        if (!(img.complete && img.naturalWidth > 0)) {
+          // Not loaded yet: check it once it is (it is marked seen, so the observer won't).
+          img.addEventListener('load', () => withPaused(() => applyIconToImage(doc, img)), { once: true });
+          continue;
+        }
         const out = applyIconToImage(doc, img);
         if (out === 'skipped') continue;
         res.checked++;
