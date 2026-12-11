@@ -1,12 +1,13 @@
 // End-to-end check of the extension's PDF viewer (Phase 7) in the system Firefox.
-// Usage: node pdf-check.js [--ext dir] [--out dir] [--report [dir]]
+// Usage: node pdf-check.js [--ext dir] [--out dir] [--report [dir]] [--report-only [dir]]
+// --report-only: only the report shots below, no checks.
 // --report: also write original/dark page shots of the test PDFs for the owner report (7.6),
 //   one folder per PDF in out/report (pdf-<name>/light.png, dp.png, meta.json), read by report.js.
 // Serves out/pdfs (make-test-pdfs.mjs) on 127.0.0.1, opens pdf/viewer.html?file=..., checks that
 // every test PDF renders, page navigation (button + keyboard) and zoom work, and saves screenshots
 // to out/pdf-viewer/<name>-p<page>.png.
 import http from 'node:http';
-import { access, mkdir, readFile, writeFile, cp, mkdtemp, rm } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile, cp, mkdtemp, rm, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +17,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXT_ID = 'dark-passenger@local';
 const EXT_UUID = '5d1c3e2a-7b9f-4c61-9d0e-2f8a6b4c1e37'; // fixed internal UUID for the test profile
 const PDF_DIR = path.join(__dirname, 'out', 'pdfs');
+// Owner PDFs for the report (0.4i): local only (git-ignored), served under /owner/ for --report.
+const OWNER_DIR = path.join(__dirname, '..', 'test_pages', 'pdfs');
 const DL_DIR = path.join(os.tmpdir(), 'dp-pdf-downloads');
 
 function parseArgs(argv) {
@@ -23,6 +26,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--ext') o.ext = path.resolve(argv[++i]);
     else if (argv[i] === '--out') o.out = path.resolve(argv[++i]);
+    else if (argv[i] === '--report-only') { o.reportOnly = true; o.report = argv[i + 1] && !argv[i + 1].startsWith('--') ? path.resolve(argv[++i]) : path.join(__dirname, 'out', 'report'); }
     else if (argv[i] === '--report') o.report = argv[i + 1] && !argv[i + 1].startsWith('--') ? path.resolve(argv[++i]) : path.join(__dirname, 'out', 'report');
     else throw new Error(`Unknown option: ${argv[i]}`);
   }
@@ -57,7 +61,19 @@ async function open(page, base, url) {
 
 function serve(dir) {
   const server = http.createServer(async (req, res) => {
-    const name = path.basename(decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const name = path.basename(pathname);
+    if (pathname.startsWith('/owner/') && name.toLowerCase().endsWith('.pdf')) {
+      try {
+        const body = await readFile(path.join(OWNER_DIR, name));
+        res.writeHead(200, { 'Content-Type': 'application/pdf' });
+        res.end(body);
+      } catch (e) {
+        res.writeHead(404);
+        res.end();
+      }
+      return;
+    }
     if (name === 'start') {
       res.writeHead(200, { 'Content-Type': 'text/html' });
       res.end('<!DOCTYPE html><title>start</title>');
@@ -185,6 +201,47 @@ async function main() {
     const page = await browser.newPage();
     await page.setViewport({ width: 1100, height: 900 });
     const viewer = (file) => `moz-extension://${EXT_UUID}/pdf/viewer.html?file=${encodeURIComponent(base + file)}`;
+    // Report shots (7.6, 0.4i): test PDFs and the owner's PDFs, original vs dark viewer.
+    const reportShots = async () => {
+      console.log('report shots');
+      for (const [name, label, pg] of [['text', 'Body text, headings, a blue link line', 1], ['chart', 'Colored bar chart, legend and a gray table', 1], ['image', 'A photo, a caption and a small dark icon', 1]]) {
+        const dir = path.join(opts.report, `pdf-${name}`);
+        await mkdir(dir, { recursive: true });
+        await open(page, base, viewer(`${name}.pdf`));
+        let r = await waitRendered(page, `${pg}@1`);
+        await bounded(page.screenshot({ path: path.join(dir, 'dp.png') }));
+        await page.click('#mode');
+        for (let t = 0; t < 50 && r.dark !== '0'; t++) { await sleep(100); r = await waitRendered(page, `${pg}@1`); }
+        await bounded(page.screenshot({ path: path.join(dir, 'light.png') }));
+        await writeFile(path.join(dir, 'meta.json'), JSON.stringify({ group: 'pdf', url: '', label: `Test PDF ${name}.pdf: ${label}`, applied: true }));
+        check(r.dark === '0', `report shots for ${name}.pdf (light + dark)`);
+      }
+      // The owner's own PDFs (0.4i), first page each; skipped when the folder is empty or missing.
+      const own = (await readdir(OWNER_DIR).catch(() => [])).filter((n) => n.toLowerCase().endsWith('.pdf')).sort();
+      if (!own.length) console.log('  no owner PDFs in test_pages/pdfs (report uses the test PDFs only)');
+      for (const [i, file] of own.entries()) {
+        const dir = path.join(opts.report, `pdf-own${String(i + 1).padStart(2, '0')}`);
+        await mkdir(dir, { recursive: true });
+        await open(page, base, viewer('owner/' + file));
+        let r = await waitRendered(page, '1@1', 30000);
+        if (r.error || r.rendered !== '1@1') { check(false, `owner PDF ${i + 1} renders (${JSON.stringify(r).slice(0, 200)})`); continue; }
+        await sleep(300);
+        await bounded(page.screenshot({ path: path.join(dir, 'dp.png') }));
+        await page.click('#mode');
+        for (let t = 0; t < 80 && r.dark !== '0'; t++) { await sleep(100); r = await waitRendered(page, '1@1'); }
+        await sleep(300);
+        await bounded(page.screenshot({ path: path.join(dir, 'light.png') }));
+        await page.click('#mode'); // back to dark for the next file
+        await writeFile(path.join(dir, 'meta.json'), JSON.stringify({ group: 'pdf', url: '', label: `Your PDF: ${file.replace(/\.pdf$/i, '')} (page 1)`, applied: true }));
+        check(r.dark === '0', `report shots for owner PDF ${i + 1} (light + dark)`);
+      }
+    };
+    if (opts.reportOnly) {
+      await reportShots();
+      console.log(failed ? 'FAIL' : 'PASS');
+      if (failed) process.exitCode = 1;
+      return;
+    }
     for (const [name, pages] of [['text.pdf', 6], ['chart.pdf', 1], ['image.pdf', 1]]) {
       console.log(name);
       await open(page, base, viewer(name));
@@ -304,21 +361,7 @@ async function main() {
     const s = await waitRendered(page, null, 8000);
     check(!!s.error, `missing file shows an error (${s.error})`);
 
-    if (opts.report) {
-      console.log('report shots');
-      for (const [name, label, pg] of [['text', 'Body text, headings, a blue link line', 1], ['chart', 'Colored bar chart, legend and a gray table', 1], ['image', 'A photo, a caption and a small dark icon', 1]]) {
-        const dir = path.join(opts.report, `pdf-${name}`);
-        await mkdir(dir, { recursive: true });
-        await open(page, base, viewer(`${name}.pdf`));
-        let r = await waitRendered(page, `${pg}@1`);
-        await bounded(page.screenshot({ path: path.join(dir, 'dp.png') }));
-        await page.click('#mode');
-        for (let t = 0; t < 50 && r.dark !== '0'; t++) { await sleep(100); r = await waitRendered(page, `${pg}@1`); }
-        await bounded(page.screenshot({ path: path.join(dir, 'light.png') }));
-        await writeFile(path.join(dir, 'meta.json'), JSON.stringify({ group: 'pdf', url: '', label: `Test PDF ${name}.pdf: ${label}`, applied: true }));
-        check(r.dark === '0', `report shots for ${name}.pdf (light + dark)`);
-      }
-    }
+    if (opts.report && !opts.reportOnly) await reportShots();
 
     let t0;
     // 7.8: a PDF that needs the site's session cookie still opens dark.
