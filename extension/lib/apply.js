@@ -667,6 +667,10 @@
             }
             addText('stroke', cs.stroke);
           }
+          // Darkening blend modes make light-on-dark content vanish (stripe's "Global GDP" eyebrow and
+          // hairlines use multiply): use their lightening counterparts (4.46).
+          const blend = DARK_BLEND[cs.mixBlendMode];
+          if (blend) writes.push(['mix-blend-mode', blend]);
           for (const side of SIDES) {
             if (!(parseFloat(cs.getPropertyValue(`border-${side}-width`)) > 0)) continue;
             const css = cs.getPropertyValue(`border-${side}-color`);
@@ -1374,6 +1378,9 @@
     if (Color.rgbToOklch(label).l > CTA_LABEL_MAX_L) return false;
     return Color.contrast(light, label) >= 4.5;
   }
+
+  // On a dark page the darkening blend modes act like their lightening twins did on the light page.
+  const DARK_BLEND = { multiply: 'screen', darken: 'lighten', 'color-burn': 'color-dodge' };
 
   function isSmallLabeled(el, vw, vh) {
     const t = (el.textContent || '').trim();

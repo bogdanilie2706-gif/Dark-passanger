@@ -31,3 +31,4 @@ test('a vivid yellow button with a black label is kept; white-label or pale butt
   assert.equal(keepsBrightCta({ r: 0, g: 85, b: 156, a: 1 }, black), false); // dark blue
   assert.equal(keepsBrightCta({ r: 243, g: 168, b: 30, a: 0.5 }, black), false); // translucent
 });
+

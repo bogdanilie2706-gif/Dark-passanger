@@ -21,13 +21,15 @@ body{background:#fff;color:#212529;font:16px sans-serif}
 body.scrolled .note{font-weight:bold}
 .cta{position:relative;display:inline-block;padding:12px 40px;color:#fff}
 .cta::before{content:"";position:absolute;inset:0;z-index:-1;background:#58cc02;color:#58a700;box-shadow:0 4px 0 currentColor;border-radius:12px}
-</style></head><body><div class="card"><p>Course text</p>
+.eyebrow{mix-blend-mode:multiply;color:#333}
+</style></head><body><p class="eyebrow">Global GDP</p><div class="card"><p>Course text</p>
 <a class="btn btn-primary" id="b1">Primary</a> <a class="btn btn-light" id="b2">Light</a>
 <p class="note">note</p></div><p><a class="cta" id="b3" href="#">Get started</a></p></body></html>`;
 
 const READ = `(() => ['b1','b2'].map((id) => { const cs = getComputedStyle(document.getElementById(id)); return cs.backgroundColor + ' / ' + cs.color; })
   .concat(getComputedStyle(document.querySelector('.card')).backgroundColor)
-  .concat((() => { const ps = getComputedStyle(document.getElementById('b3'), '::before'); return ps.backgroundColor + ' / ' + ps.color; })()))()`;
+  .concat((() => { const ps = getComputedStyle(document.getElementById('b3'), '::before'); return ps.backgroundColor + ' / ' + ps.color; })())
+  .concat(getComputedStyle(document.querySelector('.eyebrow')).mixBlendMode))()`;
 
 async function main() {
   const server = http.createServer((req, res) => {
@@ -53,6 +55,8 @@ async function main() {
     const first = await page.evaluate(READ);
     console.log('applied:', applied, '\ninitial:', first.join(' | '));
     if (!applied) ok = false;
+    // 4.46: multiply text would vanish on the dark page; it becomes screen.
+    if (first[first.length - 1] !== 'screen') { console.log('FAIL multiply text not swapped to screen'); ok = false; }
     for (let i = 1; i <= 5; i++) {
       await page.evaluate(`document.body.classList.toggle('scrolled')`);
       await sleep(400);
