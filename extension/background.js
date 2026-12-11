@@ -76,8 +76,44 @@ browser.storage.onChanged.addListener((changes, area) => {
 browser.webRequest.onHeadersReceived.addListener((details) =>
   DPPdfRoute.blockingResponse(details, pdfSetting, { bypass: pdfBypass, viewer: PDF_VIEWER }), { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] }, ['blocking', 'responseHeaders']);
 
-browser.runtime.onMessage.addListener((msg) => {
+// Private browsing (6.11a): site entries from private windows live only in storage.session
+// (memory) and are forgotten when the last private window closes.
+const PRIVATE_KEY = 'privateSites';
+let privateChain = Promise.resolve();
+function privateSites() {
+  if (!browser.storage.session) return Promise.resolve({});
+  return browser.storage.session.get(PRIVATE_KEY).then((r) => (r && r[PRIVATE_KEY]) || {}, () => ({}));
+}
+function putPrivateSites(changed) {
+  const run = privateChain.then(async () => {
+    if (!browser.storage.session) return false;
+    const cur = await privateSites();
+    await browser.storage.session.set({ [PRIVATE_KEY]: { ...cur, ...changed } });
+    return true;
+  });
+  privateChain = run.catch(() => {});
+  return run;
+}
+// Only private tabs and the add-on's own pages (popup) may write private entries.
+function privateSender(sender) {
+  if (sender && sender.tab) return !!sender.tab.incognito;
+  return !!(sender && typeof sender.url === 'string' && sender.url.startsWith(browser.runtime.getURL('')));
+}
+if (browser.windows && browser.windows.onRemoved) {
+  browser.windows.onRemoved.addListener(() => {
+    browser.windows.getAll().then((wins) => {
+      if (!wins.some((w) => w.incognito) && browser.storage.session) browser.storage.session.remove(PRIVATE_KEY);
+    }, () => {});
+  });
+}
+
+browser.runtime.onMessage.addListener((msg, sender) => {
   if (!msg) return undefined;
+  if (msg.type === 'dp-private-get') return privateSites();
+  if (msg.type === 'dp-private-put') {
+    if (!privateSender(sender) || !msg.sites || typeof msg.sites !== 'object') return Promise.resolve(false);
+    return putPrivateSites(msg.sites);
+  }
   if (msg.type === 'dp-pdf-bypass' && typeof msg.url === 'string' && /^https?:/i.test(msg.url)) {
     pdfBypass.add(msg.url);
     return Promise.resolve(true);

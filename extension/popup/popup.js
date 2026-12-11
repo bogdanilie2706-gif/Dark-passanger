@@ -52,8 +52,19 @@
     return;
   }
 
-  const load = () => DPStorage.getSite(browser.storage.local, host, Date.now());
-  const save = (entry) => DPStorage.setSite(browser.storage.local, host, entry);
+  // 6.11a: in a private window the site's switches apply to that tab in memory only.
+  const area = tab.incognito
+    ? DPStorage.privateArea(browser.storage.local, DPStorage.messageStore(browser.runtime))
+    : browser.storage.local;
+  const load = () => DPStorage.getSite(area, host, Date.now());
+  const save = async (entry) => {
+    const before = tab.incognito ? await load() : null;
+    await DPStorage.setSite(area, host, entry);
+    if (tab.incognito) {
+      browser.tabs.sendMessage(tab.id, { type: 'dp-private-changed', host, oldValue: before, newValue: entry }).catch(() => {});
+    }
+    return entry;
+  };
 
   hostEl.textContent = host;
   const entry = await load();

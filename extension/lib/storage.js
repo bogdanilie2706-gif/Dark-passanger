@@ -143,8 +143,51 @@
     return t;
   }
 
+  // Private browsing (6.11a): site entries made in a private window never reach storage.local.
+  // `store` = { get(): Promise<{host: entry}>, put(changed): Promise } keeps them in memory
+  // (the background's storage.session, cleared when the last private window closes). Reads see
+  // normal-browsing entries with the private ones on top; a write of the sites map keeps only the
+  // hosts that differ from storage.local. Other keys (global settings, the PDF switch) are not
+  // site data and go to storage.local as usual.
+  function privateArea(local, store) {
+    const wantsSites = (keys) => keys == null || keys === KEY ||
+      (Array.isArray(keys) && keys.includes(KEY)) ||
+      (typeof keys === 'object' && !Array.isArray(keys) && Object.prototype.hasOwnProperty.call(keys, KEY));
+    return {
+      async get(keys) {
+        const res = { ...((await local.get(keys)) || {}) };
+        if (wantsSites(keys)) res[KEY] = { ...(res[KEY] || {}), ...((await store.get()) || {}) };
+        return res;
+      },
+      async set(obj) {
+        const rest = { ...obj };
+        delete rest[KEY];
+        if (Object.keys(rest).length) await local.set(rest);
+        if (!obj || !obj[KEY]) return;
+        const base = ((await local.get(KEY)) || {})[KEY] || {};
+        const priv = (await store.get()) || {};
+        const changed = {};
+        for (const host of Object.keys(obj[KEY])) {
+          const e = obj[KEY][host];
+          if (Object.prototype.hasOwnProperty.call(priv, host) || JSON.stringify(e) !== JSON.stringify(base[host])) changed[host] = e;
+        }
+        if (Object.keys(changed).length) await store.put(changed);
+      },
+    };
+  }
+
+  /** Store for privateArea that keeps entries in the background page (runtime messages). */
+  function messageStore(runtime) {
+    return {
+      get: () => runtime.sendMessage({ type: 'dp-private-get' }).then((r) => r || {}, () => ({})),
+      put: (sites) => runtime.sendMessage({ type: 'dp-private-put', sites }),
+    };
+  }
+
   const api = {
     MAX_AGE_DAYS,
+    privateArea,
+    messageStore,
     SETTINGS_KEY,
     BG_L_LIMIT,
     getSettings,

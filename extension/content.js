@@ -13,6 +13,11 @@
   }
   const host = siteHost();
   if (!host) return;
+  // 6.11a: in a private window the site entry lives only in memory (background storage.session).
+  const isPrivate = !!(browser.extension && browser.extension.inIncognitoContext);
+  const area = isPrivate
+    ? DPStorage.privateArea(browser.storage.local, DPStorage.messageStore(browser.runtime))
+    : browser.storage.local;
 
   const STYLE_ID = 'dark-passenger-style';
   const HOLD_ID = 'dark-passenger-hold';
@@ -98,7 +103,7 @@
     if (!RGB_RE.test(bg)) bg = getComputedStyle(document.documentElement).backgroundColor;
     if (!RGB_RE.test(bg) || bg === lastEntry.pageBg) return;
     lastEntry = { ...lastEntry, pageBg: bg };
-    DPStorage.updateSite(browser.storage.local, host, Date.now(), (e) =>
+    DPStorage.updateSite(area, host, Date.now(), (e) =>
       (!e.mapping || e.pageBg === bg ? null : { ...e, pageBg: bg })).catch(() => {});
   }
 
@@ -201,7 +206,7 @@
         if (themeEnabled() && !DPApply.isObserving()) runBaseline();
         return;
       }
-      const { entry, next } = await DPStorage.updateSite(browser.storage.local, host, Date.now(),
+      const { entry, next } = await DPStorage.updateSite(area, host, Date.now(),
         (e) => ({ ...e, mapping: res.mapping, modelVersion: res.version }));
       if (DPStorage.skipsTheme(entry) || !themeEnabled()) return;
       useEntry(next);
@@ -334,7 +339,7 @@
     }
     // Only the top frame records the verdict: a small transparent frame must not overwrite the site's.
     if (!isTop) return;
-    DPStorage.updateSite(browser.storage.local, host, Date.now(), (entry) => {
+    DPStorage.updateSite(area, host, Date.now(), (entry) => {
       const next = { ...entry, native: verdict.skip };
       if (verdict.skip) next.nativeReason = verdict.reason;
       else delete next.nativeReason;
@@ -375,8 +380,8 @@
   }
 
   Promise.all([
-    DPStorage.touchSite(browser.storage.local, host, Date.now()),
-    DPStorage.getSettings(browser.storage.local).catch(() => ({})),
+    DPStorage.touchSite(area, host, Date.now()),
+    DPStorage.getSettings(area).catch(() => ({})),
   ]).then(([entry, s]) => {
     settings = s || {};
     forced = DPStorage.isForced(entry);
@@ -420,9 +425,18 @@
       settings = changes.settings.newValue || {};
       if (lastEntry && !DPStorage.skipsTheme(lastEntry) && themeEnabled()) reapply(lastEntry);
     }
-    if (!changes.sites) return;
-    const oldE = (changes.sites.oldValue || {})[host];
-    const newE = DPStorage.sanitizeEntry((changes.sites.newValue || {})[host]);
+    if (!changes.sites || isPrivate) return;
+    onSiteChange((changes.sites.oldValue || {})[host], (changes.sites.newValue || {})[host]);
+  });
+  // The popup of a private window tells its tab directly (no storage event for private entries).
+  if (isPrivate) {
+    browser.runtime.onMessage.addListener((msg) => {
+      if (msg && msg.type === 'dp-private-changed' && msg.host === host) onSiteChange(msg.oldValue, msg.newValue);
+    });
+  }
+
+  function onSiteChange(oldE, rawNew) {
+    const newE = DPStorage.sanitizeEntry(rawNew);
     if (newE) forced = DPStorage.isForced(newE);
     if (newE && DPStorage.skipsTheme(newE)) {
       notNative = false;
@@ -437,5 +451,5 @@
     if (was === now && !wasNative) return;
     if (now) applyStyle();
     else removeStyle();
-  });
+  }
 })();
