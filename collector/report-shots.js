@@ -1,5 +1,7 @@
 // Screenshots for the morning report (Firefox only, 1280x800 viewport shots).
-// Usage: node report-shots.js [--only host,host] [--out out/report]
+// Usage: node report-shots.js [--only host,host] [--out out/report] [--sites other-sites.json] [--dp-only]
+// (--sites: same shape as report-sites.json, e.g. a quality-sweep batch; --dp-only: only the
+// extension shots, e.g. to redo them after a failed launch; meta.json then lists only dp.png)
 // Per site (out/report/<hostDir>/): light.png, dp.png (with the real extension, 2nd visit),
 // baseline.png (rule-based theme), darkreader.png, and for ownDark sites also real-dark.png; plus meta.json
 // (failed: {file: reason} for frames that could not be taken).
@@ -90,17 +92,19 @@ export async function waitRendered(page, ms) {
 }
 
 export function parseArgs(argv) {
-  const o = { only: null, out: path.join(here, 'out', 'report') };
+  const o = { only: null, out: path.join(here, 'out', 'report'), sites: path.join(here, 'report-sites.json') };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--only') o.only = argv[++i].split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
     else if (argv[i] === '--out') o.out = path.resolve(argv[++i]);
+    else if (argv[i] === '--sites') o.sites = path.resolve(argv[++i]);
+    else if (argv[i] === '--dp-only') o.dpOnly = true;
     else throw new Error(`Unknown option: ${argv[i]}`);
   }
   return o;
 }
 
 export function selectSites(cfg, only) {
-  const all = [...cfg.noDark.map((e) => ({ ...e, group: 'noDark' })), ...cfg.ownDark.map((e) => ({ ...e, group: 'ownDark' }))];
+  const all = [...(cfg.noDark || []).map((e) => ({ ...e, group: 'noDark' })), ...(cfg.ownDark || []).map((e) => ({ ...e, group: 'ownDark' }))];
   return all.map((s) => ({ ...s, host: new URL(s.url).hostname })).filter((s) => !only || only.some((h) => s.host.toLowerCase().includes(h)));
 }
 
@@ -111,7 +115,7 @@ async function shotsWithPlainBrowser(scheme, sites, run) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const cfg = JSON.parse(await readFile(path.join(here, 'report-sites.json'), 'utf8'));
+  const cfg = JSON.parse(await readFile(opts.sites, 'utf8'));
   let sites = selectSites(cfg, opts.only);
     for (const s of sites) {
     s.dir = path.join(opts.out, hostDir(s.url));
@@ -141,7 +145,7 @@ async function main() {
   const libSrc = [];
   for (const f of ['csscolor.js', 'detect.js', 'color.js', 'baseline.js', 'apply.js']) libSrc.push(await readFile(path.join(LIB_DIR, f), 'utf8'));
   const drSrc = await readFile(require.resolve('darkreader/darkreader.js'), 'utf8');
-  await shotsWithPlainBrowser('light', sites, async (page, s) => {
+  if (!opts.dpOnly) await shotsWithPlainBrowser('light', sites, async (page, s) => {
     await guard(s, 'light.png', async () => { await loadChecked(page, s); await sleep(1500); await shot(s, page, 'light.png'); });
     await guard(s, 'baseline.png', async () => {
       await loadChecked(page, s);
@@ -161,7 +165,7 @@ async function main() {
     });
   });
   // 2. dark scheme, no extension: real-dark.png.
-  const own = sites.filter((s) => s.group === 'ownDark');
+  const own = opts.dpOnly ? [] : sites.filter((s) => s.group === 'ownDark');
   if (own.length) {
     await shotsWithPlainBrowser('dark', own, (page, s) => guard(s, 'real-dark.png', async () => { await loadChecked(page, s); await sleep(1500); await shot(s, page, 'real-dark.png'); }));
   }
@@ -169,6 +173,7 @@ async function main() {
   const { default: puppeteer } = await import('puppeteer-core');
   const browser = await puppeteer.launch({
     browser: 'firefox', executablePath: findFirefox(), headless: true,
+    protocolTimeout: 180000, // a slow first session on a busy machine (low free RAM)
     extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF.light },
   });
   try {

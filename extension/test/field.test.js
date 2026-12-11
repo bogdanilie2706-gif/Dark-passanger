@@ -55,3 +55,14 @@ test('a strong outline keeps >= 3:1 on the dark page; faint separators are left 
   assert.equal(visibleOutline({ r: 221, g: 221, b: 221, a: 1 }, white, { r: 40, g: 40, b: 40, a: 1 }, darkBg), null);
   assert.equal(visibleOutline({ r: 0, g: 0, b: 0, a: 1 }, white, { r: 120, g: 120, b: 120, a: 1 }, darkBg), null);
 });
+
+test('keepsTextOverMedia: white-ish text over a photo keeps its color; vivid, gray or dark text is mapped (4.57)', () => {
+  const { keepsTextOverMedia } = require('../lib/apply.js');
+  assert.equal(keepsTextOverMedia(Color.parse('rgb(255, 255, 255)')), true);
+  assert.equal(keepsTextOverMedia(Color.parse('rgb(245, 245, 240)')), true); // off-white
+  assert.equal(keepsTextOverMedia(Color.parse('rgb(221, 214, 0)')), false); // vivid light yellow (stripe's blend copy)
+  assert.equal(keepsTextOverMedia(Color.parse('rgb(150, 150, 150)')), false);
+  assert.equal(keepsTextOverMedia(Color.parse('rgb(17, 17, 17)')), false);
+  assert.equal(keepsTextOverMedia(Color.parse('rgba(255, 255, 255, 0.3)')), false);
+  assert.equal(keepsTextOverMedia(null), false);
+});

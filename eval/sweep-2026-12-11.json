@@ -1,0 +1,72 @@
+{
+  "_comment": "4.49 broad quality sweep: sites outside the report set. issues: what looked wrong; fixedBy: task/commit or 'ok'.",
+  "batches": [
+    {
+      "batch": 1,
+      "date": "2026-12-11",
+      "sites": [
+        {
+          "url": "https://www.gov.uk/",
+          "issues": [
+            "ok (Dark Reader shot failed on this site; ours fine)"
+          ],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.theguardian.com/international",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.ox.ac.uk/",
+          "issues": [
+            "skipped: bot check (HTTP 403 challenge)"
+          ],
+          "fixedBy": "skipped"
+        },
+        {
+          "url": "https://news.ycombinator.com/",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.nasa.gov/",
+          "issues": [
+            "ext-check inherit FAIL: 16/20 children keep parent color (light grays rgb(215,216,216)/rgb(169,176,186) all mapped to rgb(169,169,169))",
+            "visual: fine; inherit check to look at"
+          ],
+          "fixedBy": null
+        },
+        {
+          "url": "https://www.notion.com/",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://commission.europa.eu/index_en",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.w3.org/",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://unibuc.ro/",
+          "issues": [
+            "first theme 7-14 s after load on this machine (slow page)"
+          ],
+          "fixedBy": "ok (visual fine; slow machine)"
+        },
+        {
+          "url": "https://www.ikea.com/gb/en/",
+          "issues": [
+            "white headline over a sofa photo mapped to gray rgb(177,178,179): less contrast than the original"
+          ],
+          "fixedBy": "4.57 (white-ish text over big media keeps its color + halo)"
+        }
+      ]
+    }
+  ]
+}

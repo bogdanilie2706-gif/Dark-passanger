@@ -674,7 +674,11 @@
             const m = mapCached('text', css, c, bgEff, prop === 'color' && (onHighlight ? 'hl' : isBody));
             if (!m.same) writes.push([prop, m.css]);
           };
-          addText('color', colorCss);
+          // Light text over a big photo/video (IKEA's white headline on a sofa photo): the media
+          // stays as it is, so the designer's color still fits it; mapping it would only dim it.
+          // Wrappers keep it too, or their mapped color would be inherited (sweep 4.57).
+          const tc0 = keepsTextOverMedia(Color.parse(colorCss)) ? Color.parse(colorCss) : null;
+          if (!(tc0 && overMedia(el))) addText('color', colorCss);
           // Light text over a big canvas/video/image (stripe.com nav over its hero artwork, 4.47a):
           // the designer made it dark for the bright parts of the artwork. A soft dark halo keeps it
           // readable there and is invisible over the dark page.
@@ -1516,6 +1520,16 @@
   // pale part of the artwork, 4.51).
   const HALO = '0 0 1px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.8), 0 0 12px rgba(0, 0, 0, 0.6)';
   const HALO_MIN_L = 0.7;
+  const KEEP_OVER_MEDIA_L = 0.85;
+  const KEEP_OVER_MEDIA_C = 0.04;
+  /** Whether a text color is white-ish enough to be kept as designed over a big photo (4.57). Pure. */
+  function keepsTextOverMedia(c) {
+    if (!c || c.a <= 0.5) return false;
+    const o = Color.rgbToOklch(c);
+    // White-ish only: a vivid light color there is part of a designed blend (stripe.com's hero
+    // copies, 4.51) and keeps going through the mapping.
+    return o.l >= KEEP_OVER_MEDIA_L && o.c <= KEEP_OVER_MEDIA_C;
+  }
   const HALO_MEDIA_AREA = 0.05; // of the viewport
 
   function hasOwnText(el) {
@@ -1901,6 +1915,7 @@
   }
 
   const api = {
+    keepsTextOverMedia,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
