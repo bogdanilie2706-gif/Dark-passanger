@@ -294,6 +294,27 @@ async function main() {
     await open(page, base, viewer('missing.pdf'));
     const s = await waitRendered(page, null, 8000);
     check(!!s.error, `missing file shows an error (${s.error})`);
+
+    // 7.5 edge cases.
+    console.log('edge cases');
+    let t0 = Date.now();
+    await open(page, base, viewer('big.pdf'));
+    b = await waitRendered(page, '1@1');
+    const firstMs = Number(b.firstMs); // viewer navigation start -> first page drawn
+    check(b.rendered === '1@1' && b.pages === '100' && firstMs < 2000, `100-page PDF: first page ${firstMs} ms after the viewer opened (< 2000), pages ${b.pages}`);
+    t0 = Date.now();
+    await bounded(page.evaluate(() => { const f = document.getElementById('find'); f.focus(); f.value = 'needle'; f.dispatchEvent(new Event('input')); }));
+    b = await waitRendered(page, '100@1', 20000);
+    check(b.rendered === '100@1', `search across 100 pages -> page 100 in ${Date.now() - t0} ms (${b.rendered})`);
+    const lockedUrl = base + 'locked.pdf';
+    await open(page, base, viewer('locked.pdf'));
+    t0 = Date.now();
+    while (page.url() !== lockedUrl && Date.now() - t0 < 10000) await sleep(100);
+    await sleep(1500);
+    check(page.url() === lockedUrl, `password PDF -> Firefox's viewer, no redirect back (${page.url().replace(base, '')})`);
+    await open(page, base, `moz-extension://${EXT_UUID}/pdf/viewer.html?file=${encodeURIComponent('file:///C:/missing/local.pdf')}`);
+    const fl = await waitRendered(page, null, 8000);
+    check(/Local files/.test(fl.error || ''), `file:// PDF explains the limit (${fl.error})`);
   } finally {
     await browser.close().catch(() => {});
     server.close();

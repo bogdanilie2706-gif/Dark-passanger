@@ -3,11 +3,13 @@
 //   text.pdf  - 6 pages of black body text, headings, a link-blue line, page numbers
 //   chart.pdf - colored bar chart + legend, colored headings, a gray table
 //   image.pdf - a "photo" (smooth color gradient PNG) and a caption, plus a dark icon
+//   big.pdf   - 100 pages of text (lazy rendering / first page time); "needle" only on page 100
+//   locked.pdf - needs a password (fake /Encrypt dict: no password opens it), for the fallback
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, PDFHexString, StandardFonts, rgb } from 'pdf-lib';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOREM = 'Dark themes keep the hue of every color and change only its lightness, so a chart that used ' +
@@ -132,10 +134,38 @@ async function imagePdf() {
   return doc.save();
 }
 
+async function bigPdf() {
+  const doc = await PDFDocument.create();
+  doc.setTitle('Dark Passenger test: 100 pages');
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const lines = wrap(LOREM + ' ' + LOREM, font, 11, 475);
+  for (let p = 1; p <= 100; p++) {
+    const page = doc.addPage([595, 842]);
+    page.drawText(`Section ${p}`, { x: 60, y: 770, size: 20, font, color: rgb(0, 0, 0) });
+    let y = 735;
+    for (let k = 0; k < 5; k++) for (const line of lines) { page.drawText(line, { x: 60, y, size: 11, font, color: rgb(0.1, 0.1, 0.1) }); y -= 15; }
+    if (p === 100) page.drawText('The needle is on the last page.', { x: 60, y: y - 10, size: 11, font, color: rgb(0, 0, 0) });
+    page.drawText(`Page ${p} of 100`, { x: 260, y: 30, size: 9, font, color: rgb(0.4, 0.4, 0.4) });
+  }
+  return doc.save();
+}
+
+/** One page behind a password: a Standard security handler whose O/U match no password (not even ""). */
+async function lockedPdf() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  doc.addPage([595, 842]).drawText('Secret', { x: 60, y: 770, size: 20, font, color: rgb(0, 0, 0) });
+  const ctx = doc.context;
+  const hex = (seed) => Array.from({ length: 32 }, (_, i) => ((i * 37 + seed * 11) & 255).toString(16).padStart(2, '0')).join('');
+  ctx.trailerInfo.Encrypt = ctx.register(ctx.obj({ Filter: 'Standard', V: 1, R: 2, O: PDFHexString.of(hex(1)), U: PDFHexString.of(hex(2)), P: -4 }));
+  ctx.trailerInfo.ID = ctx.obj([PDFHexString.of(hex(3).slice(0, 32)), PDFHexString.of(hex(3).slice(0, 32))]);
+  return doc.save({ useObjectStreams: false });
+}
+
 async function main() {
   const out = path.resolve(process.argv[2] || path.join(__dirname, 'out', 'pdfs'));
   await mkdir(out, { recursive: true });
-  for (const [name, make] of [['text.pdf', textPdf], ['chart.pdf', chartPdf], ['image.pdf', imagePdf]]) {
+  for (const [name, make] of [['text.pdf', textPdf], ['chart.pdf', chartPdf], ['image.pdf', imagePdf], ['big.pdf', bigPdf], ['locked.pdf', lockedPdf]]) {
     const bytes = await make();
     await writeFile(path.join(out, name), bytes);
     console.log(`${name}  ${bytes.length} bytes`);

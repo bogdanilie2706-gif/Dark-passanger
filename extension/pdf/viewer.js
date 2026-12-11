@@ -68,6 +68,7 @@ async function render() {
     if (id !== state.renderId) return;
     if (!(await renderText(page, viewport, id))) return;
     root.dataset.rendered = `${state.page}@${state.scale}`;
+    if (!root.dataset.firstMs) root.dataset.firstMs = Math.round(performance.now()); // 7.5: time to the first page
   } catch (e) {
     if (e && e.name === 'RenderingCancelledException') return;
     throw e;
@@ -310,21 +311,28 @@ document.addEventListener('keydown', (e) => {
 async function main() {
   const file = new URLSearchParams(location.search).get('file');
   // 7.3: back to Firefox's viewer for this one load (the background lets it through once).
-  $('original').addEventListener('click', async () => {
+  const toFirefoxViewer = async (replace) => {
     if (!file || !/^https?:/i.test(file)) return;
     try {
       await browser.runtime.sendMessage({ type: 'dp-pdf-bypass', url: file });
     } catch (e) {
       // Not an extension context (tests): just navigate.
     }
-    location.href = file;
-  });
+    if (replace) location.replace(file);
+    else location.href = file;
+  };
+  $('original').addEventListener('click', () => toFirefoxViewer(false));
   if (!file) return showError('No PDF given (?file=<url>).');
   let url;
   try {
     url = new URL(file);
   } catch (e) {
     return showError('Not a valid PDF address.');
+  }
+  // 7.5: webRequest never sees file:// loads, so local PDFs stay in Firefox's viewer; an extension
+  // page can't read them either. Say so instead of a fetch error.
+  if (!/^https?:$/.test(url.protocol)) {
+    return showError('Local files (' + url.protocol + '//) open in Firefox\'s own viewer: extensions can\'t read them.');
   }
   $('title').textContent = decodeURIComponent(url.pathname.split('/').pop() || url.host);
   state.fileName = /\.pdf$/i.test($('title').textContent) ? $('title').textContent : $('title').textContent + '.pdf';
@@ -335,6 +343,14 @@ async function main() {
       standardFontDataUrl: new URL('./vendor/standard_fonts/', import.meta.url).href,
     }).promise;
   } catch (e) {
+    // 7.5: a password-protected PDF goes to Firefox's viewer, which asks for the password itself.
+    // We never ask for or handle passwords. replace(): Back skips this page.
+    if (e && e.name === 'PasswordException') {
+      root.dataset.fallback = 'password';
+      $('msg').hidden = false;
+      $('msg').textContent = 'This PDF needs a password: opening it in Firefox\'s viewer…';
+      return toFirefoxViewer(true);
+    }
     return showError('Could not open the PDF: ' + (e && e.message));
   }
   await render();
