@@ -442,6 +442,22 @@
       const css = Color.toCss(out);
       return { same: css === lightCss, css };
     };
+    // Big media boxes of this document (read once per pass), for the text halo above (4.47a).
+    let media = null;
+    const overMedia = (el) => {
+      if (!media) {
+        media = [];
+        const minArea = HALO_MEDIA_AREA * (vw || 1280) * (vh || 800);
+        for (const m of Array.from(doc.querySelectorAll('canvas, video, img')).slice(0, 300)) {
+          const r = m.getBoundingClientRect();
+          if (r.width * r.height >= minArea) media.push([m, r]);
+        }
+      }
+      if (!media.length) return false;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return false;
+      return media.some(([m, b]) => !el.contains(m) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
+    };
     const svgShapes = new Map(); // svg root -> its light/colored shapes (4.31)
     const defaultBgCss = Color.toCss({ r: defaultBg.r, g: defaultBg.g, b: defaultBg.b, a: 1 });
     const stats = { elements: elements.length, overrides: 0, pseudoOverrides: 0, uniqueColors: 0, bgImagesRemoved: 0, gradientsMapped: 0, ms: 0 };
@@ -649,6 +665,16 @@
             if (!m.same) writes.push([prop, m.css]);
           };
           addText('color', colorCss);
+          // Light text over a big canvas/video/image (stripe.com nav over its hero artwork, 4.47a):
+          // the designer made it dark for the bright parts of the artwork. A soft dark halo keeps it
+          // readable there and is invisible over the dark page.
+          if (cs.textShadow === 'none' && hasOwnText(el)) {
+            const cw = writes.find((w) => w[0] === 'color');
+            const tc = Color.parse(cw ? cw[1] : colorCss);
+            if (tc && tc.a > 0.5 && Color.rgbToOklch(tc).l >= HALO_MIN_L && overMedia(el)) {
+              writes.push(['text-shadow', HALO]);
+            }
+          }
           if (el.namespaceURI === SVG_NS) {
             // Big filled shapes are scenery (joshwcomeau's clouds blend into the white page below):
             // map their fill like a background so they stay continuous with it (4.23). Icons and
@@ -1427,6 +1453,15 @@
       return Math.round(255 * ((1 - a) * d + a * r));
     };
     return { r: ch(under.r, top.r), g: ch(under.g, top.g), b: ch(under.b, top.b), a: 1 };
+  }
+
+  const HALO = '0 0 3px rgba(0, 0, 0, 0.85), 0 0 1px rgba(0, 0, 0, 0.9)';
+  const HALO_MIN_L = 0.7;
+  const HALO_MEDIA_AREA = 0.05; // of the viewport
+
+  function hasOwnText(el) {
+    for (const n of el.childNodes) if (n.nodeType === 3 && n.textContent.trim()) return true;
+    return false;
   }
 
   // On a dark page the darkening blend modes act like their lightening twins did on the light page.
