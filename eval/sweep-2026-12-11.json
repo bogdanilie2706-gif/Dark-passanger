@@ -200,7 +200,7 @@
           "issues": [
             "top nav links (Angular, var() color) never themed: dark teal on the dark header"
           ],
-          "fixedBy": "4.62 (open)"
+          "fixedBy": "4.62"
         },
         {
           "url": "https://www.nationalgeographic.com/",
