@@ -47,6 +47,48 @@ async function loadChecked(page, s) {
   return res;
 }
 
+// 0.4h (khanacademy light shot was a blank skeleton): before a shot, wait until the first screen
+// has real content: visible text or loaded images, no visible spinner/skeleton/aria-busy element,
+// and the same content on two polls in a row. In-page probe, works with Playwright and puppeteer.
+export const RENDER_PROBE = () => {
+  const vh = innerHeight;
+  const vis = (e) => { const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4 || r.bottom < 0 || r.top > vh) return false; const c = getComputedStyle(e); return c.visibility !== 'hidden' && c.display !== 'none' && Number(c.opacity) > 0.05; };
+  const busy = Array.from(document.querySelectorAll('[aria-busy="true"], [role="progressbar"], [class*="skeleton" i], [class*="spinner" i], [class*="loading" i], [class*="placeholder-glow" i]')).filter(vis).length;
+  let text = 0;
+  const w = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n && text < 2000; n = w.nextNode()) {
+    const t = n.textContent.trim();
+    if (!t || !n.parentElement || !vis(n.parentElement)) continue;
+    text += t.length;
+  }
+  const imgs = Array.from(document.images).filter((i) => i.complete && i.naturalWidth > 0 && vis(i)).length;
+  return { text, imgs, busy, sig: text + ':' + imgs + ':' + document.querySelectorAll('body *').length };
+};
+
+/** Pure: is a probe result (and the previous one) a rendered, settled page? Returns a reason or ''. */
+export function notRenderedWhy(p, prev) {
+  if (!p) return 'no probe';
+  if (p.text < 80 && p.imgs === 0) return 'blank first screen';
+  if (p.busy > 0) return `${p.busy} spinner/skeleton visible`;
+  if (!prev || prev.sig !== p.sig) return 'still changing';
+  return '';
+}
+
+/** Poll RENDER_PROBE every 500 ms up to `ms`; '' when rendered, else the last reason. */
+export async function waitRendered(page, ms) {
+  const end = Date.now() + ms;
+  let prev = null;
+  let why = 'timeout';
+  while (Date.now() < end) {
+    const p = await page.evaluate(RENDER_PROBE).catch(() => null);
+    why = notRenderedWhy(p, prev);
+    if (!why) return '';
+    prev = p;
+    await sleep(500);
+  }
+  return why;
+}
+
 export function parseArgs(argv) {
   const o = { only: null, out: path.join(here, 'out', 'report') };
   for (let i = 0; i < argv.length; i++) {
@@ -81,6 +123,13 @@ async function main() {
   }
   sites = sites.filter((s) => s.ok || (console.log(`${s.host}: SKIP (robots.txt)`), false));
   const shot = async (s, page, file) => {
+    // Wait for real content; one longer second try ("retake"), then shoot anyway and flag it.
+    let why = await waitRendered(page, 12000);
+    if (why) why = await waitRendered(page, 15000);
+    if (why) {
+      s.meta.notRendered = { ...(s.meta.notRendered || {}), [file]: why };
+      console.log(`  ${s.host} ${file}: not fully rendered (${why})`);
+    }
     const hidden = await hideConsent(page); // 0.4f: CSS only, nothing clicked
     if (hidden.length && !s.meta.consentHidden) s.meta.consentHidden = hidden.slice(0, 5);
     await page.screenshot({ path: path.join(s.dir, file) });
