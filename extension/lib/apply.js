@@ -1628,7 +1628,8 @@
     const transparentFrac = total ? transparent / total : 0;
     const avgL = n ? sumL / n : 0;
     const avgC = n ? sumC / n : 0;
-    const invert = n > 0 && transparentFrac >= 0.3 && avgL < 0.5 && avgC < 0.08;
+    // A very dark colored glyph (mailchimp's #0D0031 navy lockup, C 0.1) reads as black too (4.56).
+    const invert = n > 0 && transparentFrac >= 0.3 && avgL < 0.5 && (avgC < 0.08 || avgL < 0.3);
     // 4.42: a colored mark next to dark text (VueMastery, "JavaScript Certification"): inverting would
     // flip the brand colors, so these get a light backdrop instead.
     const darkFrac = n ? dark / n : 0;
@@ -1690,12 +1691,88 @@
     }
     const cls = classifyIconPixels(data, w, h);
     if (cls.backdrop) {
+      if (recolorIcon(doc, img, img)) return 'recolored';
       backdropIcon(img);
       return 'backdrop';
     }
     if (!cls.invert) return 'checked';
     invertIcon(img);
     return 'inverted';
+  }
+
+  /**
+   * Pure (4.53, owner on vuejs.org sponsors: "kept it dark and made the writing white" instead of a
+   * light chip): neutral pixels (black/gray/white text and shapes) get their lightness inverted,
+   * colored pixels (the brand mark) keep their color. In place on RGBA data.
+   */
+  const RECOLOR_NEUTRAL = 40; // max - min channel spread of a "neutral" pixel
+  const RECOLOR_DARK_L = 0.35; // very dark colored pixels (mailchimp's #0D0031 navy text) read as black
+  function recolorIconPixels(data) {
+    const cache = new Map();
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 0) continue;
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      if (Math.max(r, g, b) - Math.min(r, g, b) <= RECOLOR_NEUTRAL) {
+        data[i] = 255 - r;
+        data[i + 1] = 255 - g;
+        data[i + 2] = 255 - b;
+        continue;
+      }
+      const key = (r << 16) | (g << 8) | b;
+      let out = cache.get(key);
+      if (out === undefined) {
+        const o = Color.rgbToOklch({ r, g, b, a: 1 });
+        out = o.l < RECOLOR_DARK_L ? Color.oklchToRgb({ l: 1 - o.l, c: o.c, h: o.h }) : null;
+        cache.set(key, out);
+      }
+      if (!out) continue;
+      data[i] = Math.round(out.r);
+      data[i + 1] = Math.round(out.g);
+      data[i + 2] = Math.round(out.b);
+    }
+    return data;
+  }
+
+  const RECOLOR_MAX_W = 640;
+  /**
+   * Paint a recolored copy of `source` (the img itself, or a readable copy of a cross-origin file)
+   * over the img: the original content is moved out of its box and the copy is the background.
+   * Style only, so reverting the style attribute restores the original. False if it can't be read.
+   */
+  function recolorIcon(doc, img, source, natW, natH) {
+    const view = doc.defaultView;
+    const r = img.getBoundingClientRect();
+    const nw = natW || img.naturalWidth || r.width;
+    const nh = natH || img.naturalHeight || r.height;
+    if (!nw || !nh || !r.width || !r.height) return false;
+    const w = Math.max(1, Math.round(Math.min(RECOLOR_MAX_W, 2 * r.width))); // sharp on 2x screens
+    const h = Math.max(1, Math.round(w * nh / nw));
+    let url;
+    try {
+      const canvas = doc.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(source, 0, 0, w, h);
+      const id = ctx.getImageData(0, 0, w, h);
+      recolorIconPixels(id.data);
+      ctx.putImageData(id, 0, 0);
+      url = canvas.toDataURL('image/png');
+    } catch (e) {
+      return false;
+    }
+    const fit = view ? view.getComputedStyle(img).objectFit : 'fill';
+    if (img.dataset[ATTR] === undefined) {
+      img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
+    }
+    img.style.setProperty('object-position', '-100000px 0', 'important');
+    img.style.setProperty('background-image', 'url("' + url + '")', 'important');
+    img.style.setProperty('background-size', fit === 'contain' || fit === 'cover' ? fit : (fit === 'none' || fit === 'scale-down' ? 'contain' : '100% 100%'), 'important');
+    img.style.setProperty('background-position', 'center', 'important');
+    img.style.setProperty('background-repeat', 'no-repeat', 'important');
+    return true;
   }
 
   /** Light chip behind a logo with dark text; the ring (box-shadow) adds no layout. */
@@ -1726,19 +1803,29 @@
     crossChecked.add(img);
     const url = img.currentSrc || img.src;
     if (!/^https?:/i.test(url || '')) return;
+    // SVG can't become an ImageBitmap (mailchimp's logo lockup, 4.56): decode it from a data: URL,
+    // which does not taint a canvas.
+    const svgImage = (b) => b.text().then((text) => new Promise((resolve) => {
+      const im = doc.createElement('img');
+      im.onload = () => resolve(im);
+      im.onerror = () => resolve(null);
+      im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
+    }));
     fetch(url, { cache: 'force-cache', credentials: 'omit' })
       .then((r) => (r.ok ? r.blob() : null))
-      .then((b) => (b && !/svg/i.test(b.type) ? createImageBitmap(b) : null))
-      .then((bmp) => {
-        if (!bmp || !img.isConnected) return;
+      .then((b) => (!b ? null : /svg/i.test(b.type) ? svgImage(b) : createImageBitmap(b)))
+      .then((src) => {
+        if (!src || !img.isConnected) return;
         const canvas = doc.createElement('canvas');
         canvas.width = w;
         canvas.height = h;
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        ctx.drawImage(bmp, 0, 0, w, h);
+        ctx.drawImage(src, 0, 0, w, h);
         const data = ctx.getImageData(0, 0, w, h).data;
         const cls = classifyIconPixels(data, w, h);
-        if (cls.backdrop) withPaused(() => backdropIcon(img));
+        const nw = src.naturalWidth || src.width;
+        const nh = src.naturalHeight || src.height;
+        if (cls.backdrop) withPaused(() => { if (!recolorIcon(doc, img, src, nw, nh)) backdropIcon(img); });
         else if (cls.invert) withPaused(() => invertIcon(img));
       })
       .catch(() => {});
@@ -1812,7 +1899,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 

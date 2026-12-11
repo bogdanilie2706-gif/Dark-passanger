@@ -74,3 +74,23 @@ test('black glyph is inverted (no backdrop); colored-only logo gets neither', ()
   const c = A.classifyIconPixels(buf(16, 16, (i) => (i % 2 ? [0, 0, 0, 0] : [66, 184, 131, 255])), 16, 16);
   assert.deepStrictEqual([c.invert, c.backdrop], [false, false]);
 });
+
+test('recolorIconPixels: neutral pixels get inverted lightness, colored pixels and transparency stay (4.53)', () => {
+  const { recolorIconPixels } = require('../lib/apply.js');
+  const d = new Uint8ClampedArray([
+    20, 20, 30, 255, // dark navy-gray text -> light
+    250, 250, 250, 255, // white -> near black
+    65, 184, 131, 255, // vue green -> kept
+    0, 0, 0, 0, // transparent -> kept
+  ]);
+  assert.deepStrictEqual(Array.from(recolorIconPixels(d)), [235, 235, 225, 255, 5, 5, 5, 255, 65, 184, 131, 255, 0, 0, 0, 0]);
+});
+
+test('recolorIconPixels: a very dark colored pixel gets a light color of the same hue (4.56)', () => {
+  const { recolorIconPixels } = require('../lib/apply.js');
+  const Color = require('../lib/color.js');
+  const d = recolorIconPixels(new Uint8ClampedArray([13, 0, 49, 255]));
+  const o = Color.rgbToOklch({ r: d[0], g: d[1], b: d[2], a: 1 });
+  const n = Color.rgbToOklch({ r: 13, g: 0, b: 49, a: 1 });
+  assert.ok(o.l > 0.75 && Math.abs(o.h - n.h) < 25, JSON.stringify([...d]));
+});
