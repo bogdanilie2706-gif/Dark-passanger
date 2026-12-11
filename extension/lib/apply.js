@@ -9,7 +9,8 @@
 
   const ATTR = 'dpOrigStyle';
   const NONE = '__none__';
-  const SKIP_SEL = 'img, video, picture, canvas, iframe, svg image, head, script, style, noscript';
+  // mask and clipPath contents are shapes, not paint: their luminance cuts holes (stripe's knockout Sign in, 4.48).
+  const SKIP_SEL = 'img, video, picture, canvas, iframe, svg image, mask, clipPath, head, script, style, noscript';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PSEUDO_STYLE_ID = 'dark-passenger-pseudo';
   const SIDES = ['top', 'right', 'bottom', 'left'];

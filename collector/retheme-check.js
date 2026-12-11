@@ -24,11 +24,12 @@ body.scrolled .note{font-weight:bold}
 .eyebrow{mix-blend-mode:multiply;color:#333}
 </style></head><body><p class="eyebrow">Global GDP</p><div class="card"><p>Course text</p>
 <a class="btn btn-primary" id="b1">Primary</a> <a class="btn btn-light" id="b2">Light</a>
-<p class="note">note</p></div><div style="position:relative"><canvas width="800" height="200" style="display:block"></canvas><span id="ov" style="position:absolute;top:10px;left:10px;color:#222">Over art</span></div><p><a class="cta" id="b3" href="#">Get started</a></p></body></html>`;
+<p class="note">note</p></div><div style="position:relative"><canvas width="800" height="200" style="display:block"></canvas><span id="ov" style="position:absolute;top:10px;left:10px;color:#222">Over art</span></div><svg width="80" height="30"><defs><mask id="ko"><rect width="80" height="30" fill="#fff"/><text id="kot" x="10" y="20" fill="#000">Sign in</text></mask></defs><rect width="80" height="30" fill="#f7f8f9" mask="url(#ko)"/></svg><p><a class="cta" id="b3" href="#">Get started</a></p></body></html>`;
 
 const READ = `(() => ['b1','b2'].map((id) => { const cs = getComputedStyle(document.getElementById(id)); return cs.backgroundColor + ' / ' + cs.color; })
   .concat(getComputedStyle(document.querySelector('.card')).backgroundColor)
   .concat((() => { const ps = getComputedStyle(document.getElementById('b3'), '::before'); return ps.backgroundColor + ' / ' + ps.color; })())
+  .concat(getComputedStyle(document.getElementById('kot')).fill)
   .concat(getComputedStyle(document.getElementById('ov')).textShadow)
   .concat(getComputedStyle(document.querySelector('.eyebrow')).mixBlendMode))()`;
 
@@ -58,6 +59,8 @@ async function main() {
     if (!applied) ok = false;
     // 4.46: multiply text would vanish on the dark page; it becomes screen.
     if (first[first.length - 1] !== 'screen') { console.log('FAIL multiply text not swapped to screen'); ok = false; }
+    // 4.48: knockout text inside an SVG mask keeps its fill (it cuts the hole).
+    if (first[first.length - 3] !== 'rgb(0, 0, 0)') { console.log('FAIL mask text recolored: ' + first[first.length - 3]); ok = false; }
     // 4.47a: light text over a big canvas gets a dark halo.
     if (!/rgba\(0, 0, 0/.test(first[first.length - 2])) { console.log('FAIL no halo on text over a canvas'); ok = false; }
     for (let i = 1; i <= 5; i++) {
