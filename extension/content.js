@@ -365,7 +365,14 @@
   }
 
   // Anti-flash first, synchronously: storage answers only after the first paint on fast pages.
-  insertEarlyStyle();
+  // 6.10d: nothing may leave the blanket behind (sandboxed/srcdoc frames, storage errors).
+  const giveUp = () => { try { decided = true; removeStyle(); } catch (e) { /* ignore */ } };
+  try {
+    insertEarlyStyle();
+  } catch (e) {
+    giveUp();
+    return;
+  }
 
   Promise.all([
     DPStorage.touchSite(browser.storage.local, host, Date.now()),
@@ -392,7 +399,7 @@
     if (entry.native === undefined) scheduleDetect(entry.enabled);
     else decided = true;
     if ((forced || entry.native === false) && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);
-  });
+  }).catch(giveUp);
 
   // Re-theme in place with the current entry + settings (tweak changes need no regeneration).
   function reapply(entry) {

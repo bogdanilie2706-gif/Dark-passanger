@@ -1,0 +1,68 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const A = require('../lib/apply.js');
+
+function resp({ type = 'image/png', len = null, chunks = [new Uint8Array(10)], ok = true } = {}) {
+  const headers = new Map();
+  if (type !== null) headers.set('content-type', type);
+  if (len !== null) headers.set('content-length', String(len));
+  let i = 0;
+  let cancelled = false;
+  return {
+    ok,
+    headers: { get: (k) => (headers.has(k) ? headers.get(k) : null) },
+    body: {
+      getReader: () => ({
+        read: async () => (cancelled || i >= chunks.length ? { done: true } : { done: false, value: chunks[i++] }),
+        cancel: () => { cancelled = true; },
+      }),
+    },
+  };
+}
+const ctl = () => { const c = { aborted: false, abort() { c.aborted = true; } }; return c; };
+
+test('6.10b: only small rendered images are fetched', () => {
+  assert.ok(A.logoFetchAllowed(48, 48));
+  assert.ok(A.logoFetchAllowed(200, 200));
+  assert.ok(A.logoFetchAllowed(400, 64)); // logo strip
+  assert.ok(!A.logoFetchAllowed(201, 200));
+  assert.ok(!A.logoFetchAllowed(401, 20));
+  assert.ok(!A.logoFetchAllowed(0, 10));
+});
+
+test('6.10b: small image responses are read', async () => {
+  const c = ctl();
+  const b = await A.readLimitedImage(resp({ len: 10 }), c);
+  assert.ok(b && b.size === 10);
+  assert.strictEqual(b.type, 'image/png');
+  assert.strictEqual(c.aborted, false);
+});
+
+test('6.10b: non-image types are aborted', async () => {
+  for (const type of ['text/html', 'application/json', null]) {
+    const c = ctl();
+    assert.strictEqual(await A.readLimitedImage(resp({ type }), c), null);
+    assert.strictEqual(c.aborted, true);
+  }
+});
+
+test('6.10b: Content-Length over 150 KB is aborted before reading', async () => {
+  const c = ctl();
+  assert.strictEqual(await A.readLimitedImage(resp({ len: 150 * 1024 + 1 }), c), null);
+  assert.strictEqual(c.aborted, true);
+});
+
+test('6.10b: without Content-Length, reading stops past 150 KB', async () => {
+  const c = ctl();
+  const chunks = Array.from({ length: 4 }, () => new Uint8Array(50 * 1024));
+  assert.strictEqual(await A.readLimitedImage(resp({ chunks, type: 'image/svg+xml' }), c), null);
+  assert.strictEqual(c.aborted, true);
+  const ok = await A.readLimitedImage(resp({ chunks: chunks.slice(0, 2), type: 'image/svg+xml; charset=utf-8' }), ctl());
+  assert.strictEqual(ok.size, 100 * 1024);
+  assert.strictEqual(ok.type, 'image/svg+xml');
+});
+
+test('6.10b: failed responses are dropped', async () => {
+  assert.strictEqual(await A.readLimitedImage(resp({ ok: false }), ctl()), null);
+});

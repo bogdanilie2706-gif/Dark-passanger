@@ -39,7 +39,21 @@
     return viewer + '?file=' + encodeURIComponent(details.url);
   }
 
-  const api = { isInlinePdf, pdfRedirect };
+  /**
+   * Blocking-listener answer (6.10c). `setting` = { loaded, enabled, ready }: until the stored
+   * switch is read (event page just woke), a PDF waits for it instead of assuming "on";
+   * other responses are answered at once.
+   */
+  function blockingResponse(details, setting, opts) {
+    const answer = () => {
+      const to = pdfRedirect(details, { ...opts, enabled: setting.enabled });
+      return to ? { redirectUrl: to } : undefined;
+    };
+    if (setting.loaded || !isInlinePdf(details)) return setting.loaded ? answer() : undefined;
+    return Promise.resolve(setting.ready).then(answer, answer);
+  }
+
+  const api = { isInlinePdf, pdfRedirect, blockingResponse };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPPdfRoute = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

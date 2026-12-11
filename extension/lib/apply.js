@@ -1883,6 +1883,49 @@
     img.style.setProperty('filter', 'invert(1) hue-rotate(180deg)', 'important');
   }
 
+  // 6.10b: the cross-origin logo fetch is limited: small rendered images only, image/* responses
+  // only, at most 150 KB (Content-Length checked first; without it the body is read as a stream
+  // and dropped past the limit). Anything else is aborted.
+  const LOGO_FETCH_MAX_BYTES = 150 * 1024;
+  const LOGO_FETCH_MAX_AREA = 200 * 200;
+  const LOGO_FETCH_MAX_SIDE = 400;
+  /** Pure: whether an image rendered at w x h may be fetched for the logo rule. */
+  function logoFetchAllowed(w, h) {
+    return w > 0 && h > 0 && w <= LOGO_FETCH_MAX_SIDE && h <= LOGO_FETCH_MAX_SIDE && w * h <= LOGO_FETCH_MAX_AREA;
+  }
+  /** Reads a fetch Response into a Blob when it is a small image; null (and abort) otherwise. */
+  async function readLimitedImage(r, controller, max = LOGO_FETCH_MAX_BYTES) {
+    const stop = () => { try { if (controller) controller.abort(); } catch (e) { /* ignore */ } return null; };
+    if (!r || !r.ok) return stop();
+    const type = String((r.headers && r.headers.get('content-type')) || '').toLowerCase();
+    if (!/^image\//.test(type.trim())) return stop();
+    const lenHeader = r.headers.get('content-length');
+    if (lenHeader !== null && lenHeader !== '' && !(Number(lenHeader) <= max)) return stop();
+    if (!r.body || typeof r.body.getReader !== 'function') {
+      const b = await r.blob();
+      return b.size <= max ? b : null;
+    }
+    const reader = r.body.getReader();
+    const parts = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) {
+        try { reader.cancel(); } catch (e) { /* ignore */ }
+        return stop();
+      }
+      parts.push(value);
+    }
+    return new Blob(parts, { type: type.split(';')[0].trim() });
+  }
+  function fetchSmallImage(url) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    return fetch(url, { cache: 'force-cache', credentials: 'omit', signal: controller ? controller.signal : undefined })
+      .then((r) => readLimitedImage(r, controller));
+  }
+
   // 4.42: an image from another host (CDN, vuejs.org sponsor logos) taints the canvas, so its pixels
   // can't be read and dark logos stayed dark on the dark page. For small/logo-sized images only, read
   // the same file through the content script's own fetch (host permission; normally answered from the
@@ -1892,6 +1935,8 @@
   function checkCrossOriginIcon(doc, img, w, h) {
     if (crossChecked.has(img) || typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return;
     crossChecked.add(img);
+    const box = img.getBoundingClientRect();
+    if (!logoFetchAllowed(box.width, box.height)) return;
     const url = img.currentSrc || img.src;
     if (!/^https?:/i.test(url || '')) return;
     // SVG can't become an ImageBitmap (mailchimp's logo lockup, 4.56): decode it from a data: URL,
@@ -1902,8 +1947,7 @@
       im.onerror = () => resolve(null);
       im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text);
     }));
-    fetch(url, { cache: 'force-cache', credentials: 'omit' })
-      .then((r) => (r.ok ? r.blob() : null))
+    fetchSmallImage(url)
       .then((b) => (!b ? null : /svg/i.test(b.type) ? svgImage(b) : createImageBitmap(b)))
       .then((src) => {
         if (!src || !img.isConnected) return;
@@ -1998,8 +2042,7 @@
       });
     }
     if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return Promise.resolve(null);
-    return fetch(url, { cache: 'force-cache', credentials: 'omit' })
-      .then((r) => (r.ok ? r.blob() : null))
+    return fetchSmallImage(url)
       .then((b) => (!b ? null : /svg/i.test(b.type) ? svgImage(b) : createImageBitmap(b)))
       .catch(() => null);
   }
@@ -2111,7 +2154,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };

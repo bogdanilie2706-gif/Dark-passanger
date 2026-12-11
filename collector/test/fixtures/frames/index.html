@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>frames fixture (6.10d)</title></head>
+<body style="background:#fff;color:#222;font:16px sans-serif">
+<h1>Frames fixture</h1>
+<p>Sandboxed and srcdoc frames must never keep the anti-flash blanket.</p>
+<script>
+  window.frameReports = {};
+  addEventListener('message', (e) => { if (e.data && e.data.frame) window.frameReports[e.data.frame] = e.data; });
+  // Each frame reports, after 3 s, whether our early style is still there and its body color.
+  const probe = (name) => '<scr' + 'ipt>setTimeout(function(){var d=document.documentElement;' +
+    'parent.postMessage({frame:' + JSON.stringify(name) + ',blanket:!!document.getElementById("dark-passenger-style")&&!d.hasAttribute("data-dp-settled"),' +
+    'bg:getComputedStyle(document.body).backgroundColor},"*")},3000)</scr' + 'ipt>';
+  const body = (name) => '<body style="background:#fff;color:#222"><p>' + name + ' frame text</p>' + probe(name) + '</body>';
+  const add = (name, attrs) => {
+    const f = document.createElement('iframe');
+    f.width = 400; f.height = 300; f.title = name;
+    for (const [k, v] of Object.entries(attrs)) f.setAttribute(k, v);
+    f.srcdoc = body(name);
+    document.body.appendChild(f);
+  };
+  add('sandbox-scripts', { sandbox: 'allow-scripts' });
+  add('srcdoc', {});
+  add('sandbox-same-origin', { sandbox: 'allow-scripts allow-same-origin' });
+  const blank = document.createElement('iframe');
+  blank.setAttribute('sandbox', 'allow-scripts');
+  blank.width = 400; blank.height = 300; blank.title = 'sandbox-blank';
+  document.body.appendChild(blank);
+</script>
+</body></html>

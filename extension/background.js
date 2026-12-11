@@ -62,15 +62,19 @@ browser.alarms.onAlarm.addListener((alarm) => {
 // Dark PDFs (7.3): top-level PDF responses open in our viewer (off switch in the popup).
 const PDF_VIEWER = browser.runtime.getURL('pdf/viewer.html');
 const pdfBypass = new Set(); // PDFs the reader chose to open in Firefox's own viewer (used once)
-let darkPdfs = true;
-browser.storage.local.get('darkPdfs').then((r) => { darkPdfs = r.darkPdfs !== false; }, () => {});
+// 6.10c: after the event page wakes, a PDF waits for the stored switch instead of assuming "on".
+const pdfSetting = { loaded: false, enabled: true, ready: null };
+pdfSetting.ready = browser.storage.local.get('darkPdfs').then((r) => {
+  if (!pdfSetting.loaded) pdfSetting.enabled = r.darkPdfs !== false;
+}, () => {}).then(() => { pdfSetting.loaded = true; });
 browser.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.darkPdfs) darkPdfs = changes.darkPdfs.newValue !== false;
+  if (area === 'local' && changes.darkPdfs) {
+    pdfSetting.enabled = changes.darkPdfs.newValue !== false;
+    pdfSetting.loaded = true;
+  }
 });
-browser.webRequest.onHeadersReceived.addListener((details) => {
-  const to = DPPdfRoute.pdfRedirect(details, { enabled: darkPdfs, bypass: pdfBypass, viewer: PDF_VIEWER });
-  return to ? { redirectUrl: to } : undefined;
-}, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] }, ['blocking', 'responseHeaders']);
+browser.webRequest.onHeadersReceived.addListener((details) =>
+  DPPdfRoute.blockingResponse(details, pdfSetting, { bypass: pdfBypass, viewer: PDF_VIEWER }), { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] }, ['blocking', 'responseHeaders']);
 
 browser.runtime.onMessage.addListener((msg) => {
   if (!msg) return undefined;
