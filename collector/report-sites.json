@@ -28,6 +28,10 @@
     {
       "url": "https://www.mozilla.org/en-US/",
       "label": "Browser maker (illustrations, gradients) · no dark theme"
+    },
+    {
+      "url": "https://stripe.com/",
+      "label": "Payments company homepage (gradients, cards, illustrations) · no dark theme"
     }
   ],
   "ownDark": [
@@ -38,10 +42,6 @@
     {
       "url": "https://docs.djangoproject.com/en/6.1/intro/tutorial01/",
       "label": "Python web framework docs · has its own dark theme"
-    },
-    {
-      "url": "https://simonwillison.net/",
-      "label": "Personal tech blog · has its own dark theme"
     },
     {
       "url": "https://www.joshwcomeau.com/css/interactive-guide-to-flexbox/",
