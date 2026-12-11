@@ -77,3 +77,14 @@ test('mapColor: with a paper tone, white becomes that tone and black ink stays l
   const ink = D.mapColor(0, 0, 0, paper);
   assert.ok(M.contrast(ink, page) >= 7);
 });
+
+test('isFlatGraphic: a logo on white is flat, a noisy photo is not (7.11)', () => {
+  const w = 40;
+  const h = 40;
+  const logo = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) { const i = (y * w + x) * 4; logo[i] = 230; logo[i + 1] = 40; logo[i + 2] = 30; }
+  assert.equal(D.isFlatGraphic(logo, w, h, [0, 0, w, h]), true);
+  const photo = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < photo.length; i += 4) { photo[i] = (i * 7) % 256; photo[i + 1] = (i * 13) % 256; photo[i + 2] = (i * 29) % 256; photo[i + 3] = 255; }
+  assert.equal(D.isFlatGraphic(photo, w, h, [0, 0, w, h]), false);
+});

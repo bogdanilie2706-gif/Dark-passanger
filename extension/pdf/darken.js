@@ -204,6 +204,50 @@
     return n ? sum.map((v) => v / n) : null;
   }
 
+  /**
+   * Is this image box a flat graphic on white paper (logo, icon, diagram), not a photo? (7.11, owner:
+   * the Java logo and a diagram stayed white boxes.) Border mostly near-white, few distinct colors.
+   * Such images are darkened like the page: the white becomes the dark page, colors keep their hue.
+   */
+  const FLAT_EDGE_WHITE = 0.9;
+  const FLAT_TOP_BINS = 8;
+  const FLAT_TOP_SHARE = 0.85;
+  function isFlatGraphic(data, w, h, box) {
+    const x0 = Math.max(0, Math.floor(box[0]));
+    const y0 = Math.max(0, Math.floor(box[1]));
+    const x1 = Math.min(w, Math.ceil(box[2]));
+    const y1 = Math.min(h, Math.ceil(box[3]));
+    if (x1 - x0 < 8 || y1 - y0 < 8) return false;
+    const white = (i) => data[i] >= 235 && data[i + 1] >= 235 && data[i + 2] >= 235;
+    let edge = 0;
+    let edgeWhite = 0;
+    const steps = 60;
+    for (let k = 0; k <= steps; k++) {
+      const x = Math.min(x1 - 1, x0 + Math.round(((x1 - 1 - x0) * k) / steps));
+      const y = Math.min(y1 - 1, y0 + Math.round(((y1 - 1 - y0) * k) / steps));
+      for (const [px, py] of [[x, y0], [x, y1 - 1], [x0, y], [x1 - 1, y]]) {
+        edge++;
+        if (white((py * w + px) * 4)) edgeWhite++;
+      }
+    }
+    if (edgeWhite / edge < FLAT_EDGE_WHITE) return false;
+    // A few flat colors (plus JPEG noise and anti-aliased edges) cover almost every sample.
+    const bins = new Map();
+    let n = 0;
+    const sx = Math.max(1, Math.floor((x1 - x0) / 48));
+    const sy = Math.max(1, Math.floor((y1 - y0) / 48));
+    for (let y = y0; y < y1; y += sy) {
+      for (let x = x0; x < x1; x += sx) {
+        const i = (y * w + x) * 4;
+        const k = ((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4);
+        bins.set(k, (bins.get(k) || 0) + 1);
+        n++;
+      }
+    }
+    const top = [...bins.values()].sort((a, b) => b - a).slice(0, FLAT_TOP_BINS).reduce((a, b) => a + b, 0);
+    return n > 0 && top / n >= FLAT_TOP_SHARE;
+  }
+
   function darkenPixels(data, w, h, skip = [], paper) {
     const cache = new Map();
     const boxes = skip.map((r) => [Math.max(0, Math.floor(r[0])), Math.max(0, Math.floor(r[1])), Math.min(w, Math.ceil(r[2])), Math.min(h, Math.ceil(r[3]))])
@@ -227,7 +271,7 @@
     return cache.size;
   }
 
-  const api = { PAGE_L, INK_L, mapColor, imageRects, shadingRects, meanL, meanLab, darkenPixels, rgbToOklab };
+  const api = { PAGE_L, INK_L, mapColor, imageRects, shadingRects, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPPdfDark = api;
 })(typeof self !== 'undefined' ? self : this);

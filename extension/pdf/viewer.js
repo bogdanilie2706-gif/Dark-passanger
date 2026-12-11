@@ -216,9 +216,16 @@ async function darken(page, viewport, ratio, id) {
     return [Math.min(x0, x1) * ratio, Math.min(y0, y1) * ratio, Math.max(x0, x1) * ratio, Math.max(y0, y1) * ratio];
   };
   const { images, shadings } = state.rects.get(n);
-  const skip = images.map(toPx);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  // Photos stay as they are; flat graphics on white (logos, icons, diagrams) are darkened (7.11).
+  const skip = [];
+  let flat = 0;
+  for (const r of images.map(toPx)) {
+    if (DPPdfDark.isFlatGraphic(img.data, canvas.width, canvas.height, r)) flat++;
+    else skip.push(r);
+  }
+  root.dataset.flatImages = flat;
   // Big gradient panels that are already dark stay as designed (7.9, JBL guide): like photos.
   const pageArea = canvas.width * canvas.height;
   let darkShadings = 0;
