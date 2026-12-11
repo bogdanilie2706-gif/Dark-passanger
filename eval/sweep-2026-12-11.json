@@ -185,6 +185,56 @@
           "fixedBy": "skipped"
         }
       ]
+    },
+    {
+      "batch": 4,
+      "date": "2026-12-11",
+      "sites": [
+        {
+          "url": "https://www.gutenberg.org/",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.rspb.org.uk/",
+          "issues": [
+            "top nav links (Angular, var() color) never themed: dark teal on the dark header"
+          ],
+          "fixedBy": "4.62 (open)"
+        },
+        {
+          "url": "https://www.nationalgeographic.com/",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.cdc.gov/",
+          "issues": [
+            "hero carousel slide differs between shots"
+          ],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.bl.uk/",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.hackaday.com/",
+          "issues": [],
+          "fixedBy": "skipped (already dark)"
+        },
+        {
+          "url": "https://www.instructables.com/",
+          "issues": [],
+          "fixedBy": "ok (baseline mapping)"
+        },
+        {
+          "url": "https://www.redcross.org/",
+          "issues": [],
+          "fixedBy": "ok"
+        }
+      ]
     }
   ]
 }
