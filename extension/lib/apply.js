@@ -51,6 +51,7 @@
         textColor: new WeakMap(), // element -> original computed text color (to see what children inherit)
         bodyText: new WeakMap(), // element -> is (or inherits) paragraph text
         pseudoRules: new Map(), // style container (html or shadow root) -> Map('id::before' -> rule)
+        keptCta: new WeakSet(), // bright accent buttons kept as they are, with their content (4.44)
       };
       states.set(doc, st);
     }
@@ -421,8 +422,13 @@
     const pseudoJobs = [];
     let bgImagesRemoved = 0;
     let gradientsMapped = 0;
-    const vw = win.innerWidth || 0;
-    const vh = win.innerHeight || 0;
+    // Size rules use the tab's viewport: a widget in a small same-origin iframe (who.int's donate
+    // button, 129x56) is not a big surface of its own frame.
+    let vw = win.innerWidth || 0;
+    let vh = win.innerHeight || 0;
+    try {
+      if (win.top && win.top !== win) { vw = Math.max(vw, win.top.innerWidth || 0); vh = Math.max(vh, win.top.innerHeight || 0); }
+    } catch (e) { /* cross-origin frame: keep its own size */ }
     // A small labeled accent button keeps more of its own color than the shared mapping (4.36).
     const liftIfButton = (el, light, lightCss, m, labelCss) => {
       if (!vw || !vh || Color.rgbToOklch(light).c < BTN_MIN_C) return m;
@@ -498,11 +504,26 @@
             st.origBg.set(el, Detect.opaqueLum(cs.backgroundColor));
           }
           st.origBgCss.set(el, bgCss);
+          // Inside a kept bright button: keep everything (label, icon, ripple) as the site made it.
+          const pEl0 = parentOf(el);
+          if (pEl0 && st.keptCta.has(pEl0)) {
+            st.keptCta.add(el);
+            st.effBg.set(el, st.effBg.get(pEl0));
+            continue;
+          }
           let bgEff = parentBg(st, win, el, map, defaultBg);
           const writes = [];
           let onHighlight = false;
 
           const bg = Color.parse(bgCss);
+          if (bg && bg.a > 0 && el !== html && el !== body && vw && vh) {
+            const label = Color.parse(cs.color);
+            if (label && keepsBrightCta(bg, label) && isSmallLabeled(el, vw, vh)) {
+              st.keptCta.add(el);
+              st.effBg.set(el, bg);
+              continue;
+            }
+          }
           if (bg && bg.a > 0) {
             let m = mapCached('bg', bgCss, bg, null);
             if (el !== html && el !== body && /^inline/.test(cs.display) && isTextHighlight({
@@ -529,6 +550,18 @@
               }
             }
             if (el !== html && el !== body && !onHighlight) m = liftIfButton(el, bg, bgCss, m, cs.color);
+            if (el !== html && el !== body && !onHighlight && Color.rgbToOklch(bg).l >= 0.8) {
+              const mp0 = Color.parse(m.css);
+              const fs = mp0 && fieldSurface(mp0, bgEff);
+              if (fs && isFieldBox(el)) {
+                const css = Color.toCss(fs.bg);
+                m = { same: css === bgCss, css };
+                // An inset ring, not a border: no layout shift.
+                if (parseFloat(cs.borderTopWidth) === 0 && parseFloat(cs.borderBottomWidth) === 0 && cs.boxShadow === 'none') {
+                  writes.push(['box-shadow', 'inset 0 0 0 1px ' + Color.toCss(fs.border)]);
+                }
+              }
+            }
             if (!m.same) writes.push(['background-color', m.css]);
             const mp = Color.parse(m.css);
             if (mp && mp.a > 0.5) bgEff = mp;
@@ -1291,6 +1324,57 @@
   const BTN_LABEL_CONTRAST = 4.7; // 4.5 plus margin: the label itself is mapped too (duolingo white -> rgb(255,246,255))
 
   /** A small box with a short label inside: a button, chip or badge, not a bar or a section. */
+  // Text fields (4.44, owner on who.int: Dark Reader's search bar looked better). The model maps a
+  // light-gray field (rgb(235,235,235)) to a mid gray (rgb(114,115,116)) that glows on a dark header;
+  // Dark Reader keeps fields a step above their surroundings with a visible border. A field box that
+  // ends up more than FIELD_MAX_DL above its dark parent is put FIELD_DL above it, near neutral, and
+  // gets a 1px ring FIELD_BORDER_DL above the parent when it has no border or shadow of its own.
+  const FIELD_MAX_DL = 0.12;
+  const FIELD_DL = 0.06;
+  const FIELD_BORDER_DL = 0.25;
+  const FIELD_MAX_C = 0.02;
+  const FIELD_PARENT_MAX_L = 0.4;
+
+  /** Pure: {bg, border} for a field box whose mapped bg is too light over its dark parent, or null. */
+  function fieldSurface(mapped, parentDark) {
+    const p = Color.rgbToOklch(parentDark);
+    const m = Color.rgbToOklch(mapped);
+    if (p.l > FIELD_PARENT_MAX_L || m.l <= p.l + FIELD_MAX_DL) return null;
+    const round = (c, a) => ({ r: Math.round(c.r), g: Math.round(c.g), b: Math.round(c.b), a });
+    const bg = Color.oklchToRgb({ l: p.l + FIELD_DL, c: Math.min(m.c, FIELD_MAX_C), h: m.h });
+    const border = Color.oklchToRgb({ l: p.l + FIELD_BORDER_DL, c: Math.min(m.c, FIELD_MAX_C), h: m.h });
+    return { bg: round(bg, mapped.a === undefined ? 1 : mapped.a), border: round(border, 1) };
+  }
+
+  const FIELD_SEL = 'input:not([type]),input[type=search],input[type=text],input[type=email],input[type=url],input[type=tel],input[type=password],input[type=number],textarea';
+
+  /** A text field, or a box wrapping one that fills most of it (who.int's .site-search__inner). */
+  function isFieldBox(el) {
+    if (el.matches && el.matches(FIELD_SEL)) return true;
+    if (!el.querySelector) return false;
+    const f = el.querySelector(FIELD_SEL);
+    if (!f) return false;
+    const r = el.getBoundingClientRect();
+    const fr = f.getBoundingClientRect();
+    if (!r.width || !r.height || r.height > 80) return false;
+    return fr.width >= 0.6 * r.width && fr.height >= 0.6 * r.height;
+  }
+
+  // Bright call-to-action buttons (4.44, owner preferred Dark Reader on who.int's yellow Donate):
+  // a vivid light accent with a dark label is kept as it is (Dark Reader keeps it too; designers'
+  // dark themes keep yellow/amber CTAs with dark text). Darkening it gives a muddy brown.
+  const CTA_MIN_C = 0.12;
+  const CTA_MIN_L = 0.65;
+  const CTA_LABEL_MAX_L = 0.4;
+
+  /** Pure: keep this button (light bg, label color) unchanged? */
+  function keepsBrightCta(light, label) {
+    const o = Color.rgbToOklch(light);
+    if ((light.a !== undefined && light.a < 1) || o.c < CTA_MIN_C || o.l < CTA_MIN_L) return false;
+    if (Color.rgbToOklch(label).l > CTA_LABEL_MAX_L) return false;
+    return Color.contrast(light, label) >= 4.5;
+  }
+
   function isSmallLabeled(el, vw, vh) {
     const t = (el.textContent || '').trim();
     if (!t || t.length > 60) return false;
@@ -1579,7 +1663,7 @@
   }
 
   const api = {
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
