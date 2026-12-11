@@ -5,6 +5,7 @@
 // (failed: {file: reason} for frames that could not be taken).
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { pageChallenge } from './challenge.js';
+import { hideConsent } from './consent.js';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -80,6 +81,8 @@ async function main() {
   }
   sites = sites.filter((s) => s.ok || (console.log(`${s.host}: SKIP (robots.txt)`), false));
   const shot = async (s, page, file) => {
+    const hidden = await hideConsent(page); // 0.4f: CSS only, nothing clicked
+    if (hidden.length && !s.meta.consentHidden) s.meta.consentHidden = hidden.slice(0, 5);
     await page.screenshot({ path: path.join(s.dir, file) });
     s.meta.shots.push(file);
   };
