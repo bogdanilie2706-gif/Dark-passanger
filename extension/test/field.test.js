@@ -22,11 +22,13 @@ test('a field already close to its parent, or on a light parent, is left alone',
   assert.equal(fieldSurface(midGray, { r: 240, g: 240, b: 240, a: 1 }), null);
 });
 
-test('a vivid yellow button with a black label is kept; white-label or pale buttons are not', () => {
+test('a vivid button with a black (4.5:1) or white (2:1) label is kept; pale or gray-label buttons are not', () => {
   const amber = { r: 243, g: 168, b: 30, a: 1 }; // who.int Donate #F3A81E
   const black = { r: 0, g: 0, b: 0, a: 1 };
   assert.equal(keepsBrightCta(amber, black), true);
-  assert.equal(keepsBrightCta(amber, { r: 255, g: 255, b: 255, a: 1 }), false);
+  assert.equal(keepsBrightCta({ r: 88, g: 204, b: 2, a: 1 }, { r: 255, g: 255, b: 255, a: 1 }), true); // duolingo, white label (4.54)
+  assert.equal(keepsBrightCta({ r: 255, g: 212, b: 0, a: 1 }, { r: 255, g: 255, b: 255, a: 1 }), false); // white on yellow: < 2:1
+  assert.equal(keepsBrightCta(amber, { r: 200, g: 200, b: 200, a: 1 }), false); // gray label
   assert.equal(keepsBrightCta({ r: 235, g: 235, b: 235, a: 1 }, black), false); // gray, not an accent
   assert.equal(keepsBrightCta({ r: 0, g: 85, b: 156, a: 1 }, black), false); // dark blue
   assert.equal(keepsBrightCta({ r: 243, g: 168, b: 30, a: 0.5 }, black), false); // translucent

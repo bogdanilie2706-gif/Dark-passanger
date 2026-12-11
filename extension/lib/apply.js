@@ -535,11 +535,20 @@
           let onHighlight = false;
 
           const bg = Color.parse(bgCss);
-          if (bg && bg.a > 0 && el !== html && el !== body && vw && vh) {
-            const label = Color.parse(cs.color);
-            if (label && keepsBrightCta(bg, label) && isSmallLabeled(el, vw, vh)) {
+          if (el !== html && el !== body && vw && vh) {
+            // The button color may be painted by a ::before/::after under the label (duolingo, 4.54).
+            let ctaBg = bg && bg.a > 0 ? bg : null;
+            if (!ctaBg && el.firstChild && (el.localName === 'a' || el.localName === 'button' || el.getAttribute('role') === 'button')) {
+              for (const pseudo of ['::before', '::after']) {
+                const ps = win.getComputedStyle(el, pseudo);
+                const pb = ps.content && ps.content !== 'none' && ps.content !== 'normal' ? Color.parse(ps.backgroundColor) : null;
+                if (pb && pb.a > 0) { ctaBg = pb; break; }
+              }
+            }
+            const label = ctaBg && Color.parse(cs.color);
+            if (label && keepsBrightCta(ctaBg, label) && isSmallLabeled(el, vw, vh)) {
               st.keptCta.add(el);
-              st.effBg.set(el, bg);
+              st.effBg.set(el, ctaBg);
               continue;
             }
           }
@@ -1433,11 +1442,18 @@
   const CTA_MIN_L = 0.65;
   const CTA_LABEL_MAX_L = 0.4;
 
+  // A white label on a vivid button is the site's own pairing (duolingo's green "Get started", owner
+  // twice: "could look better if it wasn't changed", 4.54): the button looks the same on a dark page.
+  const CTA_WHITE_LABEL_L = 0.9;
+  const CTA_WHITE_MIN_CONTRAST = 2;
+
   /** Pure: keep this button (light bg, label color) unchanged? */
   function keepsBrightCta(light, label) {
     const o = Color.rgbToOklch(light);
     if ((light.a !== undefined && light.a < 1) || o.c < CTA_MIN_C || o.l < CTA_MIN_L) return false;
-    if (Color.rgbToOklch(label).l > CTA_LABEL_MAX_L) return false;
+    const lo = Color.rgbToOklch(label);
+    if (lo.l >= CTA_WHITE_LABEL_L && lo.c < 0.05) return Color.contrast(light, label) >= CTA_WHITE_MIN_CONTRAST;
+    if (lo.l > CTA_LABEL_MAX_L) return false;
     return Color.contrast(light, label) >= 4.5;
   }
 
