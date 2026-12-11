@@ -208,6 +208,42 @@
     return n ? dark / n : 0;
   }
 
+  /**
+   * A designed colored panel holding light text (a green callout with white text on a slide, 7.13):
+   * mostly one saturated mid-tone color (OKLab L 0.4-0.8, chroma >= 0.08) plus some near-white
+   * pixels. Darkening would turn its white text dark on the lightened color; it stays as designed.
+   */
+  function isLightTextPanel(data, w, h, box) {
+    const x0 = Math.max(0, Math.floor(box[0]));
+    const y0 = Math.max(0, Math.floor(box[1]));
+    const x1 = Math.min(w, Math.ceil(box[2]));
+    const y1 = Math.min(h, Math.ceil(box[3]));
+    if (x1 - x0 < 8 || y1 - y0 < 8) return false;
+    const sx = Math.max(1, Math.floor((x1 - x0) / 80));
+    const sy = Math.max(1, Math.floor((y1 - y0) / 80));
+    const labs = [];
+    const bins = new Map();
+    for (let y = y0; y < y1; y += sy) {
+      for (let x = x0; x < x1; x += sx) {
+        const i = (y * w + x) * 4;
+        const lab = rgbToOklab(data[i], data[i + 1], data[i + 2]);
+        labs.push(lab);
+        const k = Math.round(lab[0] * 20) + ',' + Math.round(lab[1] * 30) + ',' + Math.round(lab[2] * 30);
+        bins.set(k, (bins.get(k) || 0) + 1);
+      }
+    }
+    let topK = null;
+    let topN = 0;
+    for (const [k, n] of bins) if (n > topN) { topN = n; topK = k; }
+    if (topN < 0.6 * labs.length) return false;
+    const fill = labs.filter((l) => Math.round(l[0] * 20) + ',' + Math.round(l[1] * 30) + ',' + Math.round(l[2] * 30) === topK);
+    const L = fill.reduce((s, l) => s + l[0], 0) / fill.length;
+    const C = fill.reduce((s, l) => s + Math.hypot(l[1], l[2]), 0) / fill.length;
+    if (L < 0.4 || L > 0.8 || C < 0.08) return false;
+    const light = labs.filter((l) => l[0] >= 0.85 && Math.hypot(l[1], l[2]) < 0.04).length / labs.length;
+    return light >= 0.005 && light <= 0.4;
+  }
+
   /** Mean OKLab L of the RGBA pixels in a pixel box [x0,y0,x1,y1], sampled on a ~40x40 grid. */
   function meanL(data, w, h, box) {
     const x0 = Math.max(0, Math.floor(box[0]));
@@ -322,7 +358,7 @@
     return cache.size;
   }
 
-  const api = { PAGE_L, INK_L, mapColor, imageRects, shadingRects, fillRects, darkShare, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
+  const api = { PAGE_L, INK_L, mapColor, imageRects, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPPdfDark = api;
 })(typeof self !== 'undefined' ? self : this);

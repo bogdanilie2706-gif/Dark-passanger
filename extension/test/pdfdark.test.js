@@ -104,3 +104,24 @@ test('darkShare: share of a box darker than a lightness', () => {
   assert.ok(Math.abs(D.darkShare(data, w, h, [0, 0, w, h], 0.45) - 0.9) < 1e-9);
   assert.equal(D.darkShare(data, w, h, [9, 0, 10, 10], 0.45), 0);
 });
+
+test('isLightTextPanel: a saturated mid-tone panel with white text, not one with dark text or a white box (7.13)', () => {
+  const w = 100;
+  const h = 60;
+  const make = (fill, text) => {
+    const d = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const c = y >= 20 && y < 26 && x >= 10 && x < 80 && x % 3 ? text : fill; // a line of "text"
+        d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+      }
+    }
+    return d;
+  };
+  const green = [46, 160, 100];
+  assert.equal(D.isLightTextPanel(make(green, [255, 255, 255]), w, h, [0, 0, w, h]), true);
+  assert.equal(D.isLightTextPanel(make(green, [20, 20, 20]), w, h, [0, 0, w, h]), false);
+  assert.equal(D.isLightTextPanel(make([255, 255, 255], [0, 0, 0]), w, h, [0, 0, w, h]), false);
+  assert.equal(D.isLightTextPanel(make([200, 200, 200], [255, 255, 255]), w, h, [0, 0, w, h]), false); // gray, not designed color
+});

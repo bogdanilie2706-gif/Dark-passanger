@@ -201,6 +201,7 @@ window.addEventListener('afterprint', () => {
 // Map every pixel outside the page's images to the dark palette (hue kept, lightness inverted).
 const SHADING_MIN_AREA = 0.05; // of the page
 const SHADING_DARK_L = 0.45; // mean OKLab L below this: the panel is already dark
+const PANEL_MIN_AREA = 0.01; // of the page: a colored panel with white text (7.13)
 const FILL_DARK_SHARE = 0.85; // a flat fill is kept when this share of it is darker than SHADING_DARK_L
 async function darken(page, viewport, ratio, id) {
   const n = page.pageNumber;
@@ -258,6 +259,17 @@ async function darken(page, viewport, ratio, id) {
     darkFills++;
   }
   root.dataset.darkFills = darkFills;
+  // Colored panels holding white text (a slide's green callout) keep their design (7.13).
+  let textPanels = 0;
+  for (const r of fills.map(toPx)) {
+    const area = (r[2] - r[0]) * (r[3] - r[1]);
+    if (area < PANEL_MIN_AREA * pageArea || area > 0.6 * pageArea) continue;
+    if (skip.some((s) => s[0] <= r[0] && s[1] <= r[1] && s[2] >= r[2] && s[3] >= r[3])) continue;
+    if (!DPPdfDark.isLightTextPanel(img.data, canvas.width, canvas.height, r)) continue;
+    skip.push(r);
+    textPanels++;
+  }
+  root.dataset.textPanels = textPanels;
   const paper = toneW ? [Math.min(0.32, Math.max(DPPdfDark.PAGE_L - 0.05, tone[0] / toneW)), tone[1] / toneW, tone[2] / toneW] : undefined;
   DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip, paper);
   ctx.putImageData(img, 0, 0);
