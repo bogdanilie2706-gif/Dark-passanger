@@ -22,7 +22,8 @@ body.scrolled .note{font-weight:bold}
 .cta{position:relative;display:inline-block;padding:12px 40px;color:#fff}
 .cta::before{content:"";position:absolute;inset:0;z-index:-1;background:#58cc02;color:#58a700;box-shadow:0 4px 0 currentColor;border-radius:12px}
 .eyebrow{mix-blend-mode:multiply;color:#333}
-</style></head><body><p class="eyebrow">Global GDP</p><div class="card"><p>Course text</p>
+.fade::after{content:"more";color:#666;background-image:linear-gradient(rgba(255,255,255,0),#fff)}
+</style></head><body><p class="eyebrow">Global GDP</p><p class="fade" id="f1">Fade</p><div class="card"><p>Course text</p>
 <a class="btn btn-primary" id="b1">Primary</a> <a class="btn btn-light" id="b2">Light</a>
 <p class="note">note</p></div><div style="position:relative"><canvas width="800" height="200" style="display:block"></canvas><span id="ov" style="position:absolute;top:10px;left:10px;color:#222">Over art</span></div><svg width="80" height="30"><defs><mask id="ko"><rect width="80" height="30" fill="#fff"/><text id="kot" x="10" y="20" fill="#000">Sign in</text></mask></defs><rect width="80" height="30" fill="#f7f8f9" mask="url(#ko)"/></svg><p><a class="cta" id="b3" href="#">Get started</a></p></body></html>`;
 
@@ -63,6 +64,10 @@ async function main() {
     if (first[first.length - 3] !== 'rgb(0, 0, 0)') { console.log('FAIL mask text recolored: ' + first[first.length - 3]); ok = false; }
     // 4.47a: light text over a big canvas gets a dark halo.
     if (!/rgba\(0, 0, 0/.test(first[first.length - 2])) { console.log('FAIL no halo on text over a canvas'); ok = false; }
+    // 6.9: pseudo-element rules still reach the page after value validation (gradient + color).
+    const fade = await page.evaluate(`(() => { const ps = getComputedStyle(document.getElementById('f1'), '::after'); return [ps.color, ps.backgroundImage]; })()`);
+    console.log('pseudo ::after:', fade.join(' | '));
+    if (fade[0] === 'rgb(102, 102, 102)' || /rgb\(255, 255, 255\)/.test(fade[1])) { console.log('FAIL pseudo-element rule not applied'); ok = false; }
     for (let i = 1; i <= 5; i++) {
       await page.evaluate(`document.body.classList.toggle('scrolled')`);
       await sleep(400);

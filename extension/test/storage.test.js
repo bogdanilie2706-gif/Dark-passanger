@@ -134,3 +134,27 @@ test('updateSite serializes read-modify-write so concurrent updates keep both fi
   assert.strictEqual(e.native, false);
   assert.strictEqual(e.pageBg, 'rgb(1, 2, 3)');
 });
+
+test('sanitizeEntry: a tampered mapping is dropped (learned again) and a bad page color forgotten (6.9)', () => {
+  const good = { mapping: { 'bg|255,255,255,1': [27, 27, 27], 'text|0,0,0,1': [230.4, 230, 230] }, pageBg: 'rgb(27, 27, 27)', manualTweaks: { bgShift: 1 } };
+  assert.deepStrictEqual(S.sanitizeEntry(good), good);
+  const badVal = S.sanitizeEntry({ ...good, mapping: { 'bg|255,255,255,1': ['red;}body{display:none', 0, 0] } });
+  assert.equal(badVal.mapping, null);
+  assert.deepStrictEqual(badVal.manualTweaks, { bgShift: 1 }); // tweaks survive
+  assert.equal(S.sanitizeEntry({ ...good, mapping: { '</style>': [1, 2, 3] } }).mapping, null);
+  assert.equal(S.sanitizeEntry({ ...good, mapping: [[1, 2, 3]] }).mapping, null);
+  assert.equal(S.sanitizeEntry({ ...good, mapping: { 'bg|1,2,3,1': [1, 2, Infinity] } }).mapping, null);
+  const badBg = S.sanitizeEntry({ ...good, pageBg: 'red;}html{display:none' });
+  assert.equal('pageBg' in badBg, false);
+  assert.deepStrictEqual(badBg.mapping, good.mapping);
+});
+
+test('getSite and touchSite return sanitized entries; touchSite stores the cleaned one', async () => {
+  let store = { sites: { 'a.test': { mapping: { x: 1 }, pageBg: '</style>', enabled: true } } };
+  const area = { get: async () => store, set: async (o) => { store = { ...store, ...o }; } };
+  const e = await S.getSite(area, 'a.test', 1);
+  assert.equal(e.mapping, null);
+  await S.touchSite(area, 'a.test', 2);
+  assert.equal(store.sites['a.test'].mapping, null);
+  assert.equal('pageBg' in store.sites['a.test'], false);
+});

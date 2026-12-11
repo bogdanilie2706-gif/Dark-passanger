@@ -46,6 +46,31 @@
     return !!entry && entry.native === true && !isForced(entry);
   }
 
+  // A cached entry is data the page's styles are built from: a mapping whose keys or colors are not
+  // what buildMapping writes is dropped (the theme is learned again) and a bad saved page color is
+  // forgotten, instead of reaching CSS text (6.9).
+  const MAP_KEY = /^(bg|text|link|border)\|\d{1,3},\d{1,3},\d{1,3},(\d|\d?\.\d+)$/;
+  const SAFE_PAGE_BG = /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/;
+  function validMapping(m) {
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return false;
+    for (const k of Object.keys(m)) {
+      const v = m[k];
+      if (!MAP_KEY.test(k) || !Array.isArray(v) || v.length < 3 || v.length > 4) return false;
+      for (const x of v) if (typeof x !== 'number' || !Number.isFinite(x) || x < -1 || x > 256) return false;
+    }
+    return true;
+  }
+  function sanitizeEntry(entry) {
+    if (!entry || typeof entry !== 'object') return entry;
+    let out = entry;
+    if (out.mapping != null && !validMapping(out.mapping)) out = { ...out, mapping: null };
+    if (out.pageBg !== undefined && !(typeof out.pageBg === 'string' && SAFE_PAGE_BG.test(out.pageBg))) {
+      out = { ...out };
+      delete out.pageBg;
+    }
+    return out;
+  }
+
   async function readAll(area) {
     const res = await area.get(KEY);
     return (res && res[KEY]) || {};
@@ -53,7 +78,7 @@
 
   async function getSite(area, host, now) {
     const sites = await readAll(area);
-    return sites[host] || defaultEntry(now);
+    return sites[host] ? sanitizeEntry(sites[host]) : defaultEntry(now);
   }
 
   async function setSite(area, host, entry) {
@@ -80,7 +105,7 @@
   async function touchSite(area, host, now) {
     const sites = await readAll(area);
     const entry = sites[host]
-      ? { ...sites[host], lastVisited: now }
+      ? { ...sanitizeEntry(sites[host]), lastVisited: now }
       : defaultEntry(now);
     sites[host] = entry;
     await area.set({ [KEY]: sites });
@@ -128,6 +153,8 @@
     defaultEntry,
     cleanupSites,
     invalidateForModel,
+    sanitizeEntry,
+    validMapping,
     isForced,
     skipsTheme,
     getSite,

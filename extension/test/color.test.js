@@ -68,3 +68,25 @@ test('extractColors / replaceColors', () => {
   assert.deepStrictEqual(C.extractColors('none'), []);
   assert.strictEqual(C.replaceColors('none', () => 'Z'), 'none');
 });
+
+test('safeCssColor: only our own rgb()/rgba() form, hex or transparent reach CSS text (6.9)', () => {
+  for (const ok of ['rgb(1, 2, 3)', 'rgba(10, 20, 30, 0.5)', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, .25)', '#fff', '#a1b2c3d4', 'transparent']) assert.equal(C.safeCssColor(ok), ok);
+  for (const bad of ['red;}body{display:none', 'rgb(1, 2, 3);}html{}', '</style><script>', 'rgb(1, 2, 3)"', "rgb(1,2,3)'", 'rgb(NaN, 0, 0)', 'url(x)', 'rgb(1, 2, 3) !important', '', null, undefined, 5, {}]) {
+    assert.equal(C.safeCssColor(bad), null, String(bad));
+  }
+});
+
+test('safeCssValue: gradients and quoted data URLs pass; anything that can end a declaration does not (6.9)', () => {
+  for (const ok of ['linear-gradient(rgb(1, 2, 3), rgba(4, 5, 6, 0.5))', 'url("data:image/svg+xml;base64,AAAA"), linear-gradient(red, blue)']) assert.equal(C.safeCssValue(ok), ok);
+  for (const bad of ['red;}body{display:none', 'linear-gradient(red, blue)}', 'url("x</style>")', 'url("a\\"); }")', 'url("unterminated', "url('a\nb')", 'url(a;b)', 'x !important', null]) {
+    assert.equal(C.safeCssValue(bad), null, String(bad));
+  }
+});
+
+test('cssUrl: quotes, backslashes and newlines are escaped (6.9)', () => {
+  assert.equal(C.cssUrl('data:image/png;base64,AAA'), 'url("data:image/png;base64,AAA")');
+  assert.equal(C.cssUrl('a"b\\c\nd'), 'url("a\\"b\\\\c\\a d")');
+  const u = C.cssUrl('x");background:red;("');
+  const inner = u.slice(5, -2); // between url(" and ")
+  assert.ok(!/(^|[^\\])"/.test(inner), u); // every quote inside is escaped
+});

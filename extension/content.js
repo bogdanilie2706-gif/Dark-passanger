@@ -89,7 +89,7 @@
   // Blanket in the cached page color (saved by rememberPageBg on an earlier themed visit).
   function tintBlanket(entry) {
     const el = document.getElementById(STYLE_ID);
-    if (el && entry && entry.mapping && RGB_RE.test(entry.pageBg || '')) el.textContent = earlyCss(entry.pageBg);
+    if (el && entry && entry.mapping && DPColor.safeCssColor(entry.pageBg) && RGB_RE.test(entry.pageBg)) el.textContent = earlyCss(entry.pageBg);
   }
 
   function rememberPageBg() {
@@ -415,7 +415,7 @@
     }
     if (!changes.sites) return;
     const oldE = (changes.sites.oldValue || {})[host];
-    const newE = (changes.sites.newValue || {})[host];
+    const newE = DPStorage.sanitizeEntry((changes.sites.newValue || {})[host]);
     if (newE) forced = DPStorage.isForced(newE);
     if (newE && DPStorage.skipsTheme(newE)) {
       notNative = false;

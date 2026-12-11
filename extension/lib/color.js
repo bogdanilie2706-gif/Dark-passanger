@@ -110,7 +110,40 @@
     return str.replace(colorFnRe(), (css) => fn(css));
   }
 
-  const api = { extractColors, replaceColors, parse, toCss, rgbToOklch, oklchToRgb, luminance, contrast };
+  // Only colors in the exact form toCss writes (or hex / transparent) may go into CSS text we build
+  // (style rules, the early blanket); anything else, e.g. a tampered cache value, is refused (6.9).
+  const SAFE_RGB = /^rgba?\(\d{1,3}, \d{1,3}, \d{1,3}(, (\d|\d?\.\d+))?\)$/;
+  const SAFE_HEX = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+  function safeCssColor(v) {
+    return typeof v === 'string' && (SAFE_RGB.test(v) || SAFE_HEX.test(v) || v === 'transparent') ? v : null;
+  }
+
+  // A CSS value (gradient, url()) is safe in a declaration when, outside its quoted strings, it can't
+  // end the declaration or the rule or the style element: no ; { } < > ! \\ or newline (6.9).
+  function safeCssValue(v) {
+    if (typeof v !== 'string' || v.length > 100000) return null;
+    let rest = '';
+    for (let i = 0; i < v.length; i++) {
+      const ch = v[i];
+      if (ch === '"' || ch === "'") {
+        let j = i + 1;
+        while (j < v.length && v[j] !== ch) {
+          if (v[j] === '\\' || v[j] === '\n' || v[j] === '\r' || v[j] === '\f') return null;
+          j++;
+        }
+        if (j >= v.length) return null; // unterminated string
+        i = j;
+      } else rest += ch;
+    }
+    return /[;{}<>!\\\n\r\f]/.test(rest) || /<\/style/i.test(v) ? null : v;
+  }
+
+  // url("...") for a URL we write ourselves: quotes, backslashes and newlines escaped (6.9).
+  function cssUrl(u) {
+    return 'url("' + String(u).replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\a ').replace(/\r/g, '\\d ').replace(/\f/g, '\\c ') + '")';
+  }
+
+  const api = { extractColors, replaceColors, parse, toCss, safeCssColor, safeCssValue, cssUrl, rgbToOklch, oklchToRgb, luminance, contrast };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

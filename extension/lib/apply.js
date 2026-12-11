@@ -883,6 +883,8 @@
           let rules = st.pseudoRules.get(box);
           if (!rules) st.pseudoRules.set(box, (rules = new Map()));
           // One rule per element and pseudo, replaced on every re-theme (rules used to pile up).
+          // Every value is validated before it becomes CSS text; a bad one drops the rule (6.9).
+          if (decls.length && !decls.every(([p, v]) => (p === 'background-image' ? Color.safeCssValue(v) : Color.safeCssColor(v)) !== null)) decls.length = 0;
           if (decls.length) rules.set(id + pseudo, `[data-dp-id="${id}"]${pseudo}{${decls.map(([p, v]) => `${p}:${v} !important`).join(';')}}`);
           else if (!rules.delete(id + pseudo)) continue;
           byRoot.set(box, rules);
@@ -1768,7 +1770,7 @@
       img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
     }
     img.style.setProperty('object-position', '-100000px 0', 'important');
-    img.style.setProperty('background-image', 'url("' + url + '")', 'important');
+    img.style.setProperty('background-image', Color.cssUrl(url), 'important');
     img.style.setProperty('background-size', fit === 'contain' || fit === 'cover' ? fit : (fit === 'none' || fit === 'scale-down' ? 'contain' : '100% 100%'), 'important');
     img.style.setProperty('background-position', 'center', 'important');
     img.style.setProperty('background-repeat', 'no-repeat', 'important');
