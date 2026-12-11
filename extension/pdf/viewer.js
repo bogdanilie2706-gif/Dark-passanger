@@ -222,14 +222,22 @@ async function darken(page, viewport, ratio, id) {
   // Big gradient panels that are already dark stay as designed (7.9, JBL guide): like photos.
   const pageArea = canvas.width * canvas.height;
   let darkShadings = 0;
+  // The paper of a page with dark panels takes their mean tone (7.10, owner on the JBL guide: "keep
+  // the same theme as the other slides"), so white and dark panels read as one design.
+  const tone = [0, 0, 0];
+  let toneW = 0;
   for (const r of shadings.map(toPx)) {
-    if ((r[2] - r[0]) * (r[3] - r[1]) < SHADING_MIN_AREA * pageArea) continue;
+    const area = (r[2] - r[0]) * (r[3] - r[1]);
+    if (area < SHADING_MIN_AREA * pageArea) continue;
     if (DPPdfDark.meanL(img.data, canvas.width, canvas.height, r) >= SHADING_DARK_L) continue;
+    const lab = DPPdfDark.meanLab(img.data, canvas.width, canvas.height, r);
+    if (lab) { for (let i = 0; i < 3; i++) tone[i] += lab[i] * area; toneW += area; }
     skip.push(r);
     darkShadings++;
   }
   root.dataset.darkShadings = darkShadings;
-  DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip);
+  const paper = toneW ? [Math.min(0.32, Math.max(DPPdfDark.PAGE_L - 0.05, tone[0] / toneW)), tone[1] / toneW, tone[2] / toneW] : undefined;
+  DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip, paper);
   ctx.putImageData(img, 0, 0);
   root.dataset.images = skip.length;
   return true;

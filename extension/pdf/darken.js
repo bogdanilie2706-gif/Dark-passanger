@@ -52,11 +52,18 @@
   const FULL_CHROMA = 0.1; // chroma from which a color counts as fully saturated
   const ACCENT_MIN_L = 0.62;
   const ACCENT_MAX_L = 0.85;
-  function mapColor(r, g, b) {
-    const [L, A, B] = rgbToOklab(r, g, b);
+  // `paper` (optional OKLab [L, a, b]): what white paper becomes on this page, e.g. the tone of the
+  // page's own dark panels (7.10); neutrals then take its tint in proportion to how light they were.
+  function mapColor(r, g, b, paper) {
+    let [L, A, B] = rgbToOklab(r, g, b);
     const Lc = Math.min(1, Math.max(0, L));
-    const inv = PAGE_L + (INK_L - PAGE_L) * (1 - Lc);
+    const pageL = paper ? paper[0] : PAGE_L;
+    const inv = pageL + (INK_L - pageL) * (1 - Lc);
     const w = Math.min(1, Math.hypot(A, B) / FULL_CHROMA);
+    if (paper) {
+      A += (1 - w) * Lc * paper[1];
+      B += (1 - w) * Lc * paper[2];
+    }
     const keep = Math.min(ACCENT_MAX_L, Math.max(ACCENT_MIN_L, Lc));
     const L2 = (1 - w) * inv + w * keep;
     let k = 1;
@@ -175,7 +182,29 @@
    * Darken RGBA pixels in place, skipping `skip` rectangles in pixel space ([x0,y0,x1,y1]).
    * Returns the number of distinct colors mapped (cache size).
    */
-  function darkenPixels(data, w, h, skip = []) {
+  /** Mean OKLab [L, a, b] of a pixel box (sampled on a ~40x40 grid). */
+  function meanLab(data, w, h, box) {
+    const x0 = Math.max(0, Math.floor(box[0]));
+    const y0 = Math.max(0, Math.floor(box[1]));
+    const x1 = Math.min(w, Math.ceil(box[2]));
+    const y1 = Math.min(h, Math.ceil(box[3]));
+    if (x1 <= x0 || y1 <= y0) return null;
+    const sx = Math.max(1, Math.floor((x1 - x0) / 40));
+    const sy = Math.max(1, Math.floor((y1 - y0) / 40));
+    const sum = [0, 0, 0];
+    let n = 0;
+    for (let y = y0; y < y1; y += sy) {
+      for (let x = x0; x < x1; x += sx) {
+        const i = (y * w + x) * 4;
+        const o = rgbToOklab(data[i], data[i + 1], data[i + 2]);
+        sum[0] += o[0]; sum[1] += o[1]; sum[2] += o[2];
+        n++;
+      }
+    }
+    return n ? sum.map((v) => v / n) : null;
+  }
+
+  function darkenPixels(data, w, h, skip = [], paper) {
     const cache = new Map();
     const boxes = skip.map((r) => [Math.max(0, Math.floor(r[0])), Math.max(0, Math.floor(r[1])), Math.min(w, Math.ceil(r[2])), Math.min(h, Math.ceil(r[3]))])
       .filter((r) => r[2] > r[0] && r[3] > r[1]);
@@ -187,7 +216,7 @@
         const key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
         let out = cache.get(key);
         if (!out) {
-          out = mapColor(data[i], data[i + 1], data[i + 2]);
+          out = mapColor(data[i], data[i + 1], data[i + 2], paper);
           if (cache.size < 200000) cache.set(key, out);
         }
         data[i] = out[0];
@@ -198,7 +227,7 @@
     return cache.size;
   }
 
-  const api = { PAGE_L, INK_L, mapColor, imageRects, shadingRects, meanL, darkenPixels, rgbToOklab };
+  const api = { PAGE_L, INK_L, mapColor, imageRects, shadingRects, meanL, meanLab, darkenPixels, rgbToOklab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPPdfDark = api;
 })(typeof self !== 'undefined' ? self : this);

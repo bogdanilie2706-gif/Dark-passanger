@@ -68,3 +68,12 @@ test('meanL: dark panel vs white paper', () => {
   assert.ok(D.meanL(data, w, h, [10, 0, 20, 10]) > 0.99);
   assert.equal(D.meanL(data, w, h, [30, 0, 40, 10]), 1); // off the canvas: treated as light (darkened)
 });
+
+test('mapColor: with a paper tone, white becomes that tone and black ink stays light (7.10)', () => {
+  const paper = D.rgbToOklab(35, 42, 44);
+  const page = D.mapColor(255, 255, 255, paper);
+  const lab = D.rgbToOklab(...page);
+  assert.ok(Math.abs(lab[0] - paper[0]) < 0.01 && Math.abs(lab[1] - paper[1]) < 0.01 && Math.abs(lab[2] - paper[2]) < 0.01, JSON.stringify(page));
+  const ink = D.mapColor(0, 0, 0, paper);
+  assert.ok(M.contrast(ink, page) >= 7);
+});
