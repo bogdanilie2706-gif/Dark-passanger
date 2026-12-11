@@ -74,6 +74,61 @@
         }
       ],
       "notes": "mailchimp (report set) recheck: Google one-tap is a cross-origin iframe and stays light (cannot be themed)"
+    },
+    {
+      "batch": 2,
+      "date": "2026-12-11",
+      "sites": [
+        {
+          "url": "https://www.mit.edu/",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://data.gov/",
+          "issues": [
+            "hero icon cluster (background SVG at 35% size) dropped as a 'texture behind text'",
+            "washed-out near-white cover photo behind the tiles stays a white band"
+          ],
+          "fixedBy": "4.59 (illustration kept); band -> 4.60 (open)"
+        },
+        {
+          "url": "https://archlinux.org/",
+          "issues": [
+            "Dark Reader failed on this site; ours fine"
+          ],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.npr.org/",
+          "issues": [
+            "consent iframe stays light (cross-origin)"
+          ],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.coursera.org/",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.ted.com/",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.europarl.europa.eu/portal/en",
+          "issues": [],
+          "fixedBy": "ok"
+        },
+        {
+          "url": "https://www.edx.org/",
+          "issues": [
+            "dark headline on its light hero photo turned light gray with a halo: hard to read"
+          ],
+          "fixedBy": "4.59"
+        }
+      ]
     }
   ]
 }

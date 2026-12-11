@@ -459,6 +459,40 @@
       if (!r.width || !r.height) return false;
       return media.some(([m, b]) => !el.contains(m) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
     };
+    // Text drawn straight on a photo (edX's dark headline on its light hero photo, 4.59): the photo is
+    // left as is, so the designer's text color still fits it. True when the text box lies inside a
+    // big img/video, nothing opaque sits between them, and the image is opaque under the text
+    // (a transparent PNG overlay would show our dark page there instead).
+    const mediaAlpha = new Map(); // img -> 32x32 RGBA sample, or null when unreadable
+    const onOpaqueMedia = (el) => {
+      if (!overMedia(el)) return false;
+      const r = el.getBoundingClientRect();
+      const hit = media.find(([m, b]) => (m.localName === 'img' || m.localName === 'video') && !el.contains(m) &&
+        r.left >= b.left - 2 && r.right <= b.right + 2 && r.top >= b.top - 2 && r.bottom <= b.bottom + 2);
+      if (!hit) return false;
+      const [m, b] = hit;
+      for (let p = el; p && p !== body && !p.contains(m); p = p.parentElement) {
+        const pb = Color.parse(win.getComputedStyle(p).backgroundColor);
+        if (pb && pb.a > 0.3) return false; // a card or scrim between text and photo
+      }
+      if (m.localName === 'video') return true;
+      let data = mediaAlpha.get(m);
+      if (data === undefined) {
+        data = null;
+        try {
+          if (m.complete && m.naturalWidth > 0) {
+            const c = doc.createElement('canvas');
+            c.width = 32;
+            c.height = 32;
+            const x = c.getContext('2d');
+            x.drawImage(m, 0, 0, 32, 32);
+            data = x.getImageData(0, 0, 32, 32).data;
+          }
+        } catch (e) { data = null; } // cross-origin: unknown, so not kept
+        mediaAlpha.set(m, data);
+      }
+      return !!data && opaqueShare(data, 32, 32, [(r.left - b.left) / b.width, (r.top - b.top) / b.height, (r.right - b.left) / b.width, (r.bottom - b.top) / b.height]) >= 0.95;
+    };
     const svgShapes = new Map(); // svg root -> its light/colored shapes (4.31)
     const defaultBgCss = Color.toCss({ r: defaultBg.r, g: defaultBg.g, b: defaultBg.b, a: 1 });
     const stats = { elements: elements.length, overrides: 0, pseudoOverrides: 0, uniqueColors: 0, bgImagesRemoved: 0, gradientsMapped: 0, ms: 0 };
@@ -678,7 +712,10 @@
           // stays as it is, so the designer's color still fits it; mapping it would only dim it.
           // Wrappers keep it too, or their mapped color would be inherited (sweep 4.57).
           const tc0 = keepsTextOverMedia(Color.parse(colorCss)) ? Color.parse(colorCss) : null;
-          if (!(tc0 && overMedia(el))) addText('color', colorCss);
+          if ((tc0 && overMedia(el)) || (onOpaqueMedia(el) && hasOwnText(el))) {
+            // Written out, so a remapped wrapper's color is not inherited instead.
+            writes.push(['color', colorCss]);
+          } else addText('color', colorCss);
           // Light text over a big canvas/video/image (stripe.com nav over its hero artwork, 4.47a):
           // the designer made it dark for the bright parts of the artwork. A soft dark halo keeps it
           // readable there and is invisible over the dark page.
@@ -1319,7 +1356,13 @@
     const tile = String(repeat || '').split(',').some((x) => x.trim() !== 'no-repeat');
     const sized = /cover|contain/.test(String(size || ''));
     const bigTile = tile && !sized && hasText && width >= 64 && height >= 64;
-    const wideText = !sized && vw > 0 && width >= vw * 0.5 && hasText;
+    // An image drawn at an explicit size well under the box (data.gov's hero icon cluster at 35%)
+    // is an illustration beside the text, not a texture behind it: kept (4.59).
+    const first = String(size || '').split(',')[0].trim().split(/\s+/)[0];
+    let m;
+    const partial = !tile && (((m = first.match(/^([\d.]+)%$/)) && Number(m[1]) < 70) ||
+      ((m = first.match(/^([\d.]+)px$/)) && width > 0 && Number(m[1]) < 0.7 * width));
+    const wideText = !sized && !partial && vw > 0 && width >= vw * 0.5 && hasText;
     return bigTile || wideText;
   }
 
@@ -1521,6 +1564,22 @@
   const HALO = '0 0 1px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.8), 0 0 12px rgba(0, 0, 0, 0.6)';
   const HALO_MIN_L = 0.7;
   const KEEP_OVER_MEDIA_L = 0.85;
+  /** Share of a relative box [x0,y0,x1,y1] (0..1) of an RGBA sample that is opaque (alpha >= 0.9). Pure (4.59). */
+  function opaqueShare(data, w, h, box) {
+    const x0 = Math.max(0, Math.floor(box[0] * w));
+    const y0 = Math.max(0, Math.floor(box[1] * h));
+    const x1 = Math.min(w, Math.max(x0 + 1, Math.ceil(box[2] * w)));
+    const y1 = Math.min(h, Math.max(y0 + 1, Math.ceil(box[3] * h)));
+    let n = 0;
+    let op = 0;
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        n++;
+        if (data[(y * w + x) * 4 + 3] >= 230) op++;
+      }
+    }
+    return n ? op / n : 0;
+  }
   const KEEP_OVER_MEDIA_C = 0.04;
   /** Whether a text color is white-ish enough to be kept as designed over a big photo (4.57). Pure. */
   function keepsTextOverMedia(c) {
@@ -1917,7 +1976,7 @@
   }
 
   const api = {
-    keepsTextOverMedia,
+    keepsTextOverMedia, opaqueShare,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };

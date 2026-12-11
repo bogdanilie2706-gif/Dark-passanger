@@ -31,3 +31,13 @@ test('wide no-repeat box behind text is dropped', () => {
 test('html/body background image is always dropped', () => {
   assert.strictEqual(shouldDropBgImage({ ...base, isRoot: true, size: 'cover' }), true);
 });
+
+test('an illustration drawn at an explicit size well under its wide text box is kept (data.gov hero, 4.59)', () => {
+  const hero = { isRoot: false, repeat: 'no-repeat', hasText: true, width: 1280, height: 400, vw: 1280 };
+  assert.strictEqual(shouldDropBgImage({ ...hero, size: '35% auto' }), false);
+  assert.strictEqual(shouldDropBgImage({ ...hero, size: '420px 300px' }), false);
+  // full-width or natural-size images behind the text still go
+  assert.strictEqual(shouldDropBgImage({ ...hero, size: '100% auto' }), true);
+  assert.strictEqual(shouldDropBgImage({ ...hero, size: 'auto' }), true);
+  assert.strictEqual(shouldDropBgImage({ ...hero, size: '1200px auto' }), true);
+});

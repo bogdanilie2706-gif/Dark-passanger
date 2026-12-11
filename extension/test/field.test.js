@@ -66,3 +66,14 @@ test('keepsTextOverMedia: white-ish text over a photo keeps its color; vivid, gr
   assert.equal(keepsTextOverMedia(Color.parse('rgba(255, 255, 255, 0.3)')), false);
   assert.equal(keepsTextOverMedia(null), false);
 });
+
+test('opaqueShare: the part of an image under a text box that is opaque (4.59)', () => {
+  const { opaqueShare } = require('../lib/apply.js');
+  const w = 32;
+  const h = 32;
+  const d = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d[(y * w + x) * 4 + 3] = x < 16 ? 255 : 0; // left half opaque
+  assert.equal(opaqueShare(d, w, h, [0, 0, 0.5, 1]), 1);
+  assert.equal(opaqueShare(d, w, h, [0.5, 0, 1, 1]), 0);
+  assert.ok(Math.abs(opaqueShare(d, w, h, [0.25, 0.25, 0.75, 0.75]) - 0.5) < 1e-9);
+});
