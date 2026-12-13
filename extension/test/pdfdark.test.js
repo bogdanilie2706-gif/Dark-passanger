@@ -128,9 +128,9 @@ test('isLightTextPanel: a saturated mid-tone panel with white text, not one with
 
 test('mapColor: pale tints and navy ink are neutrals: the slide goes dark, the title light (7.20)', () => {
   const L = (c) => M.rgbToOklab(c)[0];
-  const page = D.mapColor(242, 244, 255);
+  const page = D.mapColor(242, 244, 255, undefined, true);
   assert.ok(L(page) <= 0.24, `${page}`);
-  const title = D.mapColor(26, 26, 51);
+  const title = D.mapColor(26, 26, 51, undefined, true);
   assert.ok(M.contrast(title, page) >= 7, `${title} on ${page}`);
 });
 
@@ -154,4 +154,19 @@ test('paperTone: the hue of the dark slides, never lighter than L 0.22 (7.20)', 
   assert.ok(M.rgbToOklab(slide)[0] <= 0.23 && slide[2] > slide[0], String(slide));
   const heading = D.mapColor(130, 130, 130, t);
   assert.ok(M.contrast(heading, slide) >= 4.5, `${heading} on ${slide}`);
+});
+
+test('a pale panel on a white page keeps more tint than the same color as the page itself', () => {
+  const W = 60;
+  const H = 60;
+  const page = (bg) => {
+    const d = new Uint8ClampedArray(W * H * 4);
+    for (let i = 0; i < W * H; i++) d.set(i < W * 10 ? [226, 226, 208, 255] : [...bg, 255], i * 4);
+    D.darkenPixels(d, W, H);
+    return Array.from(d.slice(0, 3));
+  };
+  const onWhite = page([255, 255, 255]);
+  const asPage = page([226, 226, 208]);
+  assert.deepEqual(onWhite, Array.from(D.mapColor(226, 226, 208, undefined, false)).slice(0, 3).map(Math.round));
+  assert.ok(Math.max(...onWhite) > Math.max(...asPage), `${onWhite} vs ${asPage}`);
 });

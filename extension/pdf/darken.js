@@ -55,16 +55,17 @@
   const ACCENT_MAX_L = 0.85;
   // `paper` (optional OKLab [L, a, b]): what white paper becomes on this page, e.g. the tone of the
   // page's own dark panels (7.10); neutrals then take its tint in proportion to how light they were.
-  const accentWeight = (A, B) => Math.min(1, Math.max(0, (Math.hypot(A, B) - TINT_CHROMA) / (FULL_CHROMA - TINT_CHROMA)));
+  const accentWeight = (A, B, tint = TINT_CHROMA) => Math.min(1, Math.max(0, (Math.hypot(A, B) - tint) / (FULL_CHROMA - tint)));
   // Next to designed dark panels with white text, gray headings get closer to white (7.20); the
   // lightest grays (fills, hairlines) keep the plain inversion.
   const liftInk = (x) => (x <= 0.12 ? x : 0.12 + 0.88 * Math.pow((x - 0.12) / 0.88, 0.55));
-  function mapColor(r, g, b, paper) {
+  // `tinted`: the page itself is a pale tint, see tintedPage.
+  function mapColor(r, g, b, paper, tinted = !!paper) {
     let [L, A, B] = rgbToOklab(r, g, b);
     const Lc = Math.min(1, Math.max(0, L));
     const pageL = paper ? paper[0] : PAGE_L;
     const inv = pageL + (INK_L - pageL) * (paper ? liftInk(1 - Lc) : 1 - Lc);
-    const w = accentWeight(A, B);
+    const w = accentWeight(A, B, tinted ? TINT_CHROMA : 0);
     if (paper) {
       A += (1 - w) * Lc * paper[1];
       B += (1 - w) * Lc * paper[2];
@@ -447,7 +448,30 @@
       : o[0] >= ACCENT_MIN_L || (!flat() && (o[1] * accentA + o[2] * accentB) >= 0.97 * Math.hypot(o[1], o[2]) * Math.hypot(accentA, accentB)); // same hue, not a flat fill: a soft edge
   }
 
+  /** Is the page's most common color a pale tint (a light blue slide)? Then tints are neutrals (7.20). */
+  function tintedPage(data, w, h) {
+    const bins = new Map();
+    let n = 0;
+    const sx = Math.max(1, Math.floor(w / 60));
+    const sy = Math.max(1, Math.floor(h / 60));
+    for (let y = 0; y < h; y += sy) {
+      for (let x = 0; x < w; x += sx) {
+        const i = (y * w + x) * 4;
+        const key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+        bins.set(key, (bins.get(key) || 0) + 1);
+        n++;
+      }
+    }
+    let top = 0;
+    let most = 0;
+    for (const [k, c] of bins) if (c > most) { most = c; top = k; }
+    const o = rgbToOklab(top >> 16, (top >> 8) & 255, top & 255);
+    const C = Math.hypot(o[1], o[2]);
+    return most >= 0.3 * n && o[0] > 0.85 && C >= 0.006 && C < FULL_CHROMA;
+  }
+
   function darkenPixels(data, w, h, skip = [], paper) {
+    const tinted = !!paper || tintedPage(data, w, h);
     const cache = new Map();
     const cells = accentCells(data, w, h);
     const src = cells ? data.slice() : null; // the page before mapping, to look at neighbors
@@ -467,7 +491,7 @@
         if (accentL && isInk(rgbToOklab(data[i], data[i + 1], data[i + 2]), accentL, cells.a[cell], cells.b[cell], () => flatAt(x, y, i))) continue;
         let out = cache.get(key);
         if (!out) {
-          out = mapColor(data[i], data[i + 1], data[i + 2], paper);
+          out = mapColor(data[i], data[i + 1], data[i + 2], paper, tinted);
           if (cache.size < 200000) cache.set(key, out);
         }
         data[i] = out[0];
