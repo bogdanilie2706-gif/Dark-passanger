@@ -77,3 +77,28 @@ test('opaqueShare: the part of an image under a text box that is opaque (4.59)',
   assert.equal(opaqueShare(d, w, h, [0.5, 0, 1, 1]), 0);
   assert.ok(Math.abs(opaqueShare(d, w, h, [0.25, 0.25, 0.75, 0.75]) - 0.5) < 1e-9);
 });
+
+test('twoToneInk: light text on the dark page, deep blue >= 4.5:1 on bright artwork (4.72)', () => {
+  const { twoToneInk } = require('../lib/apply.js');
+  const Color = require('../lib/color.js');
+  const page = { r: 20, g: 20, b: 20, a: 1 };
+  const draw = (bg, ink) => {
+    const below = Color.parse(ink.below);
+    const above = Color.parse(ink.above);
+    const ch = (k) => {
+      const d = bg[k] === 0 ? 0 : below[k] >= 255 ? 255 : Math.min(255, (bg[k] * 255) / (255 - below[k]));
+      return Math.abs(above[k] - d);
+    };
+    return { r: ch('r'), g: ch('g'), b: ch('b'), a: 1 };
+  };
+  for (const text of [{ r: 230, g: 232, b: 236, a: 1 }, { r: 175, g: 177, b: 182, a: 1 }]) {
+    const ink = twoToneInk(text, page);
+    const onPage = draw(page, ink);
+    assert.ok(Color.contrast(onPage, page) >= 7, JSON.stringify(onPage));
+    for (const art of [{ r: 180, g: 200, b: 255, a: 1 }, { r: 250, g: 130, b: 230, a: 1 }, { r: 255, g: 150, b: 20, a: 1 }]) {
+      assert.ok(Color.contrast(draw(art, ink), art) >= 4.5, `${JSON.stringify(art)} ${Color.contrast(draw(art, ink), art)}`);
+    }
+  }
+  assert.equal(twoToneInk({ r: 230, g: 230, b: 230, a: 1 }, { r: 240, g: 240, b: 240, a: 1 }), null);
+  assert.equal(twoToneInk({ r: 60, g: 60, b: 60, a: 1 }, page), null);
+});

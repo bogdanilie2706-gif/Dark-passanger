@@ -867,20 +867,42 @@
           const i = w.findIndex((x) => x[0] === prop);
           if (i >= 0) w[i] = [prop, value]; else w.push([prop, value]);
         };
+        const page = mapCached('bg', Color.toCss(pageLight), pageLight, null);
+        const inked = []; // [top element, its twin below, the two-tone colors or null]
+        let twoTone = overMedia(top);
         for (let i = 0; i < tl.length; i++) {
           const tc = Color.parse(st.textColor.get(tl[i]) || '');
           const uc = Color.parse(st.textColor.get(ul[i]) || '');
-          if (!tc || tc.a === 0 || !uc) continue; // the overlay paints nothing here: the copy below shows
+          if (!tc || tc.a === 0 || !uc) { // the overlay paints nothing here: the copy below shows
+            if (uc && uc.a > 0) twoTone = false;
+            continue;
+          }
           const backdrop = blendStack(pageLight, uc, 'normal'); // the copy's color over the light page
           const blended = blendStack(backdrop, tc, mode);
           const m = mapCached('text', Color.toCss(blended), blended, st.effBg.get(under) || defaultBg, false);
           setProp(tl[i], 'color', m.css);
           setProp(ul[i], 'color', 'transparent');
+          const ink = twoToneInk(Color.parse(m.css), Color.parse(page.css));
+          if (ink) inked.push([tl[i], ul[i], ink]); else twoTone = false;
         }
         // Over artwork (a canvas/video under the copies), the light page tinted the text with the
         // art's colors. 'luminosity' keeps our light gray on the dark page and takes the art's hue
         // where it crosses it (owner on stripe.com: "keep that text design with the color", 4.51).
-        if (overMedia(top)) {
+        // On a dark neutral page the two copies can do better: light text on the page, deep blue text
+        // over the bright art, like the light design (4.72). See twoToneInk.
+        if (twoTone && inked.length) {
+          for (const [t, u, ink] of inked) {
+            setProp(u, 'color', ink.below);
+            setProp(t, 'color', ink.above);
+            setProp(u, 'text-shadow', 'none');
+            setProp(t, 'text-shadow', 'none');
+          }
+          const tcs = win.getComputedStyle(top);
+          if (win.getComputedStyle(under).position === 'static') setProp(under, 'position', 'relative');
+          if (tcs.position !== 'static') setProp(under, 'z-index', tcs.zIndex); // above the artwork too
+          setProp(under, 'mix-blend-mode', 'color-dodge');
+          setProp(top, 'mix-blend-mode', 'difference');
+        } else if (overMedia(top)) {
           setProp(top, 'mix-blend-mode', 'luminosity');
           if (!(jobOf.get(top) || []).some((w) => w[0] === 'text-shadow')) setProp(top, 'text-shadow', HALO);
         } else {
@@ -1558,6 +1580,30 @@
     return null;
   }
 
+  /**
+   * Pure: colors for two stacked copies of a text, `below` drawn with color-dodge and `above` with
+   * difference, so it reads as `text` on the dark `page` and as deep blue on bright artwork.
+   * Dodge multiplies red and green (bright art -> 255, page stays dark) and fills blue; difference then
+   * turns the page light and the art's red and green to ~0, with blue as bright as the text's.
+   * null when the page is not a dark neutral or the text not a light one (blue would show).
+   */
+  function twoToneInk(text, page) {
+    if (!text || !page) return null;
+    const max = Math.max(page.r, page.g, page.b);
+    if (max > 48 || max - Math.min(page.r, page.g, page.b) > 16 || Math.min(page.r, page.g, page.b) < 4) return null;
+    if (Math.min(text.r, text.g, text.b) < 130) return null;
+    // The text's blue is also the blue over the art: above 200 it falls under 4.5:1 on orange. A
+    // brighter text becomes a near-white gray instead.
+    const t = text.b > 200 ? { r: 204, g: 204, b: 200 } : text;
+    const dodge = 160;
+    const lit = (c) => Math.min(255, (c * 255) / (255 - dodge));
+    const up = (c, p) => Math.min(255, Math.round(c + lit(p)));
+    return {
+      below: `rgb(${dodge}, ${dodge}, 255)`,
+      above: `rgb(${up(t.r, page.r)}, ${up(t.g, page.g)}, ${Math.round(255 - t.b)})`,
+    };
+  }
+
   const STACK_BLENDS = new Set(['hard-light', 'overlay']);
 
   /** Pure: what a text color `top` (with alpha) drawn with `mode` over `under` looks like. */
@@ -2198,7 +2244,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
   };
 
