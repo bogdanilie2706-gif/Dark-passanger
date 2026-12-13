@@ -1,6 +1,6 @@
 // End-to-end check of the extension's PDF viewer (Phase 7) in the system Firefox.
 // Usage: node pdf-check.js [--ext dir] [--out dir] [--report [dir]] [--report-only [dir]]
-// --report-only: only the report shots below, no checks.
+// --report-only: only the report shots below, no checks. --only id,id: just these shots.
 // --report: also write original/dark page shots of the test PDFs for the owner report (7.6),
 //   one folder per PDF in out/report (pdf-<name>/light.png, dp.png, meta.json), read by report.js.
 // Serves out/pdfs (make-test-pdfs.mjs) on 127.0.0.1, opens pdf/viewer.html?file=..., checks that
@@ -14,8 +14,8 @@ import { fileURLToPath } from 'node:url';
 import { findFirefox } from './browsers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const EXT_ID = 'dark-passenger@local';
-const EXT_UUID = '5d1c3e2a-7b9f-4c61-9d0e-2f8a6b4c1e37'; // fixed internal UUID for the test profile
+export const EXT_ID = 'dark-passenger@local';
+export const EXT_UUID = '5d1c3e2a-7b9f-4c61-9d0e-2f8a6b4c1e37'; // fixed internal UUID for the test profile
 const PDF_DIR = path.join(__dirname, 'out', 'pdfs');
 // Owner PDFs for the report (0.4i): local only (git-ignored), served under /owner/ for --report.
 const OWNER_DIR = path.join(__dirname, '..', 'test_pages', 'pdfs');
@@ -26,6 +26,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--ext') o.ext = path.resolve(argv[++i]);
     else if (argv[i] === '--out') o.out = path.resolve(argv[++i]);
+    else if (argv[i] === '--only') o.only = argv[++i].split(',');
     else if (argv[i] === '--report-only') { o.reportOnly = true; o.report = argv[i + 1] && !argv[i + 1].startsWith('--') ? path.resolve(argv[++i]) : path.join(__dirname, 'out', 'report'); }
     else if (argv[i] === '--report') o.report = argv[i + 1] && !argv[i + 1].startsWith('--') ? path.resolve(argv[++i]) : path.join(__dirname, 'out', 'report');
     else throw new Error(`Unknown option: ${argv[i]}`);
@@ -35,7 +36,7 @@ function parseArgs(argv) {
 
 // WebDriver BiDi may not navigate to moz-extension:// itself. The test copy of the extension
 // lets 127.0.0.1 pages open the viewer (web_accessible_resources); the real manifest does not.
-async function testCopy(extDir) {
+export async function testCopy(extDir) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dp-pdf-'));
   await cp(extDir, dir, { recursive: true, filter: (src) => !src.includes('node_modules') });
   const mf = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8'));
@@ -46,11 +47,11 @@ async function testCopy(extDir) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Bound every call into the page: a BiDi call caught by a navigation can otherwise hang forever.
-function bounded(p, ms = 10000) {
+export function bounded(p, ms = 10000) {
   return Promise.race([p, sleep(ms).then(() => { throw new Error(`page call timed out after ${ms} ms`); })]);
 }
 
-async function open(page, base, url) {
+export async function open(page, base, url) {
   if (!page.url().startsWith('moz-extension:')) await bounded(page.goto(base + 'start', { waitUntil: 'load' }), 20000);
   // Navigate after evaluate has returned, then wait for the new URL (no waitForNavigation).
   await bounded(page.evaluate((u) => { setTimeout(() => { location.href = u; }, 0); }, url));
@@ -59,7 +60,7 @@ async function open(page, base, url) {
   await sleep(100);
 }
 
-function serve(dir) {
+export function serve(dir) {
   const server = http.createServer(async (req, res) => {
     const pathname = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     const name = path.basename(pathname);
@@ -72,6 +73,12 @@ function serve(dir) {
         res.writeHead(404);
         res.end();
       }
+      return;
+    }
+    if (pathname.startsWith('/review/')) {
+      const body = await readFile(path.join(__dirname, 'out', 'pdfs-review', name)).catch(() => null);
+      res.writeHead(body ? 200 : 404, { 'Content-Type': 'application/pdf' });
+      res.end(body || '');
       return;
     }
     if (name === 'start') {
@@ -145,7 +152,7 @@ function hueDiff(a, b) {
   return d > 180 ? 360 - d : d;
 }
 
-async function waitRendered(page, want, timeout = 15000) {
+export async function waitRendered(page, want, timeout = 15000) {
   const t0 = Date.now();
   while (Date.now() - t0 < timeout) {
     const s = await bounded(page.evaluate(() => ({ ...document.documentElement.dataset })), 3000).catch(() => ({}));
@@ -204,37 +211,47 @@ async function main() {
     // Report shots (7.6, 0.4i): test PDFs and the owner's PDFs, original vs dark viewer.
     const reportShots = async () => {
       console.log('report shots');
-      for (const [name, label, pg] of [['text', 'Body text, headings, a blue link line', 1], ['chart', 'Colored bar chart, legend and a gray table', 1], ['image', 'A photo, a caption and a small dark icon', 1], ['slides', 'Designed slides (7.12): full-bleed dark slide, colored band + callout, text over a photo, translucent shapes', 1], ['slides', 'Designed slides, page 2: colored title band and callout', 2], ['slides', 'Designed slides, page 3: white text over a photo', 3], ['slides', 'Designed slides, page 4: overlapping translucent circles', 4]]) {
-        const dir = path.join(opts.report, `pdf-${name}${pg > 1 ? '-p' + pg : ''}`);
-        await mkdir(dir, { recursive: true });
-        await open(page, base, viewer(`${name}.pdf`));
-        let r = await waitRendered(page, '1@1');
-        for (let k = 2; k <= pg; k++) { await page.click('#next'); r = await waitRendered(page, `${k}@1`); }
-        await bounded(page.screenshot({ path: path.join(dir, 'dp.png') }));
-        await page.click('#mode');
-        for (let t = 0; t < 50 && r.dark !== '0'; t++) { await sleep(100); r = await waitRendered(page, `${pg}@1`); }
-        await bounded(page.screenshot({ path: path.join(dir, 'light.png') }));
-        await writeFile(path.join(dir, 'meta.json'), JSON.stringify({ group: 'pdf', url: '', label: `Test PDF ${name}.pdf: ${label}`, applied: true }));
-        check(r.dark === '0', `report shots for ${name}.pdf (light + dark)`);
-      }
-      // The owner's own PDFs (0.4i), first page each; skipped when the folder is empty or missing.
+      // The generated slides and one owner PDF that are still under review, then the public ones (review-pdfs.json).
       const own = (await readdir(OWNER_DIR).catch(() => [])).filter((n) => n.toLowerCase().endsWith('.pdf')).sort();
-      if (!own.length) console.log('  no owner PDFs in test_pages/pdfs (report uses the test PDFs only)');
-      for (const [i, file] of own.entries()) {
-        const dir = path.join(opts.report, `pdf-own${String(i + 1).padStart(2, '0')}`);
+      const list = [
+        { id: 'slides', file: 'slides.pdf', page: 1, label: 'Designed slides: full-bleed dark slide' },
+        { id: 'slides-p3', file: 'slides.pdf', page: 3, label: 'Designed slides, page 3: white text over a photo' },
+        { id: 'slides-p4', file: 'slides.pdf', page: 4, label: 'Designed slides, page 4: overlapping translucent circles' },
+      ];
+      if (own[1]) list.push({ id: 'own02', file: 'owner/' + own[1], page: 1, label: `Your PDF: ${own[1].replace(/\.pdf$/i, '')} (page 1)` });
+      const review = JSON.parse(await readFile(path.join(__dirname, 'review-pdfs.json'), 'utf8')).pdfs;
+      for (const p of review) for (const pg of p.pages) list.push({ id: `${p.id}-p${pg}`, file: `review/${p.id}.pdf`, page: pg, label: `${p.label}, page ${pg} (${p.license})` });
+      for (const it of list.filter((x) => !opts.only || opts.only.includes(x.id))) {
+        const dir = path.join(opts.report, `pdf-${it.id}`);
+        await rm(dir, { recursive: true, force: true });
         await mkdir(dir, { recursive: true });
-        await open(page, base, viewer('owner/' + file));
-        let r = await waitRendered(page, '1@1', 60000); // big owner PDFs (JBL guide) on a slow machine
-        if (r.error || r.rendered !== '1@1') { check(false, `owner PDF ${i + 1} renders (${JSON.stringify(r).slice(0, 200)})`); continue; }
-        await sleep(300);
-        await bounded(page.screenshot({ path: path.join(dir, 'dp.png') }));
-        await page.click('#mode');
-        for (let t = 0; t < 80 && r.dark !== '0'; t++) { await sleep(100); r = await waitRendered(page, '1@1'); }
-        await sleep(300);
-        await bounded(page.screenshot({ path: path.join(dir, 'light.png') }));
-        await page.click('#mode'); // back to dark for the next file
-        await writeFile(path.join(dir, 'meta.json'), JSON.stringify({ group: 'pdf', url: '', label: `Your PDF: ${file.replace(/\.pdf$/i, '')} (page 1)`, applied: true }));
-        check(r.dark === '0', `report shots for owner PDF ${i + 1} (light + dark)`);
+        // One retry in a fresh tab: a BiDi call can hang across a navigation.
+        for (let t = 1; t <= 2; t++) {
+          const tab = await bounded(browser.newPage(), 20000);
+          try {
+            await tab.setViewport({ width: 1100, height: 900 });
+            await open(tab, base, viewer(it.file));
+            let r = await waitRendered(tab, '1@1', 60000);
+            if (it.page > 1 && !r.error) {
+              await bounded(tab.evaluate((n) => { const i = document.getElementById('pageNum'); i.value = String(n); i.dispatchEvent(new Event('change')); }, it.page));
+              r = await waitRendered(tab, `${it.page}@1`, 60000);
+            }
+            if (r.error || r.rendered !== `${it.page}@1`) throw new Error(r.error || `rendered ${r.rendered}`);
+            await sleep(300);
+            await bounded(tab.screenshot({ path: path.join(dir, 'dp.png') }), 30000);
+            await bounded(tab.click('#mode'));
+            for (let k = 0; k < 80 && r.dark !== '0'; k++) { await sleep(100); r = await waitRendered(tab, `${it.page}@1`); }
+            await sleep(300);
+            await bounded(tab.screenshot({ path: path.join(dir, 'light.png') }), 30000);
+            await bounded(tab.click('#mode')); // the switch is remembered: back to dark for the next file
+            await sleep(300);
+            await writeFile(path.join(dir, 'meta.json'), JSON.stringify({ group: 'pdf', url: '', label: it.label, applied: true }));
+            check(r.dark === '0', `report shots for ${it.id} (light + dark)`);
+            break;
+          } catch (e) {
+            if (t === 2) check(false, `report shots for ${it.id}: ${e.message}`);
+          } finally { bounded(tab.close(), 5000).catch(() => {}); }
+        }
       }
     };
     if (opts.reportOnly) {
@@ -407,7 +424,9 @@ async function main() {
   if (failed) process.exitCode = 1;
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exitCode = 1;
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  });
+}

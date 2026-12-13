@@ -53,6 +53,7 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | Text contrast on the themed page (4.19) | `cd collector && node text-contrast.js <url> [--full]` |
 | Computed colors of elements (debug) | `cd collector && node style-peek.js <url> "<selector>"` |
 | PDF viewer check (Phase 7) | `cd extension && node scripts/vendor-pdfjs.mjs`, then `cd collector && node make-test-pdfs.mjs && node pdf-check.js` |
+| Baseline check (approved pages and PDFs, saved offline) | `cd collector && node baseline.js check` (exit 1 on a regression); `add <url>`, `add-pdf <file> --id <name>`, `approve [ids]`; limits in `eval/baseline/config.json` |
 | Re-theme stability check (4.12) | `cd collector && node retheme-check.js` |
 | Big background surfaces, light → mapped dark | `cd collector && node bg-probe.js <url>` |
 | Sites without a dark theme (5.0) | `cd collector && node light-only-eval.js` (+ `--no-ext --out ../eval/data/light-only-reference.json`), then `node eval/light-only-table.js` → `eval/RESULTS-light-only.md` |

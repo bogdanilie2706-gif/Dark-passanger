@@ -1,0 +1,14 @@
+{
+  "_comment": "Public, freely licensed PDFs with hard designs, for the review report. commons = file name on Wikimedia Commons. pages = pages shown in the report.",
+  "pdfs": [
+    {"id": "emotions-deck", "commons": "Presentation Understand Emotions. Be Resilient to Disinformation Wikimania 09.08.2024.pdf", "license": "CC BY 4.0", "label": "Conference slide deck", "pages": [1, 8]},
+    {"id": "keynote-tech", "commons": "Keynote - Victoria Coleman at WMTechConf Oct 2018.pdf", "license": "CC BY-SA 4.0", "label": "Keynote slide deck", "pages": [6, 9]},
+    {"id": "bob-deck", "commons": "2026-03 BOB conference digital sovereignty.pdf", "license": "CC BY-SA 4.0", "label": "Conference slide deck", "pages": [2, 9]},
+    {"id": "fda-infographic", "commons": "FDA’s Updated “Healthy” Claim Definition infographic.pdf", "license": "Public domain", "label": "Infographic", "pages": [1]},
+    {"id": "ch-report", "commons": "Wikimedia CH-Annual Report 2024-Overview.pdf", "license": "CC BY 4.0", "label": "Designed annual report", "pages": [16]},
+    {"id": "beach-map", "commons": "Huntington State Beach Map and Brochure.pdf", "license": "Public domain", "label": "Map and park brochure", "pages": [2]},
+    {"id": "irs-w4", "url": "https://www.irs.gov/pub/irs-pdf/fw4.pdf", "license": "Public domain", "label": "Form with fields and shaded boxes", "pages": [1]},
+    {"id": "nasa-deck", "url": "https://ntrs.nasa.gov/api/citations/20250003811/downloads/DataWorks%20Presentation%202025.pdf", "license": "US government work", "label": "NASA PowerPoint deck", "pages": [5, 8]},
+    {"id": "two-column-paper", "url": "https://arxiv.org/pdf/1512.03385", "license": "arXiv (shown for testing)", "label": "Two-column paper with plots", "pages": [4]}
+  ]
+}

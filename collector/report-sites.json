@@ -2,58 +2,58 @@
   "_comment": "Owner-editable. noDark: sites without their own dark theme. ownDark: hold-out sites WITH a native dark theme (test).",
   "noDark": [
     {
-      "url": "https://www.duolingo.com/",
-      "label": "Language learning (illustrations, bright colored buttons) · no dark theme"
-    },
-    {
       "url": "https://mailchimp.com/",
       "label": "Marketing platform (bold yellow brand, illustrations, colored sections) · no dark theme"
     },
     {
-      "url": "https://www.who.int/",
-      "label": "Health organization (colored sections, cards, photos) · no dark theme"
-    },
-    {
-      "url": "https://www.wwf.org.uk/",
-      "label": "Charity (colored sections, photos, badges) · no dark theme"
-    },
-    {
-      "url": "https://en.wikipedia.org/wiki/Firefox",
-      "label": "Encyclopedia · no dark theme for logged-out readers"
-    },
-    {
-      "url": "https://www.python.org/",
-      "label": "Programming language home page (colored sections, buttons) · no dark theme"
-    },
-    {
-      "url": "https://www.mozilla.org/en-US/",
-      "label": "Browser maker (illustrations, gradients) · no dark theme"
-    },
-    {
       "url": "https://stripe.com/",
       "label": "Payments company homepage (gradients, cards, illustrations) · no dark theme"
+    },
+    {
+      "url": "https://www.notion.com/",
+      "label": "Product page (illustrations, pastel cards) · no dark theme"
+    },
+    {
+      "url": "https://www.ikea.com/gb/en/",
+      "label": "Shop (photo grid, yellow and blue brand, price tags) · no dark theme"
+    },
+    {
+      "url": "https://www.coursera.org/",
+      "label": "Course marketplace (cards, banners, logos) · no dark theme"
+    },
+    {
+      "url": "https://www.smithsonianmag.com/",
+      "label": "Magazine (photo covers, serif headlines, thin rules) · no dark theme"
+    },
+    {
+      "url": "https://www.nps.gov/index.htm",
+      "label": "National parks (full-width photos, dark bars, icons) · no dark theme"
+    },
+    {
+      "url": "https://www.airbnb.com/",
+      "label": "Travel listings (photo cards, round buttons) · no dark theme"
+    },
+    {
+      "url": "https://www.allrecipes.com/",
+      "label": "Recipes (dense photo cards, colored labels) · no dark theme"
+    },
+    {
+      "url": "https://www.instructables.com/",
+      "label": "Maker community (colored icons, project cards) · no dark theme"
+    },
+    {
+      "url": "https://workspace.google.com/products/slides/",
+      "label": "Google product page (product mockups, gradients) · no dark theme"
     }
   ],
   "ownDark": [
     {
-      "url": "https://vuejs.org/guide/introduction.html",
-      "label": "JavaScript framework docs · has its own dark theme"
-    },
-    {
-      "url": "https://docs.djangoproject.com/en/6.1/intro/tutorial01/",
-      "label": "Python web framework docs · has its own dark theme"
-    },
-    {
-      "url": "https://www.joshwcomeau.com/css/interactive-guide-to-flexbox/",
-      "label": "Developer blog and tutorials · has its own dark theme"
-    },
-    {
-      "url": "https://scikit-learn.org/stable/getting_started.html",
-      "label": "Machine-learning library docs · has its own dark theme"
-    },
-    {
       "url": "https://tailwindcss.com/",
       "label": "CSS framework site (gradients, cards, code) · has its own dark theme"
+    },
+    {
+      "url": "https://www.sanity.io/",
+      "label": "Content platform (dense design) · has its own dark theme"
     }
   ]
 }

@@ -1,0 +1,147 @@
+{
+  "_comment": "Baseline (regression) set: pages whose dark theme was approved. Saved copies live in items/ (third-party content, git-ignored). An item is a regression when any limit below is passed. deltaE = CIEDE2000 (2-3 barely visible, 5+ clearly visible).",
+  "thresholds": {
+    "deltaE": 5,
+    "surfaceDeltaE": 3,
+    "pixelDeltaE": 3,
+    "surfaceMinArea": 0.02,
+    "textShare": 0.03,
+    "contrastMin": 4.5,
+    "contrastSlack": 0.05,
+    "pixelShare": 0.01
+  },
+  "items": [
+    {
+      "id": "docs.djangoproject.com_en-6.1-intro-tutorial01",
+      "type": "page",
+      "url": "https://docs.djangoproject.com/en/6.1/intro/tutorial01/",
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "en.wikipedia.org_wiki-firefox",
+      "type": "page",
+      "url": "https://en.wikipedia.org/wiki/Firefox",
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "scikit-learn.org_stable-getting_started.html",
+      "type": "page",
+      "url": "https://scikit-learn.org/stable/getting_started.html",
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "www.khanacademy.org",
+      "type": "page",
+      "url": "https://www.khanacademy.org/",
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "www.mozilla.org_en-us",
+      "type": "page",
+      "url": "https://www.mozilla.org/en-US/",
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "www.python.org",
+      "type": "page",
+      "url": "https://www.python.org/",
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "www.who.int",
+      "type": "page",
+      "url": "https://www.who.int/",
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "www.wwf.org.uk",
+      "type": "page",
+      "url": "https://www.wwf.org.uk/",
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "www.joshwcomeau.com_css-interactive-guide-to-flexbox",
+      "type": "page",
+      "url": "https://www.joshwcomeau.com/css/interactive-guide-to-flexbox/",
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "www.duolingo.com",
+      "type": "page",
+      "url": "https://www.duolingo.com/",
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "pdf-chart",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "pdf-image",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "pdf-text",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "pdf-slides-p2",
+      "type": "pdf",
+      "page": 2,
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "pdf-own01",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "pdf-own03",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "pdf-own04",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "pdf-own05",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "pdf-own06",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "pdf-own07",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "pdf-own08",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-13"
+    },
+    {
+      "id": "vuejs.org_guide-introduction.html",
+      "type": "page",
+      "url": "https://vuejs.org/guide/introduction.html",
+      "approved": "2026-12-13"
+    }
+  ]
+}

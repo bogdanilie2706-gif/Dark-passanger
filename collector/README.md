@@ -44,3 +44,14 @@ One JSONL row per (site, element, property bg|text|border|link) with light/dark 
 node report-shots.js [--only host,host] [--out out/report]
 ```
 `report-shots.js` reads `report-sites.json` (owner-editable: `noDark` = sites without their own dark theme, `ownDark` = hold-out sites with one; each entry `{url, label}`) and, in Firefox at 1280x800 (viewport shots), writes per site into `out/report/<host>/`: `light.png`, `baseline.png` (rule-based theme injected), `darkreader.png`, `dp.png` (real extension, second visit), and for `ownDark` also `real-dark.png`, plus `meta.json` (`applied`, `failed: {file: reason}`). Page loads are spaced >= 1.1 s per host and robots.txt is respected.
+
+## Baseline (regression) set
+
+```
+node baseline.js add https://example.org/ [--id name]   # offline copy (DOM without scripts + assets)
+node baseline.js add-pdf file.pdf --id name [--page N]
+node baseline.js approve [id,id] [--ext dir]            # record the current look as the approved one
+node baseline.js check [id,id] [--ext dir]              # compare with it; exit 1 on a regression
+```
+
+`eval/baseline/config.json` lists the items and the limits: texts may move by CIEDE2000 5, large surfaces and pixels by 3 (the formula understates differences between dark shades), no text may fall below 4.5:1, at most 1% of the pixels may change visibly. An item that differs is themed a second time in a fresh browser; only a difference that repeats is a regression. The saved copies (`eval/baseline/items/`) are third-party pages and stay local. `snapshot.js` makes the copies; `fetch-review-pdfs.mjs` downloads the public PDFs of `review-pdfs.json` for the report; `sheet.js` joins PNGs into one contact sheet.

@@ -41,3 +41,6 @@ eval/usage_per_task.csv
 eval/human_ratings/
 reports/
 collector/report.js
+# baseline set: saved third-party pages and their renders (config.json stays tracked)
+eval/baseline/items/
+eval/baseline/last.json
