@@ -427,6 +427,8 @@
     // Such popups fill in after load: look again a little later.
     const look = () => matchEmbedderScheme().catch(() => {});
     window.addEventListener('load', () => { look(); setTimeout(look, 1500); setTimeout(look, 4000); });
+    // The page may be themed later than that: its color-scheme then flips this frame to 'dark'.
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => { if (e.matches) setTimeout(look, 300); });
   }
 
   function start() {
