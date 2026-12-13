@@ -1,240 +1,346 @@
 {
-  "_comment": "4.49 broad quality sweep: sites outside the report set. issues: what looked wrong; fixedBy: task/commit or 'ok'.",
-  "batches": [
+ "_comment": "4.49 broad quality sweep: sites outside the report set. issues: what looked wrong; fixedBy: task/commit or 'ok'.",
+ "batches": [
+  {
+   "batch": 1,
+   "date": "2026-12-11",
+   "sites": [
     {
-      "batch": 1,
-      "date": "2026-12-11",
-      "sites": [
-        {
-          "url": "https://www.gov.uk/",
-          "issues": [
-            "ok (Dark Reader shot failed on this site; ours fine)"
-          ],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.theguardian.com/international",
-          "issues": [
-            "consent dialog only (no content visible); themed fine"
-          ],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.ox.ac.uk/",
-          "issues": [
-            "skipped: bot check (HTTP 403 challenge)"
-          ],
-          "fixedBy": "skipped"
-        },
-        {
-          "url": "https://news.ycombinator.com/",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.nasa.gov/",
-          "issues": [
-            "white hero heading and paragraph dimmed to gray over the photo",
-            "ext-check inherit FAIL (light grays mapped to one gray); visual fine"
-          ],
-          "fixedBy": "4.57"
-        },
-        {
-          "url": "https://www.notion.com/",
-          "issues": [
-            "black 'Get Notion free' button stays black on the dark page (same as Dark Reader); style, not a defect"
-          ],
-          "fixedBy": "ok (noted)"
-        },
-        {
-          "url": "https://commission.europa.eu/index_en",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.w3.org/",
-          "issues": [
-            "W3C logo's #002a56 ring lettering vanished on the dark page (blue mark only)"
-          ],
-          "fixedBy": "4.58 (very dark colored ink counts as dark: recolored copy)"
-        },
-        {
-          "url": "https://unibuc.ro/",
-          "issues": [
-            "first theme 7-14 s after load on this machine (slow page)"
-          ],
-          "fixedBy": "ok (visual fine; slow machine)"
-        },
-        {
-          "url": "https://www.ikea.com/gb/en/",
-          "issues": [
-            "white headline over a sofa photo mapped to gray rgb(177,178,179): less contrast than the original"
-          ],
-          "fixedBy": "4.57 (white-ish text over big media keeps its color + halo)"
-        }
-      ],
-      "notes": "mailchimp (report set) recheck: Google one-tap is a cross-origin iframe and stays light (cannot be themed)"
+     "url": "https://www.gov.uk/",
+     "issues": [
+      "ok (Dark Reader shot failed on this site; ours fine)"
+     ],
+     "fixedBy": "ok"
     },
     {
-      "batch": 2,
-      "date": "2026-12-11",
-      "sites": [
-        {
-          "url": "https://www.mit.edu/",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://data.gov/",
-          "issues": [
-            "hero icon cluster (background SVG at 35% size) dropped as a 'texture behind text'",
-            "washed-out near-white cover photo behind the tiles stays a white band"
-          ],
-          "fixedBy": "4.59 (illustration kept); band -> 4.60 (open)"
-        },
-        {
-          "url": "https://archlinux.org/",
-          "issues": [
-            "Dark Reader failed on this site; ours fine"
-          ],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.npr.org/",
-          "issues": [
-            "consent iframe stays light (cross-origin)"
-          ],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.coursera.org/",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.ted.com/",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.europarl.europa.eu/portal/en",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.edx.org/",
-          "issues": [
-            "dark headline on its light hero photo turned light gray with a halo: hard to read"
-          ],
-          "fixedBy": "4.59"
-        }
-      ]
+     "url": "https://www.theguardian.com/international",
+     "issues": [
+      "consent dialog only (no content visible); themed fine"
+     ],
+     "fixedBy": "ok"
     },
     {
-      "batch": 3,
-      "date": "2026-12-11",
-      "sites": [
-        {
-          "url": "https://www.un.org/en/",
-          "issues": [
-            "\"United Nations\" wordmark (CSS background-image SVG on the home link) stayed black on the dark page"
-          ],
-          "fixedBy": "4.61"
-        },
-        {
-          "url": "https://www.bbc.com/",
-          "issues": [
-            "consent dialog BBC blocks dark on the dark dialog (minor)"
-          ],
-          "fixedBy": "noted"
-        },
-        {
-          "url": "https://www.nps.gov/index.htm",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.weather.gov/",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.allrecipes.com/",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.smithsonianmag.com/",
-          "issues": [
-            "bot check"
-          ],
-          "fixedBy": "skipped"
-        },
-        {
-          "url": "https://www.loc.gov/",
-          "issues": [
-            "bot check"
-          ],
-          "fixedBy": "skipped"
-        },
-        {
-          "url": "https://www.craigslist.org/about/sites",
-          "issues": [
-            "bot check"
-          ],
-          "fixedBy": "skipped"
-        }
-      ]
+     "url": "https://www.ox.ac.uk/",
+     "issues": [
+      "skipped: bot check (HTTP 403 challenge)"
+     ],
+     "fixedBy": "skipped"
     },
     {
-      "batch": 4,
-      "date": "2026-12-11",
-      "sites": [
-        {
-          "url": "https://www.gutenberg.org/",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.rspb.org.uk/",
-          "issues": [
-            "top nav links (Angular, var() color) never themed: dark teal on the dark header"
-          ],
-          "fixedBy": "4.62"
-        },
-        {
-          "url": "https://www.nationalgeographic.com/",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.cdc.gov/",
-          "issues": [
-            "hero carousel slide differs between shots"
-          ],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.bl.uk/",
-          "issues": [],
-          "fixedBy": "ok"
-        },
-        {
-          "url": "https://www.hackaday.com/",
-          "issues": [],
-          "fixedBy": "skipped (already dark)"
-        },
-        {
-          "url": "https://www.instructables.com/",
-          "issues": [],
-          "fixedBy": "ok (baseline mapping)"
-        },
-        {
-          "url": "https://www.redcross.org/",
-          "issues": [],
-          "fixedBy": "ok"
-        }
-      ]
+     "url": "https://news.ycombinator.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.nasa.gov/",
+     "issues": [
+      "white hero heading and paragraph dimmed to gray over the photo",
+      "ext-check inherit FAIL (light grays mapped to one gray); visual fine"
+     ],
+     "fixedBy": "4.57"
+    },
+    {
+     "url": "https://www.notion.com/",
+     "issues": [
+      "black 'Get Notion free' button stays black on the dark page (same as Dark Reader); style, not a defect"
+     ],
+     "fixedBy": "ok (noted)"
+    },
+    {
+     "url": "https://commission.europa.eu/index_en",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.w3.org/",
+     "issues": [
+      "W3C logo's #002a56 ring lettering vanished on the dark page (blue mark only)"
+     ],
+     "fixedBy": "4.58 (very dark colored ink counts as dark: recolored copy)"
+    },
+    {
+     "url": "https://unibuc.ro/",
+     "issues": [
+      "first theme 7-14 s after load on this machine (slow page)"
+     ],
+     "fixedBy": "ok (visual fine; slow machine)"
+    },
+    {
+     "url": "https://www.ikea.com/gb/en/",
+     "issues": [
+      "white headline over a sofa photo mapped to gray rgb(177,178,179): less contrast than the original"
+     ],
+     "fixedBy": "4.57 (white-ish text over big media keeps its color + halo)"
     }
-  ]
+   ],
+   "notes": "mailchimp (report set) recheck: Google one-tap is a cross-origin iframe and stays light (cannot be themed)"
+  },
+  {
+   "batch": 2,
+   "date": "2026-12-11",
+   "sites": [
+    {
+     "url": "https://www.mit.edu/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://data.gov/",
+     "issues": [
+      "hero icon cluster (background SVG at 35% size) dropped as a 'texture behind text'",
+      "washed-out near-white cover photo behind the tiles stays a white band"
+     ],
+     "fixedBy": "4.59 (illustration kept); band -> 4.60 (open)"
+    },
+    {
+     "url": "https://archlinux.org/",
+     "issues": [
+      "Dark Reader failed on this site; ours fine"
+     ],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.npr.org/",
+     "issues": [
+      "consent iframe stays light (cross-origin)"
+     ],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.coursera.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.ted.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.europarl.europa.eu/portal/en",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.edx.org/",
+     "issues": [
+      "dark headline on its light hero photo turned light gray with a halo: hard to read"
+     ],
+     "fixedBy": "4.59"
+    }
+   ]
+  },
+  {
+   "batch": 3,
+   "date": "2026-12-11",
+   "sites": [
+    {
+     "url": "https://www.un.org/en/",
+     "issues": [
+      "\"United Nations\" wordmark (CSS background-image SVG on the home link) stayed black on the dark page"
+     ],
+     "fixedBy": "4.61"
+    },
+    {
+     "url": "https://www.bbc.com/",
+     "issues": [
+      "consent dialog BBC blocks dark on the dark dialog (minor)"
+     ],
+     "fixedBy": "noted"
+    },
+    {
+     "url": "https://www.nps.gov/index.htm",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.weather.gov/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.allrecipes.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.smithsonianmag.com/",
+     "issues": [
+      "bot check"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.loc.gov/",
+     "issues": [
+      "bot check"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.craigslist.org/about/sites",
+     "issues": [
+      "bot check"
+     ],
+     "fixedBy": "skipped"
+    }
+   ]
+  },
+  {
+   "batch": 4,
+   "date": "2026-12-11",
+   "sites": [
+    {
+     "url": "https://www.gutenberg.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.rspb.org.uk/",
+     "issues": [
+      "top nav links (Angular, var() color) never themed: dark teal on the dark header"
+     ],
+     "fixedBy": "4.62"
+    },
+    {
+     "url": "https://www.nationalgeographic.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.cdc.gov/",
+     "issues": [
+      "hero carousel slide differs between shots"
+     ],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.bl.uk/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.hackaday.com/",
+     "issues": [],
+     "fixedBy": "skipped (already dark)"
+    },
+    {
+     "url": "https://www.instructables.com/",
+     "issues": [],
+     "fixedBy": "ok (baseline mapping)"
+    },
+    {
+     "url": "https://www.redcross.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    }
+   ]
+  },
+  {
+   "batch": 5,
+   "date": "2026-12-11",
+   "notes": "owner list part 1. Skipped (bot check page, not retried): imdb.com, paypal.com, tripadvisor.com",
+   "sites": [
+    {
+     "url": "https://www.amazon.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.ebay.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.pinterest.com/ideas/",
+     "issues": [
+      "page dimmed by Pinterest's own sign-up backdrop (same on the light page)"
+     ],
+     "fixedBy": "ok (site)"
+    },
+    {
+     "url": "https://www.nytimes.com/",
+     "issues": [
+      "slow load (45 s timeout), empty ad slots"
+     ],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.hotels.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.airbnb.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.walmart.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    }
+   ]
+  },
+  {
+   "batch": 6,
+   "date": "2026-12-11",
+   "notes": "owner list part 2; Google Docs/Sheets/Slides via the public workspace.google.com product pages (no editor, no login)",
+   "sites": [
+    {
+     "url": "https://www.etsy.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.aliexpress.com/",
+     "issues": [
+      "wordmark (CSS background on the logo link) stayed black: cached visits never ran the background-logo scan"
+     ],
+     "fixedBy": "4.65 (56d9238)"
+    },
+    {
+     "url": "https://www.udemy.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.goodreads.com/",
+     "issues": [
+      "'Meet your next favorite book.' headline is a 446x116 cross-origin text PNG, brown on the dark page; over the 200x200 fetch limit (6.10b)"
+     ],
+     "fixedBy": "open: Q10"
+    },
+    {
+     "url": "https://workspace.google.com/products/docs/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://workspace.google.com/products/sheets/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://workspace.google.com/products/slides/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://scikit-learn.org/stable/getting_started.html",
+     "issues": [
+      "probabl sponsor logo: light lettering on the site's white img chip"
+     ],
+     "fixedBy": "4.64 (f0d7c58)"
+    },
+    {
+     "url": "https://www.paulgraham.com/articles.html",
+     "issues": [
+      "title GIF on opaque white stays a white band (CDN without CORS)"
+     ],
+     "fixedBy": "4.63 partly; rest Q10"
+    }
+   ]
+  }
+ ]
 }
