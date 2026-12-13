@@ -405,6 +405,30 @@
     window.addEventListener('load', recheck);
   }
 
+  // 4.71: a frame with its own dark style (Google's sign-in popup on mailchimp.com) turns dark
+  // inside our dark page, but when its root declares no color-scheme Firefox paints an opaque white
+  // canvas behind its see-through parts. Declaring 'dark' there keeps them see-through. Only when the
+  // page around it is themed by us: with a dark system theme, frames on light pages match 'dark' too.
+  async function matchEmbedderScheme() {
+    const root = document.documentElement;
+    const dark = window.matchMedia('(prefers-color-scheme: dark)');
+    const clear = (el) => /^(transparent|rgba\(.*, 0\))$/.test(getComputedStyle(el).backgroundColor);
+    if (!root || !document.body || root.hasAttribute('data-dp-applied') || !dark.matches) return;
+    if (getComputedStyle(root).colorScheme !== 'normal' || !clear(root) || !clear(document.body)) return;
+    if (!DPDetect.hasDarkSchemeSupport(document).supported) return;
+    if (!(await browser.runtime.sendMessage({ type: 'dp-page-themed' }))) return;
+    root.style.setProperty('color-scheme', 'dark', 'important');
+    dark.addEventListener('change', () => root.style.removeProperty('color-scheme'), { once: true });
+  }
+  if (isTop) {
+    browser.runtime.onMessage.addListener((msg) => (msg && msg.type === 'dp-page-themed'
+      ? Promise.resolve(document.documentElement.hasAttribute('data-dp-applied')) : undefined));
+  } else {
+    // Such popups fill in after load: look again a little later.
+    const look = () => matchEmbedderScheme().catch(() => {});
+    window.addEventListener('load', () => { look(); setTimeout(look, 1500); setTimeout(look, 4000); });
+  }
+
   function start() {
     // Anti-flash first, synchronously: storage answers only after the first paint on fast pages.
     // 6.10d: nothing may leave the blanket behind (sandboxed/srcdoc frames, storage errors).
