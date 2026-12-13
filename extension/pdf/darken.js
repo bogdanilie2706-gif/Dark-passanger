@@ -50,16 +50,21 @@
    * them. Hue is always kept; chroma too unless out of gamut.
    */
   const FULL_CHROMA = 0.1; // chroma from which a color counts as fully saturated
+  const TINT_CHROMA = 0.04; // up to here it is a tinted neutral (a pale blue slide, navy ink): inverted (7.20)
   const ACCENT_MIN_L = 0.62;
   const ACCENT_MAX_L = 0.85;
   // `paper` (optional OKLab [L, a, b]): what white paper becomes on this page, e.g. the tone of the
   // page's own dark panels (7.10); neutrals then take its tint in proportion to how light they were.
+  const accentWeight = (A, B) => Math.min(1, Math.max(0, (Math.hypot(A, B) - TINT_CHROMA) / (FULL_CHROMA - TINT_CHROMA)));
+  // Next to designed dark panels with white text, gray headings get closer to white (7.20); the
+  // lightest grays (fills, hairlines) keep the plain inversion.
+  const liftInk = (x) => (x <= 0.12 ? x : 0.12 + 0.88 * Math.pow((x - 0.12) / 0.88, 0.55));
   function mapColor(r, g, b, paper) {
     let [L, A, B] = rgbToOklab(r, g, b);
     const Lc = Math.min(1, Math.max(0, L));
     const pageL = paper ? paper[0] : PAGE_L;
-    const inv = pageL + (INK_L - pageL) * (1 - Lc);
-    const w = Math.min(1, Math.hypot(A, B) / FULL_CHROMA);
+    const inv = pageL + (INK_L - pageL) * (paper ? liftInk(1 - Lc) : 1 - Lc);
+    const w = accentWeight(A, B);
     if (paper) {
       A += (1 - w) * Lc * paper[1];
       B += (1 - w) * Lc * paper[2];
@@ -240,6 +245,22 @@
     const L = fill.reduce((s, l) => s + l[0], 0) / fill.length;
     const C = fill.reduce((s, l) => s + Math.hypot(l[1], l[2]), 0) / fill.length;
     if (L < 0.4 || L > 0.8 || C < 0.08) return false;
+    // The box is the panel itself, not just the bounds of an arrow crossing one (7.20): its edges
+    // have the panel color.
+    const A = fill.reduce((q, l) => q + l[1], 0) / fill.length;
+    const B = fill.reduce((q, l) => q + l[2], 0) / fill.length;
+    let same = 0;
+    const steps = 20;
+    for (let k = 0; k < steps; k++) {
+      const x = x0 + 2 + Math.round(((x1 - x0 - 5) * (k + 0.5)) / steps);
+      const y = y0 + 2 + Math.round(((y1 - y0 - 5) * (k + 0.5)) / steps);
+      for (const [px, py] of [[x, y0 + 2], [x, y1 - 3], [x0 + 2, y], [x1 - 3, y]]) {
+        const i = (py * w + px) * 4;
+        const o = rgbToOklab(data[i], data[i + 1], data[i + 2]);
+        if (Math.hypot(o[0] - L, o[1] - A, o[2] - B) < 0.06) same++;
+      }
+    }
+    if (same < 0.75 * 4 * steps) return false;
     const light = labs.filter((l) => l[0] >= 0.85 && Math.hypot(l[1], l[2]) < 0.04).length / labs.length;
     return light >= 0.005 && light <= 0.4;
   }
@@ -296,9 +317,10 @@
    * the Java logo and a diagram stayed white boxes.) Border mostly near-white, few distinct colors.
    * Such images are darkened like the page: the white becomes the dark page, colors keep their hue.
    */
-  const FLAT_EDGE_WHITE = 0.9;
+  const FLAT_EDGE_WHITE = 0.75; // slide images often run under a title or another logo (7.20)
   const FLAT_TOP_BINS = 8;
   const FLAT_TOP_SHARE = 0.85;
+  const FLAT_SMOOTH_SHARE = 0.6; // or: most colored samples equal their neighbors (a drawing with many flat colors, 7.20)
   function isFlatGraphic(data, w, h, box) {
     const x0 = Math.max(0, Math.floor(box[0]));
     const y0 = Math.max(0, Math.floor(box[1]));
@@ -317,10 +339,17 @@
         if (white((py * w + px) * 4)) edgeWhite++;
       }
     }
-    if (edgeWhite / edge < FLAT_EDGE_WHITE) return false;
+    const whiteEdge = edgeWhite / edge;
     // A few flat colors (plus JPEG noise and anti-aliased edges) cover almost every sample.
     const bins = new Map();
     let n = 0;
+    let colored = 0;
+    let smooth = 0; // colored samples equal to both next neighbors
+    let half = 0; // ... to at least one
+    let whites = 0;
+    let whiteSmooth = 0;
+    let sumL = 0;
+    const near = (i, j) => Math.abs(data[i] - data[j]) <= 2 && Math.abs(data[i + 1] - data[j + 1]) <= 2 && Math.abs(data[i + 2] - data[j + 2]) <= 2;
     const sx = Math.max(1, Math.floor((x1 - x0) / 48));
     const sy = Math.max(1, Math.floor((y1 - y0) / 48));
     for (let y = y0; y < y1; y += sy) {
@@ -329,14 +358,101 @@
         const k = ((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4);
         bins.set(k, (bins.get(k) || 0) + 1);
         n++;
+        sumL += data[i] * 0.3 + data[i + 1] * 0.6 + data[i + 2] * 0.1;
+        const h1 = x + 1 >= x1 || near(i, i + 4);
+        const v1 = y + 1 >= y1 || near(i, i + w * 4);
+        if (white(i)) {
+          whites++;
+          if (h1 && v1) whiteSmooth++;
+        } else {
+          colored++;
+          if (h1 && v1) smooth++;
+          if (h1 || v1) half++;
+        }
       }
     }
     const top = [...bins.values()].sort((a, b) => b - a).slice(0, FLAT_TOP_BINS).reduce((a, b) => a + b, 0);
-    return n > 0 && top / n >= FLAT_TOP_SHARE;
+    if (!n) return false;
+    const topShare = top / n;
+    // Thin lines on see-through paper (a slide's connector arrows): what shows is the slide itself.
+    if (topShare >= FLAT_TOP_SHARE && (smooth + whiteSmooth) / n >= 0.8 && sumL / n > 110) return true;
+    if (whiteEdge < FLAT_EDGE_WHITE) return false;
+    if (topShare >= FLAT_TOP_SHARE || smooth >= FLAT_SMOOTH_SHARE * colored) return true;
+    // Detailed diagrams on white: mostly paper, the rest partly flat or few colors.
+    const paperShare = whites / n;
+    return whiteEdge >= 0.9 && ((paperShare >= 0.6 && half >= 0.5 * colored) || (paperShare >= 0.75 && topShare >= 0.8));
+  }
+
+  /**
+   * Ink on a colored shape (black labels on a pastel circle, 7.20): the shape keeps its light color,
+   * so its dark ink must stay dark too. Marks CELL-px cells whose surroundings (5x5 cells) are
+   * mostly accent color and hardly any paper; `l` is the mean accent lightness there.
+   */
+  const CELL = 8;
+  function accentCells(data, w, h) {
+    const cw = Math.ceil(w / CELL);
+    const ch = Math.ceil(h / CELL);
+    const n = new Uint16Array(cw * ch);
+    const acc = new Uint16Array(cw * ch);
+    const pap = new Uint16Array(cw * ch);
+    const ink = new Uint16Array(cw * ch);
+    const sumL = new Float32Array(cw * ch);
+    const sumA = new Float32Array(cw * ch);
+    const sumB = new Float32Array(cw * ch);
+    let total = 0;
+    for (let y = 1; y < h; y += 2) {
+      for (let x = 1; x < w; x += 2) {
+        const i = (y * w + x) * 4;
+        const c = Math.floor(y / CELL) * cw + Math.floor(x / CELL);
+        n[c]++;
+        const hi = Math.max(data[i], data[i + 1], data[i + 2]);
+        if (hi < 100) { ink[c]++; continue; }
+        if (hi - Math.min(data[i], data[i + 1], data[i + 2]) < 20) { pap[c]++; continue; }
+        const o = rgbToOklab(data[i], data[i + 1], data[i + 2]);
+        // Colored and still light after the mapping (see mapColor): its labels must be dark.
+        const aw = accentWeight(o[1], o[2]);
+        const after = (1 - aw) * (PAGE_L + (INK_L - PAGE_L) * (1 - Math.min(1, o[0]))) + aw * Math.min(ACCENT_MAX_L, Math.max(ACCENT_MIN_L, o[0]));
+        if (aw > 0.3 && o[0] >= 0.42 && after >= 0.55) { acc[c]++; sumL[c] += o[0]; sumA[c] += o[1]; sumB[c] += o[2]; total++; } else if (o[0] > 0.85) pap[c]++;
+      }
+    }
+    if (total < 50) return null;
+    const out = new Float32Array(cw * ch);
+    const outA = new Float32Array(cw * ch);
+    const outB = new Float32Array(cw * ch);
+    for (let cy = 0; cy < ch; cy++) {
+      for (let cx = 0; cx < cw; cx++) {
+        let a = 0, p = 0, t = 0, l = 0, k = 0, ma = 0, mb = 0;
+        for (let yy = Math.max(0, cy - 2); yy <= Math.min(ch - 1, cy + 2); yy++) {
+          for (let xx = Math.max(0, cx - 2); xx <= Math.min(cw - 1, cx + 2); xx++) {
+            const c = yy * cw + xx;
+            a += acc[c]; p += pap[c]; t += n[c]; l += sumL[c]; k += ink[c]; ma += sumA[c]; mb += sumB[c];
+          }
+        }
+        if (k && a >= 0.15 * t && a >= 4 * p) {
+          const c = cy * cw + cx;
+          out[c] = l / a;
+          outA[c] = ma / a;
+          outB[c] = mb / a;
+        }
+      }
+    }
+    return { cw, l: out, a: outA, b: outB };
+  }
+
+  // Dark ink or its soft edge; not a neighboring colored shape or a light gray box.
+  function isInk(o, accentL, accentA, accentB, flat) {
+    if (o[0] >= accentL - 0.03) return false;
+    const w = accentWeight(o[1], o[2]);
+    return w < 0.95 ? w >= 0.3 || o[0] <= 0.6
+      : o[0] >= ACCENT_MIN_L || (!flat() && (o[1] * accentA + o[2] * accentB) >= 0.97 * Math.hypot(o[1], o[2]) * Math.hypot(accentA, accentB)); // same hue, not a flat fill: a soft edge
   }
 
   function darkenPixels(data, w, h, skip = [], paper) {
     const cache = new Map();
+    const cells = accentCells(data, w, h);
+    const src = cells ? data.slice() : null; // the page before mapping, to look at neighbors
+    const alike = (i, j) => Math.abs(src[i] - src[j]) + Math.abs(src[i + 1] - src[j + 1]) + Math.abs(src[i + 2] - src[j + 2]) <= 24;
+    const flatAt = (x, y, i) => (x < 1 || alike(i, i - 4)) && (x + 1 >= w || alike(i, i + 4)) && (y < 1 || alike(i, i - w * 4)) && (y + 1 >= h || alike(i, i + w * 4));
     const boxes = skip.map((r) => [Math.max(0, Math.floor(r[0])), Math.max(0, Math.floor(r[1])), Math.min(w, Math.ceil(r[2])), Math.min(h, Math.ceil(r[3]))])
       .filter((r) => r[2] > r[0] && r[3] > r[1]);
     for (let y = 0; y < h; y++) {
@@ -345,6 +461,10 @@
         if (rowBoxes.length && rowBoxes.some((b) => x >= b[0] && x < b[2])) continue;
         const i = (y * w + x) * 4;
         const key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+        const cell = cells ? Math.floor(y / CELL) * cells.cw + Math.floor(x / CELL) : 0;
+        const accentL = cells ? cells.l[cell] : 0;
+        // Darker than the shape under it: its ink (and the ink's soft edges), kept as designed.
+        if (accentL && isInk(rgbToOklab(data[i], data[i + 1], data[i + 2]), accentL, cells.a[cell], cells.b[cell], () => flatAt(x, y, i))) continue;
         let out = cache.get(key);
         if (!out) {
           out = mapColor(data[i], data[i + 1], data[i + 2], paper);
@@ -358,7 +478,31 @@
     return cache.size;
   }
 
-  const api = { PAGE_L, INK_L, mapColor, imageRects, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
+  /**
+   * The paper tone of a page whose design has dark panels or dark slides: their hue, never lighter
+   * than TONE_MAX_L so light slides look like the dark ones (7.20). `lab`: their mean color.
+   */
+  const TONE_MAX_L = 0.22;
+  function paperTone(lab) {
+    const L = Math.min(TONE_MAX_L, Math.max(PAGE_L - 0.05, lab[0]));
+    const k = Math.min(1, L / Math.max(0.01, lab[0])); // less colorful when darkened
+    return [L, lab[1] * k, lab[2] * k];
+  }
+
+  /** Mean OKLab of the pixels darker than `maxL` (a dark slide's background without its text). */
+  function darkLab(data, w, h, maxL) {
+    const sum = [0, 0, 0];
+    let n = 0;
+    for (let i = 0; i < w * h * 4; i += 4) {
+      const o = rgbToOklab(data[i], data[i + 1], data[i + 2]);
+      if (o[0] >= maxL) continue;
+      sum[0] += o[0]; sum[1] += o[1]; sum[2] += o[2];
+      n++;
+    }
+    return n ? sum.map((v) => v / n) : [0, 0, 0];
+  }
+
+  const api = { PAGE_L, INK_L, TONE_MAX_L, darkLab, paperTone, mapColor, imageRects, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPPdfDark = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -270,11 +270,62 @@ async function darken(page, viewport, ratio, id) {
     textPanels++;
   }
   root.dataset.textPanels = textPanels;
-  const paper = toneW ? [Math.min(0.32, Math.max(DPPdfDark.PAGE_L - 0.05, tone[0] / toneW)), tone[1] / toneW, tone[2] / toneW] : undefined;
+  let paper;
+  if (toneW) paper = DPPdfDark.paperTone(tone.map((v) => v / toneW));
+  else {
+    const deck = await deckTone();
+    if (id !== state.renderId) return false;
+    if (deck) paper = DPPdfDark.paperTone(deck);
+  }
+  root.dataset.paper = paper ? paper.map((v) => v.toFixed(3)).join(',') : '';
   DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip, paper);
   ctx.putImageData(img, 0, 0);
   root.dataset.images = skip.length;
   return true;
+}
+
+// Light slides take the background tone of the deck's own dark slides (7.20). Looks at up to
+// DECK_SAMPLE landscape pages once per document, as small thumbnails. Resolves to an OKLab color or null.
+const DECK_SAMPLE = 6;
+const DECK_THUMB = 160; // px wide
+const DECK_FILL_AREA = 0.6; // of the page: a slide background
+function deckTone() {
+  if (!state.deck) state.deck = findDeckTone().catch(() => null);
+  return state.deck;
+}
+async function findDeckTone() {
+  const total = state.pdf.numPages;
+  if (total < 2) return null;
+  const count = Math.min(DECK_SAMPLE, total);
+  const pages = [...new Set(Array.from({ length: count }, (_, i) => 1 + Math.round((i * (total - 1)) / (count - 1))))];
+  const sum = [0, 0, 0];
+  let found = 0;
+  for (const n of pages) {
+    const page = await state.pdf.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    if (base.width <= base.height) return null; // a document, not slides
+    const ops = await page.getOperatorList();
+    const t = base.transform;
+    const big = [...DPPdfDark.fillRects(ops, pdfjsLib.OPS), ...DPPdfDark.shadingRects(ops, pdfjsLib.OPS)].some((r) => {
+      const w = Math.min(base.width, Math.abs((r[2] - r[0]) * t[0] + (r[3] - r[1]) * t[2]));
+      const h = Math.min(base.height, Math.abs((r[2] - r[0]) * t[1] + (r[3] - r[1]) * t[3]));
+      return w * h >= DECK_FILL_AREA * base.width * base.height;
+    });
+    if (!big) continue;
+    const viewport = page.getViewport({ scale: DECK_THUMB / base.width });
+    const c = document.createElement('canvas');
+    c.width = Math.floor(viewport.width);
+    c.height = Math.floor(viewport.height);
+    const cx = c.getContext('2d', { willReadFrequently: true });
+    await page.render({ canvas: c, canvasContext: cx, viewport }).promise;
+    const data = cx.getImageData(0, 0, c.width, c.height).data;
+    const box = [0, 0, c.width, c.height];
+    if (DPPdfDark.darkShare(data, c.width, c.height, box, SHADING_DARK_L) < 0.6) continue;
+    const lab = DPPdfDark.darkLab(data, c.width, c.height, SHADING_DARK_L);
+    for (let i = 0; i < 3; i++) sum[i] += lab[i];
+    found++;
+  }
+  return found ? sum.map((v) => v / found) : null;
 }
 
 function applyMode() {

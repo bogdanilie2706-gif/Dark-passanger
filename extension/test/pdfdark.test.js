@@ -125,3 +125,33 @@ test('isLightTextPanel: a saturated mid-tone panel with white text, not one with
   assert.equal(D.isLightTextPanel(make([255, 255, 255], [0, 0, 0]), w, h, [0, 0, w, h]), false);
   assert.equal(D.isLightTextPanel(make([200, 200, 200], [255, 255, 255]), w, h, [0, 0, w, h]), false); // gray, not designed color
 });
+
+test('mapColor: pale tints and navy ink are neutrals: the slide goes dark, the title light (7.20)', () => {
+  const L = (c) => M.rgbToOklab(c)[0];
+  const page = D.mapColor(242, 244, 255);
+  assert.ok(L(page) <= 0.24, `${page}`);
+  const title = D.mapColor(26, 26, 51);
+  assert.ok(M.contrast(title, page) >= 7, `${title} on ${page}`);
+});
+
+test('darkenPixels: dark ink on a colored shape stays dark, ink on paper turns light (7.20)', () => {
+  const w = 160, h = 80;
+  const data = new Uint8ClampedArray(w * h * 4).fill(255);
+  const put = (x, y, c) => data.set([...c, 255], (y * w + x) * 4);
+  for (let y = 0; y < h; y++) for (let x = 80; x < w; x++) put(x, y, [240, 150, 150]);
+  for (let y = 36; y < 44; y++) for (const x0 of [30, 118]) for (let x = x0; x < x0 + 3; x++) put(x, y, [0, 0, 0]);
+  D.darkenPixels(data, w, h);
+  const at = (x, y) => Array.from(data.slice((y * w + x) * 4, (y * w + x) * 4 + 3));
+  assert.ok(M.contrast(at(31, 40), at(20, 40)) >= 7, 'ink on paper');
+  assert.deepStrictEqual(at(119, 40), [0, 0, 0]);
+  assert.ok(M.contrast(at(119, 40), at(140, 40)) >= 4.5, 'ink on the shape');
+});
+
+test('paperTone: the hue of the dark slides, never lighter than L 0.22 (7.20)', () => {
+  const t = D.paperTone([0.3, 0.0, -0.12]);
+  assert.ok(t[0] <= 0.22 && t[2] < -0.05 && t[2] > -0.12, String(t));
+  const slide = D.mapColor(255, 255, 255, t);
+  assert.ok(M.rgbToOklab(slide)[0] <= 0.23 && slide[2] > slide[0], String(slide));
+  const heading = D.mapColor(130, 130, 130, t);
+  assert.ok(M.contrast(heading, slide) >= 4.5, `${heading} on ${slide}`);
+});
