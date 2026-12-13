@@ -315,3 +315,11 @@ test('siteTint: tinted dark text grays give a hue; neutral or colored text gives
   assert.equal(T.siteTint([t([0, 0, 0, 1]), t([51, 51, 51, 1]), t([3, 7, 18, 1])]), null);
   assert.equal(T.siteTint([t([12, 60, 38, 1]), t([12, 60, 38, 1])]), null); // dark green text is a color, not a gray
 });
+
+test('siteNearBlack: a tinted near-black ink is found; neutral black or a lighter slate is not (4.70)', () => {
+  const t = (light) => ({ prop: 'text', light, ctx: ctx({ hasText: true }) });
+  const ink = T.siteNearBlack([t([3, 7, 18, 1]), t([75, 85, 99, 1]), t([17, 24, 39, 1])]);
+  assert.ok(ink && ink[0] < 0.2 && ink[2] < -0.015, JSON.stringify(ink));
+  assert.equal(T.siteNearBlack([t([0, 0, 0, 1]), t([51, 51, 51, 1])]), null);
+  assert.equal(T.siteNearBlack([t([33, 53, 71, 1]), t([33, 53, 71, 1])]), null);
+});
