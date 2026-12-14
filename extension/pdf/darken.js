@@ -868,7 +868,162 @@
     return n ? sum.map((v) => v / n) : [0, 0, 0];
   }
 
-  const api = { PAGE_L, INK_L, TONE_MAX_L, darkLab, paperTone, mapColor, imageRects, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
+  /**
+   * The background of a designed dark panel or slide as a small grid of colors, without what is drawn
+   * on it, plus the color of its ink (7.24): light panels of the same page are painted with it.
+   * `rect`: [x0, y0, x1, y1] in pixels. Null when too little background shows.
+   */
+  const GRID_W = 24;
+  const GRID_H = 14;
+  function panelBackground(data, w, h, rect) {
+    const x0 = Math.max(0, Math.ceil(rect[0]) + 1);
+    const y0 = Math.max(0, Math.ceil(rect[1]) + 1);
+    const x1 = Math.min(w, Math.floor(rect[2]) - 1);
+    const y1 = Math.min(h, Math.floor(rect[3]) - 1);
+    if (x1 - x0 < GRID_W || y1 - y0 < GRID_H) return null;
+    const cells = [];
+    const median = (list) => list.sort((a, b) => a - b)[list.length >> 1];
+    const lights = new Uint32Array(256);
+    let n = 0;
+    for (let gy = 0; gy < GRID_H; gy++) {
+      for (let gx = 0; gx < GRID_W; gx++) {
+        const ch = [[], [], []];
+        let all = 0;
+        for (let y = Math.floor(y0 + (gy * (y1 - y0)) / GRID_H); y < y0 + ((gy + 1) * (y1 - y0)) / GRID_H; y++) {
+          for (let x = Math.floor(x0 + (gx * (x1 - x0)) / GRID_W); x < x0 + ((gx + 1) * (x1 - x0)) / GRID_W; x++) {
+            const i = (y * w + x) * 4;
+            const hi = Math.max(data[i], data[i + 1], data[i + 2]);
+            all++;
+            n++;
+            lights[hi]++;
+            if (hi < 110) for (let k = 0; k < 3; k++) ch[k].push(data[i + k]);
+          }
+        }
+        cells.push(ch[0].length >= 0.25 * all && ch[0].length ? ch.map(median) : null);
+      }
+    }
+    if (cells.filter(Boolean).length < 0.5 * cells.length) return null;
+    // Cells hidden under big letters take the mean of their known neighbors.
+    for (let round = 0; cells.some((c) => !c) && round < GRID_W; round++) {
+      const known = cells.slice();
+      for (let c = 0; c < cells.length; c++) {
+        if (known[c]) continue;
+        const gx = c % GRID_W;
+        const near = [gx && known[c - 1], gx + 1 < GRID_W && known[c + 1], known[c - GRID_W], known[c + GRID_W]].filter(Boolean);
+        if (near.length) cells[c] = [0, 1, 2].map((k) => near.reduce((t, v) => t + v[k], 0) / near.length);
+      }
+    }
+    // Smooth once: medians step by whole color values.
+    const grid = cells.map((c, at) => {
+      const gx = at % GRID_W;
+      const near = [c, c, gx && cells[at - 1], gx + 1 < GRID_W && cells[at + 1], cells[at - GRID_W], cells[at + GRID_W]].filter(Boolean);
+      return [0, 1, 2].map((k) => near.reduce((t, v) => t + v[k], 0) / near.length);
+    });
+    let ink = 255;
+    for (let seen = 0; ink > 200; ink--) { seen += lights[ink]; if (seen >= 0.005 * n) break; }
+    return { grid, ink: Math.max(225, ink) };
+  }
+
+  /**
+   * Light panels stacked with the designed dark ones (a folded guide: dark, white, dark, ...): the
+   * gaps between them in the same column, cut into pieces of the dark panels' height.
+   * Returns [{ rect, like }], `like` = index of the closest dark panel.
+   */
+  function lightPanels(data, w, h, dark) {
+    const out = [];
+    const done = new Set();
+    for (const d of dark) {
+      const column = dark.map((r, i) => ({ r, i })).filter(({ r }) => Math.abs(r[0] - d[0]) < 0.03 * w && Math.abs(r[2] - d[2]) < 0.03 * w).sort((a, b) => a.r[1] - b.r[1]);
+      const key = column.map((c) => c.i).join();
+      if (done.has(key)) continue;
+      done.add(key);
+      const edges = [0, ...column.flatMap((c) => [c.r[1], c.r[3]]), h];
+      for (let g = 0; g < edges.length; g += 2) {
+        const top = Math.max(0, Math.round(edges[g]));
+        const end = Math.min(h, Math.round(edges[g + 1]));
+        const like = column[Math.min(column.length - 1, g / 2)];
+        const size = like.r[3] - like.r[1];
+        if (end - top < 0.5 * size) continue;
+        const parts = Math.max(1, Math.round((end - top) / size));
+        for (let k = 0; k < parts; k++) {
+          const rect = [Math.max(0, Math.round(like.r[0])), Math.round(top + (k * (end - top)) / parts), Math.min(w, Math.round(like.r[2])), Math.round(top + ((k + 1) * (end - top)) / parts)];
+          let paper = 0;
+          let n = 0;
+          for (let y = rect[1]; y < rect[3]; y += 3) for (let x = rect[0]; x < rect[2]; x += 3) { const i = (y * w + x) * 4; n++; if (Math.min(data[i], data[i + 1], data[i + 2]) >= 245) paper++; }
+          if (n && paper >= 0.5 * n) out.push({ rect, like: like.i });
+        }
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Paint a light panel like its dark sibling: its background, and its main ink as light as the ink
+   * there (gray headings turn white too). `src`: the page before darkenPixels, `data`: after it.
+   * Colored parts keep what darkenPixels made of them. `skip`: photos and kept panels.
+   */
+  const isPaper = (data, w, h) => {
+    let paper = 0;
+    let n = 0;
+    for (let i = 0; i < w * h * 4; i += 28) { n++; if (Math.min(data[i], data[i + 1], data[i + 2]) >= 245) paper++; }
+    return paper >= 0.5 * n;
+  };
+  function paintPanel(src, data, w, rect, bg, skip = []) {
+    const [x0, y0, x1, y1] = rect;
+    // The main ink: the darkness most of the drawing has (gray headings, 8 steps wide bins).
+    const bins = new Uint32Array(32);
+    let drawn = 0;
+    const gray = (i) => Math.max(src[i], src[i + 1], src[i + 2]) - Math.min(src[i], src[i + 1], src[i + 2]) < 24;
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const i = (y * w + x) * 4;
+        const m = (src[i] + src[i + 1] + src[i + 2]) / 3;
+        if (m < 200 && gray(i)) { bins[Math.floor(m / 8)]++; drawn++; }
+      }
+    }
+    let main = 0;
+    for (let b = 1; b < 32; b++) if (bins[b] > bins[main]) main = b;
+    const full = drawn && bins[main] >= 0.2 * drawn ? Math.max(0.35, 1 - (main * 8 + 7) / 255) : 1; // darkness that becomes full ink
+    const boxes = skip.filter((r) => r[0] < x1 && r[2] > x0 && r[1] < y1 && r[3] > y0);
+    for (let y = y0; y < y1; y++) {
+      const gy = Math.min(GRID_H - 1, Math.max(0, ((y + 0.5 - y0) / (y1 - y0)) * GRID_H - 0.5));
+      const r0 = Math.floor(gy);
+      const r1 = Math.min(GRID_H - 1, r0 + 1);
+      const fy = gy - r0;
+      for (let x = x0; x < x1; x++) {
+        if (boxes.some((b) => x >= Math.floor(b[0]) && x < Math.ceil(b[2]) && y >= Math.floor(b[1]) && y < Math.ceil(b[3]))) continue;
+        const i = (y * w + x) * 4;
+        const gx = Math.min(GRID_W - 1, Math.max(0, ((x + 0.5 - x0) / (x1 - x0)) * GRID_W - 0.5));
+        const c0 = Math.floor(gx);
+        const c1 = Math.min(GRID_W - 1, c0 + 1);
+        const fx = gx - c0;
+        const hi = Math.max(src[i], src[i + 1], src[i + 2]);
+        const colored = Math.min(1, Math.max(0, (hi - Math.min(src[i], src[i + 1], src[i + 2]) - 16) / 48));
+        const ink = Math.min(1, (1 - (src[i] + src[i + 1] + src[i + 2]) / 765) / full);
+        for (let k = 0; k < 3; k++) {
+          const g = bg.grid;
+          const back = (1 - fy) * ((1 - fx) * g[r0 * GRID_W + c0][k] + fx * g[r0 * GRID_W + c1][k]) + fy * ((1 - fx) * g[r1 * GRID_W + c0][k] + fx * g[r1 * GRID_W + c1][k]);
+          data[i + k] = Math.round((1 - colored) * (back + ink * (bg.ink - back)) + colored * data[i + k]);
+        }
+      }
+    }
+  }
+
+  // Where a light panel met a dark one, a row of mixed pixels stays as a bright hairline: paint it over.
+  function joinPanels(data, w, h, rect) {
+    const [x0, y0, x1, y1] = rect;
+    for (const [from, to, clean] of [[y0 - 2, y0 + 2, y0 + 3], [y1 - 2, y1 + 2, y1 - 4]]) {
+      if (clean < 0 || clean >= h) continue;
+      for (let y = Math.max(0, from); y < Math.min(h, to); y++) {
+        let bright = 0;
+        for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; if (Math.max(data[i], data[i + 1], data[i + 2]) > 80) bright++; }
+        if (bright < 0.9 * (x1 - x0)) continue;
+        data.copyWithin((y * w + x0) * 4, (clean * w + x0) * 4, (clean * w + x1) * 4);
+      }
+    }
+  }
+
+  const api = { joinPanels, isPaper, panelBackground, lightPanels, paintPanel, PAGE_L, INK_L, TONE_MAX_L, darkLab, paperTone, mapColor, imageRects, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPPdfDark = api;
 })(typeof self !== 'undefined' ? self : this);

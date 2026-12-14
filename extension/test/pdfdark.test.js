@@ -214,3 +214,26 @@ test('darkenPixels: an arrow from a colored shape onto the paper has one color (
   assert.ok(Math.min(...at(140, 150)) > 180, String(at(140, 150)));
   assert.ok(Math.min(...at(210, 150)) > 180, String(at(210, 150)));
 });
+
+test('light panels between dark gradient ones get the same background and white ink (7.24)', () => {
+  const w = 200;
+  const h = 300; // dark, light, dark: 100 px each
+  const data = new Uint8ClampedArray(w * h * 4);
+  const back = (x) => [20 + Math.round(x / 5), 30 + Math.round(x / 5), 30 + Math.round(x / 5)];
+  const letter = (x, y) => x > 20 && x < 60 && y % 100 > 20 && y % 100 < 60 && x % 10 < 5;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const light = y >= 100 && y < 200;
+      data.set([...(letter(x, y) ? (light ? [130, 131, 133] : [255, 255, 255]) : light ? [255, 255, 255] : back(x)), 255], (y * w + x) * 4);
+    }
+  }
+  const dark = [[0, 0, w, 100], [0, 200, w, 300]];
+  const twins = D.lightPanels(data, w, h, dark);
+  assert.deepEqual(twins.map((t) => t.rect), [[0, 100, w, 200]]);
+  const src = data.slice();
+  D.paintPanel(src, data, w, twins[0].rect, D.panelBackground(src, w, h, dark[twins[0].like]), dark);
+  const at = (x, y) => [...data.slice((y * w + x) * 4, (y * w + x) * 4 + 3)];
+  for (const x of [10, 100, 190]) at(x, 180).forEach((v, k) => assert.ok(Math.abs(v - back(x)[k]) <= 4, `${at(x, 180)} vs ${back(x)}`));
+  assert.ok(Math.min(...at(32, 140)) >= 240, String(at(32, 140))); // the gray heading is white now
+  assert.deepEqual(at(10, 50), back(10)); // the dark panel itself is untouched
+});

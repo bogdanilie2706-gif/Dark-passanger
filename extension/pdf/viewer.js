@@ -230,6 +230,7 @@ async function darken(page, viewport, ratio, id) {
   // Big gradient panels that are already dark stay as designed (7.9, JBL guide): like photos.
   const pageArea = canvas.width * canvas.height;
   let darkShadings = 0;
+  const panels = []; // designed dark gradient panels
   // The paper of a page with dark panels takes their mean tone (7.10, owner on the JBL guide: "keep
   // the same theme as the other slides"), so white and dark panels read as one design.
   const tone = [0, 0, 0];
@@ -241,6 +242,7 @@ async function darken(page, viewport, ratio, id) {
     const lab = DPPdfDark.meanLab(img.data, canvas.width, canvas.height, r);
     if (lab) { for (let i = 0; i < 3; i++) tone[i] += lab[i] * area; toneW += area; }
     skip.push(r);
+    panels.push(r);
     darkShadings++;
   }
   root.dataset.darkShadings = darkShadings;
@@ -259,21 +261,34 @@ async function darken(page, viewport, ratio, id) {
   }
   root.dataset.darkFills = darkFills;
   let paper;
+  let deckBack = null; // the gradient of the deck's dark slides, for this light one
   if (toneW) paper = DPPdfDark.paperTone(tone.map((v) => v / toneW));
   else {
     const deck = await deckTone();
     if (id !== state.renderId) return false;
-    if (deck) paper = DPPdfDark.paperTone(deck);
+    if (deck) paper = DPPdfDark.paperTone(deck.tone);
+    if (deck && deck.back && viewport.width > viewport.height && DPPdfDark.isPaper(img.data, canvas.width, canvas.height)) deckBack = deck.back;
   }
   root.dataset.paper = paper ? paper.map((v) => v.toFixed(3)).join(',') : '';
+  // Light panels between dark gradient ones get the same background and ink (7.24).
+  const backs = panels.map((r) => DPPdfDark.panelBackground(img.data, canvas.width, canvas.height, r));
+  const twins = DPPdfDark.lightPanels(img.data, canvas.width, canvas.height, panels).filter((t) => backs[t.like]);
+  if (deckBack) { backs.push(deckBack); twins.push({ rect: [0, 0, canvas.width, canvas.height], like: backs.length - 1 }); }
+  const before = twins.length ? img.data.slice() : null;
   DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip, paper);
+  for (const t of twins) {
+    DPPdfDark.paintPanel(before, img.data, canvas.width, t.rect, backs[t.like], skip);
+    if (!deckBack) DPPdfDark.joinPanels(img.data, canvas.width, canvas.height, t.rect);
+  }
+  root.dataset.twinPanels = twins.length;
   ctx.putImageData(img, 0, 0);
   root.dataset.images = skip.length;
   return true;
 }
 
 // Light slides take the background tone of the deck's own dark slides (7.20). Looks at up to
-// DECK_SAMPLE landscape pages once per document, as small thumbnails. Resolves to an OKLab color or null.
+// DECK_SAMPLE landscape pages once per document, as small thumbnails. Resolves to
+// { tone: OKLab color, back: the background of its first gradient slide or null } or null (7.24).
 const DECK_SAMPLE = 6;
 const DECK_THUMB = 160; // px wide
 const DECK_FILL_AREA = 0.6; // of the page: a slide background
@@ -288,18 +303,20 @@ async function findDeckTone() {
   const pages = [...new Set(Array.from({ length: count }, (_, i) => 1 + Math.round((i * (total - 1)) / (count - 1))))];
   const sum = [0, 0, 0];
   let found = 0;
+  let back = null;
   for (const n of pages) {
     const page = await state.pdf.getPage(n);
     const base = page.getViewport({ scale: 1 });
     if (base.width <= base.height) return null; // a document, not slides
     const ops = await page.getOperatorList();
     const t = base.transform;
-    const big = [...DPPdfDark.fillRects(ops, pdfjsLib.OPS), ...DPPdfDark.shadingRects(ops, pdfjsLib.OPS)].some((r) => {
+    const isBig = (r) => {
       const w = Math.min(base.width, Math.abs((r[2] - r[0]) * t[0] + (r[3] - r[1]) * t[2]));
       const h = Math.min(base.height, Math.abs((r[2] - r[0]) * t[1] + (r[3] - r[1]) * t[3]));
       return w * h >= DECK_FILL_AREA * base.width * base.height;
-    });
-    if (!big) continue;
+    };
+    const gradient = DPPdfDark.shadingRects(ops, pdfjsLib.OPS).some(isBig);
+    if (!gradient && !DPPdfDark.fillRects(ops, pdfjsLib.OPS).some(isBig)) continue;
     const viewport = page.getViewport({ scale: DECK_THUMB / base.width });
     const c = document.createElement('canvas');
     c.width = Math.floor(viewport.width);
@@ -311,9 +328,10 @@ async function findDeckTone() {
     if (DPPdfDark.darkShare(data, c.width, c.height, box, SHADING_DARK_L) < 0.6) continue;
     const lab = DPPdfDark.darkLab(data, c.width, c.height, SHADING_DARK_L);
     for (let i = 0; i < 3; i++) sum[i] += lab[i];
+    if (gradient && !back) back = DPPdfDark.panelBackground(data, c.width, c.height, box);
     found++;
   }
-  return found ? sum.map((v) => v / found) : null;
+  return found ? { tone: sum.map((v) => v / found), back } : null;
 }
 
 function applyMode() {
