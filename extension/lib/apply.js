@@ -84,13 +84,61 @@
     return { first: parts.length ? expand(parts) : [], carry: whole.length ? carry.concat(expand(whole)) : carry };
   }
 
+  // ---- animations (4.80) ----
+  // Inline properties that move or fade an element without changing any color we read. Scripts write
+  // them on every frame (stripe.com's logo carousel: transform on a <ul> with 175 descendants).
+  const MOTION_DECL = /(^|;)\s*(?:-webkit-|-moz-)?(?:transform(?:-[a-z]+)?|translate|rotate|scale|perspective(?:-origin)?|opacity|top|right|bottom|left|inset(?:-[a-z-]+)?|will-change|offset(?:-[a-z]+)?|clip-path|background-position(?:-[xy])?|stroke-dash(?:offset|array)|transition(?:-[a-z]+)?|animation(?:-[a-z-]+)?|z-index|cursor|pointer-events|user-select)\s*:[^;]*(?=;|$)/gi;
+
+  function withoutMotion(style) {
+    return (style || '').replace(MOTION_DECL, '$1').replace(/[;\s]+/g, ' ').trim();
+  }
+
+  /** Pure: do two values of a style attribute differ only in properties that move or fade? */
+  function isMotionOnly(before, after) {
+    return before === after || withoutMotion(before) === withoutMotion(after);
+  }
+
+  const SHOW_DECL = /(^|;)\s*(?:display|visibility)\s*:[^;]*(?=;|$)/gi;
+
+  /**
+   * Pure: a style change that only moves, fades, hides or shows. Frame-by-frame SVG animations
+   * (duolingo.com's characters) toggle display on their groups all the time; colors stay the same.
+   * Size rules saw a hidden element as 0x0, so the first time it is shown it is still re-read.
+   */
+  function isShowHide(before, after) {
+    return isMotionOnly((before || '').replace(SHOW_DECL, '$1'), (after || '').replace(SHOW_DECL, '$1'));
+  }
+
+  // An element whose class/style keeps changing is re-read at once CHURN_FREE times per window, then
+  // once at the end of the window. Our colors stay on it meanwhile, so nothing flashes.
+  const CHURN_WINDOW_MS = 1000;
+  const CHURN_FREE = 3;
+
+  /** Pure: 0 = re-read now, else how many ms to wait. `seen` maps element -> { t, n }. */
+  function churnDelay(seen, el, now) {
+    const c = seen.get(el);
+    if (!c || now - c.t >= CHURN_WINDOW_MS) {
+      seen.set(el, { t: now, n: 1 });
+      return 0;
+    }
+    c.n++;
+    return c.n <= CHURN_FREE ? 0 : c.t + CHURN_WINDOW_MS - now;
+  }
+
   /** Add the roots to re-process from MutationRecords: added elements and elements whose class/style changed. */
-  function collectFromRecords(records, out) {
+  function collectFromRecords(records, out, shown) {
     for (const r of records) {
       if (r.type === 'childList') {
         for (const n of Array.from(r.addedNodes || [])) if (n && n.nodeType === 1) out.add(n);
       } else if (r.type === 'attributes') {
-        if (r.target && r.target.nodeType === 1) out.add(r.target);
+        const t = r.target;
+        if (!t || t.nodeType !== 1 || out.has(t)) continue;
+        if (r.attributeName === 'style' && typeof r.oldValue === 'string' && isShowHide(r.oldValue, t.getAttribute('style'))) {
+          if (isMotionOnly(r.oldValue, t.getAttribute('style'))) continue;
+          if (shown && (shown.has(t) || !t.getClientRects().length)) continue;
+          if (shown) shown.add(t);
+        }
+        out.add(t);
       }
     }
     return out;
@@ -100,7 +148,7 @@
   let active = null; // { doc, win, mo, roots:Set, carry:[], scheduled, pausedDepth, waitSince, ... }
 
   function observeOpts() {
-    return { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] };
+    return { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'], attributeOldValue: true };
   }
 
   function drainRecords() {
@@ -119,10 +167,37 @@
     const rest = [];
     for (const r of records) {
       const t = r.target;
-      if (r.type === 'attributes' && t && (t === a.doc.documentElement || t === a.doc.body)) markRootDirty(a);
+      if (r.type === 'attributes' && t && (t === a.doc.documentElement || t === a.doc.body)) {
+        if (r.attributeName !== 'style' || typeof r.oldValue !== 'string' || !isMotionOnly(r.oldValue, t.getAttribute('style'))) markRootDirty(a);
+      }
       else rest.push(r);
     }
-    collectFromRecords(rest, a.roots);
+    const added = new Set();
+    const changed = [];
+    for (const r of rest) {
+      if (r.type === 'attributes') changed.push(r);
+      else collectFromRecords([r], added);
+    }
+    for (const el of added) a.roots.add(el);
+    const now = Date.now();
+    for (const el of collectFromRecords(changed, new Set(), a.shown)) {
+      if (a.roots.has(el)) continue;
+      const wait = churnDelay(a.churn, el, now);
+      if (!wait) a.roots.add(el);
+      else postpone(a, el, wait);
+    }
+  }
+
+  function postpone(a, el, wait) {
+    a.late.add(el);
+    if (a.lateTimer) return;
+    a.lateTimer = a.win.setTimeout(() => {
+      a.lateTimer = 0;
+      if (active !== a) return;
+      for (const e of a.late) if (e.isConnected) a.roots.add(e);
+      a.late.clear();
+      if (a.roots.size) scheduleFlush();
+    }, wait);
   }
 
   function markRootDirty(a) {
@@ -459,6 +534,19 @@
       if (!r.width || !r.height) return false;
       return media.some(([m, b]) => !el.contains(m) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
     };
+    // Same, but only media that can show behind the text: an opaque panel between them (stripe.com's
+    // checkout mock-up on a photo) hides it, and a halo there costs paint time for nothing (4.80).
+    const bareOverMedia = (el) => {
+      if (!overMedia(el)) return false;
+      const r = el.getBoundingClientRect();
+      const under = media.filter(([m, b]) => !el.contains(m) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top).map(([m]) => m);
+      for (let p = el; p && p !== body && under.length; p = p.parentElement) {
+        for (let i = under.length - 1; i >= 0; i--) if (p.contains(under[i])) return true; // nothing opaque up to here
+        const pb = Color.parse(win.getComputedStyle(p).backgroundColor);
+        if (pb && pb.a >= 0.9) return false;
+      }
+      return true;
+    };
     // Text drawn straight on a photo (edX's dark headline on its light hero photo, 4.59): the photo is
     // left as is, so the designer's text color still fits it. True when the text box lies inside a
     // big img/video, nothing opaque sits between them, and the image is opaque under the text
@@ -723,7 +811,8 @@
           if (cs.textShadow === 'none' && hasOwnText(el)) {
             const cw = writes.find((w) => w[0] === 'color');
             const tc = Color.parse(cw ? cw[1] : colorCss);
-            if (tc && tc.a > 0.5 && Color.rgbToOklch(tc).l >= HALO_MIN_L && overMedia(el)) {
+            const was = Color.parse(colorCss);
+            if (needsHalo(was, tc) && bareOverMedia(el)) {
               writes.push(['text-shadow', HALO]);
             }
           }
@@ -1251,12 +1340,16 @@
       sheetListener: null,
       rootTimer: 0,
       rootDirtySince: 0,
+      churn: new WeakMap(), // element -> recent class/style re-reads (4.80)
+      shown: new WeakSet(), // elements re-read once after a script showed them
+      late: new Set(), // elements that change too often, re-read at the end of the window
+      lateTimer: 0,
       onIdle: typeof opts.onIdle === 'function' ? opts.onIdle : null,
     };
     a.onRecords = (records) => {
       if (active !== a) return;
       routeRecords(a, records);
-      scheduleFlush();
+      if (a.roots.size) scheduleFlush();
     };
     a.mo = new win.MutationObserver(a.onRecords);
     // A stylesheet that finishes loading after we themed elements changes their computed
@@ -1290,6 +1383,7 @@
     if (!a) return;
     active = null;
     if (a.rootTimer) a.win.clearTimeout(a.rootTimer);
+    if (a.lateTimer) a.win.clearTimeout(a.lateTimer);
     a.mo.disconnect();
     for (const mo of a.shadowMos.values()) mo.disconnect();
     a.shadowMos.clear();
@@ -1623,6 +1717,10 @@
   // pale part of the artwork, 4.51).
   const HALO = '0 0 1px rgba(0, 0, 0, 0.95), 0 0 2px rgba(0, 0, 0, 0.95), 0 0 4px rgba(0, 0, 0, 0.8), 0 0 12px rgba(0, 0, 0, 0.6)';
   const HALO_MIN_L = 0.7;
+  /** Light text that the designer drew dark. Text that was light already fits the artwork (4.78). Pure. */
+  function needsHalo(was, now) {
+    return !!now && now.a > 0.5 && Color.rgbToOklch(now).l >= HALO_MIN_L && !(was && Color.rgbToOklch(was).l >= HALO_MIN_L);
+  }
   const KEEP_OVER_MEDIA_L = 0.85;
   /** Share of a relative box [x0,y0,x1,y1] (0..1) of an RGBA sample that is opaque (alpha >= 0.9). Pure (4.59). */
   function opaqueShare(data, w, h, box) {
@@ -2245,7 +2343,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

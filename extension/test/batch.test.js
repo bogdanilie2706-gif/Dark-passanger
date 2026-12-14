@@ -63,3 +63,44 @@ test('prioritize: mutation subtrees go first, whole-page roots queue behind the 
   const none = A2.prioritize(['x'], [], html, body, expand);
   assert.deepStrictEqual(none, { first: [], carry: ['x'] });
 });
+
+test('isMotionOnly: moving or fading is ignored, colors and sizes are not (4.80)', () => {
+  assert.ok(A.isMotionOnly('transform: translateX(-1px);', 'transform: translateX(-2px);'));
+  assert.ok(A.isMotionOnly('', 'opacity: 0.5; transform: none'));
+  assert.ok(A.isMotionOnly('color: red; left: 1px', 'left: 2px; color: red;'));
+  assert.ok(!A.isMotionOnly('transform: none; color: red', 'transform: none; color: blue'));
+  assert.ok(!A.isMotionOnly('background-color: white !important; left: 1px', 'left: 2px')); // our override wiped
+  assert.ok(!A.isMotionOnly('border-left: 1px solid red', 'border-left: 1px solid blue'));
+  assert.ok(!A.isMotionOnly('--left: 1px', '--left: 2px'));
+  assert.ok(!A.isMotionOnly('display: none', 'display: block'));
+});
+
+test('collectFromRecords skips motion-only style records, keeps the others (4.80)', () => {
+  const el = (style) => ({ nodeType: 1, getAttribute: () => style });
+  const moving = el('transform: none'), colored = el('color: blue');
+  const out = A.collectFromRecords([
+    { type: 'attributes', attributeName: 'style', oldValue: 'transform: scale(2)', target: moving },
+    { type: 'attributes', attributeName: 'style', oldValue: 'color: red', target: colored },
+  ], new Set());
+  assert.deepStrictEqual(Array.from(out), [colored]);
+});
+
+test('churnDelay: a few changes at once, then one at the end of the window (4.80)', () => {
+  const seen = new WeakMap(), el = {};
+  assert.deepStrictEqual([0, 10, 20].map((t) => A.churnDelay(seen, el, t)), [0, 0, 0]);
+  assert.strictEqual(A.churnDelay(seen, el, 400), 600);
+  assert.strictEqual(A.churnDelay(seen, el, 1000), 0);
+});
+
+test('show/hide: an element is re-read the first time it is shown, then left alone (4.80)', () => {
+  assert.ok(A.isShowHide('display: none', 'display: block; transform: none'));
+  assert.ok(!A.isShowHide('display: none; color: red', 'display: block; color: blue'));
+  let boxes = [];
+  const g = { nodeType: 1, getAttribute: () => 'display: block', getClientRects: () => boxes };
+  const rec = [{ type: 'attributes', attributeName: 'style', oldValue: 'display: none', target: g }];
+  const shown = new WeakSet();
+  assert.strictEqual(A.collectFromRecords(rec, new Set(), shown).size, 0); // not visible yet
+  boxes = [{}];
+  assert.strictEqual(A.collectFromRecords(rec, new Set(), shown).size, 1);
+  assert.strictEqual(A.collectFromRecords(rec, new Set(), shown).size, 0);
+});

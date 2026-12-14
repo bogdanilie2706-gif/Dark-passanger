@@ -88,3 +88,11 @@ test('accent inline-block is a button, not a highlight; accent inline run still 
   assert.strictEqual(isTextHighlight({ tag: 'mark', display: 'inline', textLength: 7, ownBg: { r: 255, g: 230, b: 0, a: 1 }, parentBg: white }), true);
   assert.strictEqual(isTextHighlight({ tag: 'code', display: 'inline-block', textLength: 7, ownBg: chip, parentBg: white }), true);
 });
+
+test('needsHalo: only text turned from dark to light (4.78, 4.80)', () => {
+  const A2 = require('../lib/apply.js');
+  const c = (v) => ({ r: v, g: v, b: v, a: 1 });
+  assert.strictEqual(A2.needsHalo(c(20), c(230)), true);
+  assert.strictEqual(A2.needsHalo(c(255), c(255)), false);
+  assert.strictEqual(A2.needsHalo(c(20), c(90)), false);
+});
