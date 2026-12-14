@@ -30,3 +30,11 @@ test('sameInk: pieces of one wordmark are not each other\'s backdrop (4.82)', ()
   assert.strictEqual(A.sameInk({ r: 54, g: 66, b: 184 }, { r: 54, g: 66, b: 184 }), true);
   assert.strictEqual(A.sameInk({ r: 255, g: 212, b: 59 }, { r: 30, g: 65, b: 94 }), false);
 });
+
+test('a line drawing with white surfaces is black and white too (4.79)', () => {
+  const white = { L: 1, C: 0 };
+  assert.equal(A.isBlackAndWhite([white], [{ L: 0.13, C: 0.02 }]), true);
+  assert.equal(A.isBlackAndWhite([white], []), false); // a plain white icon
+  assert.equal(A.isBlackAndWhite([white], [{ L: 0.6, C: 0.2 }]), false); // colored outline
+  assert.equal(A.isBlackAndWhite([], [{ L: 0.13, C: 0 }]), false); // lines only: nothing to invert
+});

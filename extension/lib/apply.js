@@ -832,7 +832,11 @@
                 if (!m.same) writes.push(['fill', m.css]);
               }
             } else {
-              const how = glyphOnSvgShape(el, win, svgShapes, cs.fill);
+              let how = glyphOnSvgShape(el, win, svgShapes, cs.fill);
+              if (how === 'paper') { // white on a dark button or banner is ink, not paper
+                const under = originalParentBg(st, win, el);
+                if (under && Color.rgbToOklch(under).l < 0.6) how = false;
+              }
               if (how === 'paper') {
                 const m = mapCached('bg', cs.fill, Color.parse(cs.fill), null);
                 if (!m.same) writes.push(['fill', m.css]);
@@ -1529,8 +1533,10 @@
   const BW_PAPER_L = 0.85;
   const BW_INK_L = 0.4;
   /** Pure: a drawing in black and white only (notion.com's logo) is inverted as a whole: white -> page dark, black -> light. */
-  function isBlackAndWhite(fills) {
-    return fills.every((f) => f.C <= BW_MAX_C) && fills.some((f) => f.L >= BW_PAPER_L) && fills.some((f) => f.L <= BW_INK_L);
+  // `strokes`: line colors: a line drawing with white surfaces (tailwindcss.com's diagrams) counts too (4.79).
+  function isBlackAndWhite(fills, strokes = []) {
+    const all = fills.concat(strokes);
+    return all.every((f) => f.C <= BW_MAX_C) && fills.some((f) => f.L >= BW_PAPER_L) && all.some((f) => f.L <= BW_INK_L);
   }
 
   // True when this SVG element's fill must keep its original color (4.31): dark glyphs drawn on
@@ -1547,15 +1553,22 @@
     if (!info) {
       const shapes = [];
       const fills = [];
+      const strokes = [];
       for (const s of svg.querySelectorAll('path, rect, circle, ellipse, polygon')) {
-        const f = Color.parse(win.getComputedStyle(s).fill);
+        const look = win.getComputedStyle(s);
+        const line = Color.parse(look.stroke);
+        if (line && line.a > 0) {
+          const o = Color.rgbToOklch(line);
+          strokes.push({ L: o.l, C: o.c });
+        }
+        const f = Color.parse(look.fill);
         if (!f || f.a === 0) continue;
         const o = Color.rgbToOklch(f);
         fills.push({ L: o.l, C: o.c, h: o.h });
         if (o.l < SVG_BACKDROP_L && o.c < SVG_BACKDROP_C) continue;
         shapes.push({ node: s, rect: s.getBoundingClientRect(), L: o.l, C: o.c, rgb: f });
       }
-      info = { shapes, multi: isMulticolorArtwork(fills), blackWhite: isBlackAndWhite(fills) };
+      info = { shapes, multi: isMulticolorArtwork(fills), blackWhite: isBlackAndWhite(fills, strokes) };
       cache.set(svg, info);
     }
     if (info.blackWhite) return L >= BW_PAPER_L ? 'paper' : false;
