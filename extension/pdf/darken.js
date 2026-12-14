@@ -463,6 +463,7 @@
     const spots = [];
     const first = [0]; // one pixel of each area, for its color
     const means = [null]; // and its mean color
+    const tiny = [false]; // at most a bold letter: white inside is its hole (D, R, A), not a label
     const slim = [false]; // and is it as small as a letter (colored text)? Then nothing is written on it
     const isAccent = (p) => {
       const o = rgbToOklab(data[p * 4], data[p * 4 + 1], data[p * 4 + 2]);
@@ -488,6 +489,7 @@
       if (spot) spots.push(stack.slice(0, n));
       areas++;
       first.push(s);
+      tiny.push(deep <= thin && n < 6 * thin * thin);
       slim.push(deep <= thin && n < 3 * thin * thin);
       let sample = 0;
       let vivid = 0;
@@ -587,7 +589,7 @@
           }
         }
       }
-      if (paper || (near[s] >= 0 && slim[area[near[s]]]) || x1 - x0 > label || y1 - y0 > label) for (let k = 0; k < n; k++) white[stack[k]] = 2;
+      if (paper || (near[s] >= 0 && (slim[area[near[s]]] || tiny[area[near[s]]])) || x1 - x0 > label || y1 - y0 > label) for (let k = 0; k < n; k++) white[stack[k]] = 2;
     }
     // 6. a fill that carries white letters keeps its designed color: raised, it would drown them.
     const letters = new Int32Array(areas + 1);
@@ -726,6 +728,7 @@
     const m = readMix(map, src, w, h, x, y, mapped);
     if (!m) return null;
     const { P, base, base2, ink, dark } = m;
+    if (isOtherColor(P, base, ink, dark)) return mapped(P[0], P[1], P[2]);
     const p = y * w + x;
     // What the ink adds as designed, and what it becomes where the fill under it is dark now.
     let turned = m.divider && !dark ? 1 : 0;
@@ -735,6 +738,16 @@
     }
     const other = dark ? light : page;
     return P.map((c, k) => Math.round((1 - ink) * base2[k] + (1 - turned) * (c - (1 - ink) * base[k]) + turned * ink * other[k]));
+  }
+
+  // A color of its own, not a shade of the fill beside it: a thin yellow rim on a red shape.
+  const OTHER_COLOR = 90; // RGB steps
+  function isOtherColor(P, base, ink, dark) {
+    let off = 0;
+    for (let k = 0; k < 3; k++) off += Math.abs(P[k] - (base[k] + ink * ((dark ? 0 : 255) - base[k])));
+    if (off <= OTHER_COLOR) return false;
+    const o = rgbToOklab(P[0], P[1], P[2]);
+    return accentWeight(o[1], o[2]) >= 1;
   }
 
   // Reads the pixel as a mix of the fill(s) beside it (base, and base2 in their new colors) and ink.
