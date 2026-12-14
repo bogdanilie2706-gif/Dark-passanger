@@ -8,10 +8,12 @@
   const PAGE_L = 0.21; // white paper -> ~#1b1b1b, like the owner's page-background choice (Q7)
   const INK_L = 0.93; // black ink -> ~#e6e6e6: >= 7:1 on the page
 
-  const lin = (c) => {
+  const linear = (c) => {
     const s = c / 255;
     return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
   };
+  const LIN = Float64Array.from({ length: 256 }, (_, c) => linear(c));
+  const lin = (c) => (Number.isInteger(c) && c >= 0 && c < 256 ? LIN[c] : linear(c));
   const enc = (v) => {
     v = Math.min(1, Math.max(0, v));
     return v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
@@ -385,67 +387,223 @@
   }
 
   /**
-   * Ink on a colored shape (black labels on a pastel circle, 7.20): the shape keeps its light color,
-   * so its dark ink must stay dark too. Marks CELL-px cells whose surroundings (5x5 cells) are
-   * mostly accent color and hardly any paper; `l` is the mean accent lightness there.
+   * Colored shapes and what is drawn on them (7.20, 7.22). Mapping each pixel alone breaks soft
+   * edges: the mix of a red slice and a white label is pink, and pink maps to neither of their
+   * new colors. So the page is split into fills (flat or smoothly shaded areas); a pixel between
+   * them is read as a mix of the fills beside it plus some ink, and gets the same mix of new colors.
+   * Returns null on pages without colored fills: there the plain mapping is already smooth.
    */
-  const CELL = 8;
-  function accentCells(data, w, h) {
-    const cw = Math.ceil(w / CELL);
-    const ch = Math.ceil(h / CELL);
-    const n = new Uint16Array(cw * ch);
-    const acc = new Uint16Array(cw * ch);
-    const pap = new Uint16Array(cw * ch);
-    const ink = new Uint16Array(cw * ch);
-    const sumL = new Float32Array(cw * ch);
-    const sumA = new Float32Array(cw * ch);
-    const sumB = new Float32Array(cw * ch);
-    let total = 0;
+  const ACCENT_FILL = 0.3; // accentWeight from which a fill counts as colored
+  const FLAT_STEP = 24; // RGB steps between neighbors inside a fill
+  const THIN_SHARE = 0.0075; // of the longer page side: flat spots up to twice this wide can be letter stems
+  const LABEL_SHARE = 0.12; // of the longer page side: white drawings bigger than this are dividers, not letters
+  const LETTER_PX = 12; // white pixels that make a label
+  const NEAR = 3; // px: how far an edge pixel looks for the fills beside it
+  // The part of the page with colored pixels, with room around it: [x0, y0, x1, y1] or null.
+  function coloredBox(data, w, h, tint, room) {
+    let n = 0;
+    let x0 = w, y0 = h, x1 = 0, y1 = 0;
     for (let y = 1; y < h; y += 2) {
       for (let x = 1; x < w; x += 2) {
         const i = (y * w + x) * 4;
-        const c = Math.floor(y / CELL) * cw + Math.floor(x / CELL);
-        n[c]++;
         const hi = Math.max(data[i], data[i + 1], data[i + 2]);
-        if (hi < 100) { ink[c]++; continue; }
-        if (hi - Math.min(data[i], data[i + 1], data[i + 2]) < 20) { pap[c]++; continue; }
+        if (hi < 100 || hi - Math.min(data[i], data[i + 1], data[i + 2]) < 20) continue;
+        if (n >= 50 && x >= x0 && x <= x1 && y <= y1) continue;
         const o = rgbToOklab(data[i], data[i + 1], data[i + 2]);
-        // Colored and still light after the mapping (see mapColor): its labels must be dark.
-        const aw = accentWeight(o[1], o[2]);
-        const after = (1 - aw) * (PAGE_L + (INK_L - PAGE_L) * (1 - Math.min(1, o[0]))) + aw * Math.min(ACCENT_MAX_L, Math.max(ACCENT_MIN_L, o[0]));
-        if (aw > 0.3 && o[0] >= 0.42 && after >= 0.55) { acc[c]++; sumL[c] += o[0]; sumA[c] += o[1]; sumB[c] += o[2]; total++; } else if (o[0] > 0.85) pap[c]++;
+        if (accentWeight(o[1], o[2], tint) <= ACCENT_FILL) continue;
+        n++;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
       }
     }
-    if (total < 50) return null;
-    const out = new Float32Array(cw * ch);
-    const outA = new Float32Array(cw * ch);
-    const outB = new Float32Array(cw * ch);
-    for (let cy = 0; cy < ch; cy++) {
-      for (let cx = 0; cx < cw; cx++) {
-        let a = 0, p = 0, t = 0, l = 0, k = 0, ma = 0, mb = 0;
-        for (let yy = Math.max(0, cy - 2); yy <= Math.min(ch - 1, cy + 2); yy++) {
-          for (let xx = Math.max(0, cx - 2); xx <= Math.min(cw - 1, cx + 2); xx++) {
-            const c = yy * cw + xx;
-            a += acc[c]; p += pap[c]; t += n[c]; l += sumL[c]; k += ink[c]; ma += sumA[c]; mb += sumB[c];
-          }
-        }
-        if (k && a >= 0.15 * t && a >= 4 * p) {
-          const c = cy * cw + cx;
-          out[c] = l / a;
-          outA[c] = ma / a;
-          outB[c] = mb / a;
-        }
-      }
-    }
-    return { cw, l: out, a: outA, b: outB };
+    return n < 50 ? null : [Math.max(0, x0 - room), Math.max(0, y0 - room), Math.min(w, x1 + room), Math.min(h, y1 + room)];
   }
 
-  // Dark ink or its soft edge; not a neighboring colored shape or a light gray box.
-  function isInk(o, accentL, accentA, accentB, flat) {
-    if (o[0] >= accentL - 0.03) return false;
-    const w = accentWeight(o[1], o[2]);
-    return w < 0.95 ? w >= 0.3 || o[0] <= 0.6
-      : o[0] >= ACCENT_MIN_L || (!flat() && (o[1] * accentA + o[2] * accentB) >= 0.97 * Math.hypot(o[1], o[2]) * Math.hypot(accentA, accentB)); // same hue, not a flat fill: a soft edge
+  // `side`: the longer side of the whole page (data can be a part of it).
+  function fillMap(data, w, h, boxes, tint, side) {
+    const size = w * h;
+    const far = 60000;
+    const thin = Math.max(3, Math.round(THIN_SHARE * side));
+    const diff = (p, q) => {
+      const i = p * 4;
+      const j = q * 4;
+      return Math.abs(data[i] - data[j]) + Math.abs(data[i + 1] - data[j + 1]) + Math.abs(data[i + 2] - data[j + 2]);
+    };
+    // Is the step to the pixel `d` further a smooth one?
+    const steep = (p, d) => {
+      const i = p * 4;
+      const j = i + d * 4;
+      return Math.abs(data[i] - data[j]) + Math.abs(data[i + 1] - data[j + 1]) + Math.abs(data[i + 2] - data[j + 2]) > FLAT_STEP;
+    };
+    // 1. depth: 0 = not flat, else how deep inside its flat area (city-block steps, capped).
+    const depth = new Uint8Array(size);
+    const edge = new Uint8Array(size);
+    for (let y = 0, p = 0; y < h; y++) {
+      for (let x = 0; x < w; x++, p++) {
+        if (x + 1 < w && steep(p, 1)) { edge[p] = 1; edge[p + 1] = 1; }
+        if (y + 1 < h && steep(p, w)) { edge[p] = 1; edge[p + w] = 1; }
+        if (edge[p]) continue;
+        depth[p] = 1 + Math.min(250, x ? depth[p - 1] : 250, y ? depth[p - w] : 250);
+      }
+    }
+    for (let y = h - 1, p = size - 1; y >= 0; y--) {
+      for (let x = w - 1; x >= 0; x--, p--) {
+        if (depth[p]) depth[p] = Math.min(depth[p], 1 + Math.min(250, x + 1 < w ? depth[p + 1] : 250, y + 1 < h ? depth[p + w] : 250));
+      }
+    }
+    const skipped = new Uint8Array(size);
+    for (const b of boxes) for (let y = b[1]; y < b[3]; y++) skipped.fill(1, y * w + b[0], y * w + b[2]);
+    // 2. flat areas; kind: 0 = not flat, 1 = fill, 2 = colored fill, 3 = thin neutral spot (letter stem?).
+    const kind = new Uint8Array(size);
+    const area = new Int32Array(size); // which flat area a pixel is in (1, 2, ...)
+    let areas = 0;
+    const stack = new Int32Array(size);
+    const spots = [];
+    const first = [0]; // one pixel of each area, for its color
+    const means = [null]; // and its mean color
+    const slim = [false]; // and is it as small as a letter (colored text)? Then nothing is written on it
+    const isAccent = (p) => {
+      const o = rgbToOklab(data[p * 4], data[p * 4 + 1], data[p * 4 + 2]);
+      return accentWeight(o[1], o[2], tint) > ACCENT_FILL;
+    };
+    for (let s = 0; s < size; s++) {
+      if (!depth[s] || kind[s] || skipped[s]) continue;
+      let n = 0;
+      let top = 0;
+      let deep = 0;
+      stack[top++] = s;
+      kind[s] = 1;
+      while (n < top) { // breadth first: the list stays in `stack`
+        const p = stack[n++];
+        if (depth[p] > deep) deep = depth[p];
+        const x = p % w;
+        if (x && depth[p - 1] && !kind[p - 1] && !skipped[p - 1]) { kind[p - 1] = 1; stack[top++] = p - 1; }
+        if (x + 1 < w && depth[p + 1] && !kind[p + 1] && !skipped[p + 1]) { kind[p + 1] = 1; stack[top++] = p + 1; }
+        if (p >= w && depth[p - w] && !kind[p - w] && !skipped[p - w]) { kind[p - w] = 1; stack[top++] = p - w; }
+        if (p + w < size && depth[p + w] && !kind[p + w] && !skipped[p + w]) { kind[p + w] = 1; stack[top++] = p + w; }
+      }
+      const spot = deep <= thin && !isAccent(s);
+      if (spot) spots.push(stack.slice(0, n));
+      areas++;
+      first.push(s);
+      slim.push(deep <= thin && n < 3 * thin * thin);
+      let sample = 0;
+      let vivid = 0;
+      const mean = [0, 0, 0];
+      const step = Math.max(1, Math.floor(n / 500));
+      for (let k = 0; k < n; k += step) {
+        const q = stack[k] * 4;
+        sample++;
+        if (isAccent(stack[k])) vivid++;
+        mean[0] += data[q]; mean[1] += data[q + 1]; mean[2] += data[q + 2];
+      }
+      means.push(mean.map((v) => Math.round(v / sample)));
+      const to = spot ? 3 : vivid >= 0.5 * sample ? 2 : 1;
+      for (let k = 0; k < n; k++) {
+        kind[stack[k]] = to;
+        area[stack[k]] = areas;
+      }
+    }
+    // 3. the nearest fill of every other pixel (two-pass chamfer).
+    const near = new Int32Array(size).fill(-1);
+    const dist = new Uint16Array(size).fill(far);
+    const seed = (p) => { near[p] = p; dist[p] = 0; };
+    let anySlim = false;
+    for (let p = 0; p < size; p++) {
+      if (kind[p] === 2 && slim[area[p]]) anySlim = true;
+      else if (kind[p] === 1 || kind[p] === 2) seed(p);
+    }
+    const pull = (p, q, d) => { if (dist[q] + d < dist[p]) { dist[p] = dist[q] + d; near[p] = near[q]; } };
+    const spread = () => {
+      for (let y = 0, p = 0; y < h; y++) {
+        for (let x = 0; x < w; x++, p++) {
+          if (x) pull(p, p - 1, 2);
+          if (y) { pull(p, p - w, 2); if (x) pull(p, p - w - 1, 3); if (x + 1 < w) pull(p, p - w + 1, 3); }
+        }
+      }
+      for (let y = h - 1, p = size - 1; y >= 0; y--) {
+        for (let x = w - 1; x >= 0; x--, p--) {
+          if (x + 1 < w) pull(p, p + 1, 2);
+          if (y + 1 < h) { pull(p, p + w, 2); if (x + 1 < w) pull(p, p + w + 1, 3); if (x) pull(p, p + w - 1, 3); }
+        }
+      }
+    };
+    spread();
+    if (anySlim) {
+      // A small colored area beside a colored fill is a gap between its letters, not colored text.
+      const gap = new Map();
+      for (let p = 0; p < size; p++) {
+        const a = area[p];
+        if (kind[p] !== 2 || !slim[a] || gap.has(a)) continue;
+        const q = near[p];
+        gap.set(a, q >= 0 && kind[q] === 2 && dist[p] < 4 * thin);
+      }
+      for (const [a, is] of gap) if (is) slim[a] = false;
+      for (let p = 0; p < size; p++) if (kind[p] === 2 && gap.has(area[p])) seed(p);
+      spread();
+    }
+    // 4. thin neutral spots: letters when they lie on a colored fill, else ordinary fills.
+    for (const list of spots) {
+      let on = 0;
+      let beside = 0; // light spots next to the paper are gaps in a drawing, not letters
+      const s = list[0] * 4;
+      const isLight = data[s] + data[s + 1] + data[s + 2] > 480;
+      for (const p of list) {
+        if (near[p] >= 0 && kind[near[p]] === 2 && !slim[area[near[p]]]) on++;
+        if (isLight && [-5, 5, -5 * w, 5 * w].some((d) => kind[p + d] === 1)) beside++;
+      }
+      if (on < 0.7 * list.length || beside > 0.03 * list.length) for (const p of list) { kind[p] = 1; near[p] = p; dist[p] = 0; }
+    }
+    // 5. white drawings on colored fills: letters stay white; dividers and grid lines, which touch the
+    // paper or run across the page, go dark with it.
+    const white = new Uint8Array(size); // 1 = white letter, 2 = divider
+    const label = LABEL_SHARE * side;
+    const isWhite = (p) => kind[p] !== 2 && !skipped[p] && Math.min(data[p * 4], data[p * 4 + 1], data[p * 4 + 2]) >= 225;
+    for (let s = 0; s < size; s++) {
+      if (white[s] || kind[s] === 1 || !isWhite(s)) continue;
+      let n = 0;
+      let top = 0;
+      let x0 = w, x1 = 0, y0 = h, y1 = 0, paper = false;
+      stack[top++] = s;
+      white[s] = 1;
+      while (n < top) {
+        const p = stack[n++];
+        const x = p % w;
+        const y = (p - x) / w;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (x + dx < 0 || x + dx >= w || y + dy < 0 || y + dy >= h) continue;
+            const q = p + dy * w + dx;
+            if (white[q] || !isWhite(q)) continue;
+            if (kind[q] === 1) { paper = true; continue; }
+            white[q] = 1;
+            stack[top++] = q;
+          }
+        }
+      }
+      if (paper || (near[s] >= 0 && slim[area[near[s]]]) || x1 - x0 > label || y1 - y0 > label) for (let k = 0; k < n; k++) white[stack[k]] = 2;
+    }
+    // 6. a fill that carries white letters keeps its designed color: raised, it would drown them.
+    const letters = new Int32Array(areas + 1);
+    for (let p = 0; p < size; p++) if (white[p] === 1 && near[p] >= 0 && dist[p] < 4 * thin && kind[near[p]] === 2) letters[area[near[p]]]++;
+    const keepArea = new Uint8Array(areas + 1);
+    const keptColors = [];
+    for (let a = 1; a <= areas; a++) {
+      if (slim[a] || letters[a] < LETTER_PX) continue;
+      const q = first[a] * 4;
+      if (rgbToOklab(data[q], data[q + 1], data[q + 2])[0] < ACCENT_MIN_L) keptColors.push(first[a]);
+    }
+    // Lines may cut one shape into several areas: all areas of that color are kept.
+    for (let a = 1; a <= areas; a++) if (!slim[a] && keptColors.some((q) => diff(first[a], q) <= FLAT_STEP)) keepArea[a] = 1;
+    const kept = new Uint8Array(size);
+    for (let p = 0; p < size; p++) if (kind[p] === 2 && keepArea[area[p]]) kept[p] = 1;
+    return { kind, near, dist, white, kept, area, means, skipped, line: new Uint8Array(size), reach: 2 * (thin + NEAR) };
   }
 
   /** Is the page's most common color a pale tint (a light blue slide)? Then tints are neutrals (7.20). */
@@ -472,27 +630,56 @@
 
   function darkenPixels(data, w, h, skip = [], paper) {
     const tinted = !!paper || tintedPage(data, w, h);
-    const cache = new Map();
-    const cells = accentCells(data, w, h);
-    const src = cells ? data.slice() : null; // the page before mapping, to look at neighbors
-    const alike = (i, j) => Math.abs(src[i] - src[j]) + Math.abs(src[i + 1] - src[j + 1]) + Math.abs(src[i + 2] - src[j + 2]) <= 24;
-    const flatAt = (x, y, i) => (x < 1 || alike(i, i - 4)) && (x + 1 >= w || alike(i, i + 4)) && (y < 1 || alike(i, i - w * 4)) && (y + 1 >= h || alike(i, i + w * 4));
     const boxes = skip.map((r) => [Math.max(0, Math.floor(r[0])), Math.max(0, Math.floor(r[1])), Math.min(w, Math.ceil(r[2])), Math.min(h, Math.ceil(r[3]))])
       .filter((r) => r[2] > r[0] && r[3] > r[1]);
+    const cache = new Map();
+    const mapped = (r, g, b) => {
+      const key = (r << 16) | (g << 8) | b;
+      let out = cache.get(key);
+      if (!out) {
+        out = mapColor(r, g, b, paper, tinted);
+        if (cache.size < 200000) cache.set(key, out);
+      }
+      return out;
+    };
+    const tint = tinted ? TINT_CHROMA : 0;
+    const side = Math.max(w, h);
+    const part = coloredBox(data, w, h, tint, Math.round(0.05 * side));
+    let map = null;
+    let src = null; // that part before mapping, to look at neighbors
+    let pw = 0;
+    let ph = 0;
+    if (part) {
+      pw = part[2] - part[0];
+      ph = part[3] - part[1];
+      src = new Uint8ClampedArray(pw * ph * 4);
+      for (let y = 0; y < ph; y++) src.set(data.subarray(((y + part[1]) * w + part[0]) * 4, ((y + part[1]) * w + part[2]) * 4), y * pw * 4);
+      const inner = boxes.map((b) => [Math.max(0, b[0] - part[0]), Math.max(0, b[1] - part[1]), Math.min(pw, b[2] - part[0]), Math.min(ph, b[3] - part[1])]).filter((b) => b[2] > b[0] && b[3] > b[1]);
+      map = fillMap(src, pw, ph, inner, tint, side);
+      lightLines(map, src, pw, ph, mapped);
+    }
+    const page = mapped(255, 255, 255);
+    const light = mapped(0, 0, 0);
+    let lastKey = -1;
+    let last = page;
     for (let y = 0; y < h; y++) {
       const rowBoxes = boxes.filter((b) => y >= b[1] && y < b[3]);
+      const inRow = part && y >= part[1] && y < part[3];
       for (let x = 0; x < w; x++) {
         if (rowBoxes.length && rowBoxes.some((b) => x >= b[0] && x < b[2])) continue;
         const i = (y * w + x) * 4;
-        const key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
-        const cell = cells ? Math.floor(y / CELL) * cells.cw + Math.floor(x / CELL) : 0;
-        const accentL = cells ? cells.l[cell] : 0;
-        // Darker than the shape under it: its ink (and the ink's soft edges), kept as designed.
-        if (accentL && isInk(rgbToOklab(data[i], data[i + 1], data[i + 2]), accentL, cells.a[cell], cells.b[cell], () => flatAt(x, y, i))) continue;
-        let out = cache.get(key);
+        let out = null;
+        if (inRow && x >= part[0] && x < part[2]) {
+          const X = x - part[0];
+          const Y = y - part[1];
+          const p = Y * pw + X;
+          if (map.kept[p]) continue;
+          if (map.dist[p]) { if (map.dist[p] <= map.reach) out = mixPixel(map, src, pw, ph, X, Y, mapped, page, light); } else if (map.kind[p] === 2) out = mapFill(map, src, pw, ph, X, Y, mapped);
+        }
         if (!out) {
-          out = mapColor(data[i], data[i + 1], data[i + 2], paper, tinted);
-          if (cache.size < 200000) cache.set(key, out);
+          const key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+          if (key !== lastKey) { last = mapped(data[i], data[i + 1], data[i + 2]); lastKey = key; }
+          out = last;
         }
         data[i] = out[0];
         data[i + 1] = out[1];
@@ -501,6 +688,161 @@
     }
     return cache.size;
   }
+
+  // A pixel of a colored fill. Pale tints change fast with their chroma, which turns invisible noise
+  // (compressed pictures) into speckles: map the local mean and add the pixel's own difference.
+  function mapFill(map, src, w, h, x, y, mapped) {
+    const p = y * w + x;
+    const i = p * 4;
+    const same = (X, Y) => {
+      if (X < 0 || X >= w || Y < 0 || Y >= h) return true;
+      const j = (Y * w + X) * 4;
+      return src[j] === src[i] && src[j + 1] === src[i + 1] && src[j + 2] === src[i + 2];
+    };
+    if (same(x - 3, y) && same(x + 3, y) && same(x, y - 3) && same(x, y + 3) && same(x - 6, y - 6) && same(x + 6, y + 6)) return mapped(src[i], src[i + 1], src[i + 2]);
+    const sum = [0, 0, 0];
+    let n = 0;
+    let noisy = false;
+    for (let dy = -6; dy <= 6; dy += 3) {
+      for (let dx = -6; dx <= 6; dx += 3) {
+        const X = x + dx;
+        const Y = y + dy;
+        if (X < 0 || X >= w || Y < 0 || Y >= h) continue;
+        const q = Y * w + X;
+        const j = q * 4;
+        if (map.area[q] !== map.area[p] || Math.abs(src[j] - src[i]) + Math.abs(src[j + 1] - src[i + 1]) + Math.abs(src[j + 2] - src[i + 2]) > FLAT_STEP) continue;
+        if (src[j] !== src[i] || src[j + 1] !== src[i + 1] || src[j + 2] !== src[i + 2]) noisy = true;
+        sum[0] += src[j]; sum[1] += src[j + 1]; sum[2] += src[j + 2];
+        n++;
+      }
+    }
+    if (!noisy) return mapped(src[i], src[i + 1], src[i + 2]);
+    const m = sum.map((v) => Math.round(v / n));
+    return mapped(m[0], m[1], m[2]).map((v, k) => v + src[i + k] - m[k]);
+  }
+
+  // A pixel beside or between fills, at least one of them colored: see fillMap. Its new color, or null = map it plainly.
+  function mixPixel(map, src, w, h, x, y, mapped, page, light) {
+    const m = readMix(map, src, w, h, x, y, mapped);
+    if (!m) return null;
+    const { P, base, base2, ink, dark } = m;
+    const p = y * w + x;
+    // What the ink adds as designed, and what it becomes where the fill under it is dark now.
+    let turned = m.divider && !dark ? 1 : 0;
+    if (dark) {
+      const s = m.toB * m.toB / (m.toB * m.toB + (1 - m.toB) * (1 - m.toB));
+      turned = map.line[p] ? 1 : m.darkA + s * (m.darkB - m.darkA);
+    }
+    const other = dark ? light : page;
+    return P.map((c, k) => Math.round((1 - ink) * base2[k] + (1 - turned) * (c - (1 - ink) * base[k]) + turned * ink * other[k]));
+  }
+
+  // Reads the pixel as a mix of the fill(s) beside it (base, and base2 in their new colors) and ink.
+  function readMix(map, src, w, h, x, y, mapped) {
+    const { kind, near, white, kept } = map;
+    const p = y * w + x;
+    const a = near[p];
+    let b = -1; // the closest fill of another color
+    let da = 1e9;
+    let db = 1e9;
+    let divider = false;
+    const ai = a * 4;
+    for (let dy = -NEAR; dy <= NEAR; dy++) {
+      for (let dx = -NEAR; dx <= NEAR; dx++) {
+        const X = x + dx;
+        const Y = y + dy;
+        if (X < 0 || X >= w || Y < 0 || Y >= h) continue;
+        const q = Y * w + X;
+        if (white[q] === 2) divider = true;
+        if (kind[q] !== 1 && kind[q] !== 2) continue;
+        const d = dx * dx + dy * dy;
+        const j = q * 4;
+        if (Math.abs(src[j] - src[ai]) + Math.abs(src[j + 1] - src[ai + 1]) + Math.abs(src[j + 2] - src[ai + 2]) <= 2 * FLAT_STEP) { if (d < da) da = d; } else if (d < db) { db = d; b = q; }
+      }
+    }
+    if (kind[a] !== 2 && (b < 0 || kind[b] !== 2)) return null;
+    const A = [src[ai], src[ai + 1], src[ai + 2]];
+    const P = [src[p * 4], src[p * 4 + 1], src[p * 4 + 2]];
+    const A2 = kept[a] ? A : mapFill(map, src, w, h, a % w, Math.floor(a / w), mapped);
+    let base = A;
+    let base2 = A2;
+    let toB = 0; // how much the pixel belongs to b, by distance
+    let B2 = A2;
+    if (b >= 0) {
+      const B = [src[b * 4], src[b * 4 + 1], src[b * 4 + 2]];
+      B2 = kept[b] ? B : mapFill(map, src, w, h, b % w, Math.floor(b / w), mapped);
+      const v = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+      const t = Math.min(1, Math.max(0, ((P[0] - A[0]) * v[0] + (P[1] - A[1]) * v[1] + (P[2] - A[2]) * v[2]) / (v[0] * v[0] + v[1] * v[1] + v[2] * v[2])));
+      base = A.map((c, k) => c + t * v[k]);
+      base2 = A2.map((c, k) => c + t * (B2[k] - c));
+      const ra = Math.sqrt(Math.min(da, 2 * NEAR * NEAR));
+      toB = ra / (ra + Math.sqrt(db));
+    }
+    const yb = (base[0] + base[1] + base[2]) / 3;
+    const yp = (P[0] + P[1] + P[2]) / 3;
+    const dark = yp < yb;
+    const ink = dark ? (yb - yp) / Math.max(1, yb) : (yp - yb) / Math.max(1, 255 - yb);
+    // Decided once per area, so a line along it doesn't flicker between black and white.
+    const isDark = (q, now) => {
+      if (kept[q]) return 0;
+      const m = map.means[map.area[q]];
+      const flat = m && Math.abs(m[0] - src[q * 4]) + Math.abs(m[1] - src[q * 4 + 1]) + Math.abs(m[2] - src[q * 4 + 2]) <= 2 * FLAT_STEP;
+      return isDarkNow(flat ? mapped(m[0], m[1], m[2]) : now) ? 1 : 0;
+    };
+    const darkA = isDark(a, A2);
+    const darkB = b < 0 ? darkA : isDark(b, B2);
+    return { P, base, base2, ink, dark, toB, divider, darkA, darkB, a };
+  }
+
+  // A dark line that runs from a colored shape out onto the paper (an arrow) turns light there; it
+  // does so along its whole length on shapes that keep their dark design (7.23).
+  const LINE_INK = 0.3;
+  const LINE_PX = 5; // on the paper and on the shape
+  function lightLines(map, src, w, h, mapped) {
+    const { dist, kind, near } = map;
+    const size = w * h;
+    const ink = new Uint8Array(size); // 1 = on paper, 2 = on a kept shape, 3 = on another shape
+    for (let p = 0; p < size; p++) {
+      if (!dist[p] || dist[p] > map.reach || map.skipped[p]) continue;
+      const i = p * 4;
+      const j = near[p] * 4;
+      if (src[i] + src[i + 1] + src[i + 2] >= src[j] + src[j + 1] + src[j + 2] - 60) continue; // not darker: no ink
+      const m = readMix(map, src, w, h, p % w, Math.floor(p / w), mapped);
+      if (!m) { ink[p] = 1; continue; }
+      if (!m.dark || m.ink < LINE_INK) continue;
+      ink[p] = kind[m.a] === 1 ? (m.darkA ? 1 : 3) : map.kept[m.a] ? 2 : 3;
+    }
+    const seen = new Uint8Array(size);
+    const stack = [];
+    for (let s = 0; s < size; s++) {
+      if (!ink[s] || seen[s]) continue;
+      stack.length = 0;
+      stack.push(s);
+      seen[s] = 1;
+      const count = [0, 0, 0, 0];
+      for (let n = 0; n < stack.length; n++) {
+        const p = stack[n];
+        count[ink[p]]++;
+        const x = p % w;
+        // The line fades where it crosses the edge of a shape: bridge such gaps.
+        for (let dy = -NEAR * w; dy <= NEAR * w; dy += w) {
+          for (let dx = -NEAR; dx <= NEAR; dx++) {
+            const q = p + dy + dx;
+            if (q < 0 || q >= size || x + dx < 0 || x + dx >= w || !ink[q] || seen[q]) continue;
+            seen[q] = 1;
+            stack.push(q);
+          }
+        }
+      }
+      if (count[1] < LINE_PX || count[2] < LINE_PX) continue;
+      for (const p of stack) { // with its soft edge
+        if (ink[p] === 3) continue; // e.g. the outline of a yellow box the arrow starts from
+        const x = p % w;
+        for (let dy = -2 * w; dy <= 2 * w; dy += w) for (let dx = -2; dx <= 2; dx++) if (x + dx >= 0 && x + dx < w && p + dy + dx >= 0 && p + dy + dx < size) map.line[p + dy + dx] = 1;
+      }
+    }
+  }
+  const isDarkNow = (c) => rgbToOklab(c[0], c[1], c[2])[0] < 0.5;
 
   /**
    * The paper tone of a page whose design has dark panels or dark slides: their hue, never lighter

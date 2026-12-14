@@ -170,3 +170,47 @@ test('a pale panel on a white page keeps more tint than the same color as the pa
   assert.deepEqual(onWhite, Array.from(D.mapColor(226, 226, 208, undefined, false)).slice(0, 3).map(Math.round));
   assert.ok(Math.max(...onWhite) > Math.max(...asPage), `${onWhite} vs ${asPage}`);
 });
+
+// A page with shapes drawn by `color(x, y)`; returns the darkened pixel getter.
+function darkPage(w, h, color) {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set([...color(x, y), 255], (y * w + x) * 4);
+  D.darkenPixels(data, w, h);
+  return (x, y) => [...data.slice((y * w + x) * 4, (y * w + x) * 4 + 3)];
+}
+const WHITE = [255, 255, 255];
+const mixOf = (a, b, t) => a.map((v, i) => Math.round(v + t * (b[i] - v)));
+const sumOf = (c) => c[0] + c[1] + c[2];
+
+test('darkenPixels: the soft edge of a colored shape has no light rim (7.22)', () => {
+  const red = [255, 49, 49];
+  const at = darkPage(200, 200, (x) => (x < 100 ? red : x === 100 ? mixOf(red, WHITE, 0.5) : WHITE));
+  const [a, m, b] = [at(90, 100), at(100, 100), at(150, 100)].map(sumOf);
+  assert.ok(m < a && m > b, `${a} > ${m} > ${b}`);
+});
+
+test('darkenPixels: white labels on a colored shape stay white, with smooth edges (7.22)', () => {
+  const red = [255, 49, 49];
+  const label = (x, y) => x >= 80 && x < 120 && y >= 95 && y < 105 && x % 8 < 4;
+  const at = darkPage(200, 200, (x, y) => (x < 20 || x >= 180 || y < 20 || y >= 180 ? WHITE : label(x, y) ? (x % 8 === 0 || x % 8 === 3 ? mixOf(red, WHITE, 0.5) : WHITE) : red));
+  assert.ok(Math.min(...at(81, 100)) > 240, String(at(81, 100)));
+  const soft = at(80, 100);
+  assert.ok(sumOf(soft) > sumOf(red) && sumOf(soft) < 765, String(soft));
+  assert.ok(sumOf(at(5, 5)) < 120); // the paper around it is dark
+});
+
+test('darkenPixels: a shape with white letters keeps its color everywhere (7.23)', () => {
+  const blue = [51, 102, 204];
+  const line = (x) => x === 100; // cuts the shape in two
+  const at = darkPage(240, 200, (x, y) => (x < 20 || x >= 220 || y < 20 || y >= 180 ? WHITE : line(x) ? [10, 10, 10] : x >= 40 && x < 70 && y >= 95 && y < 105 && x % 6 < 2 ? WHITE : blue));
+  assert.deepEqual(at(60, 150), blue);
+  assert.deepEqual(at(180, 150), blue); // the other half too
+});
+
+test('darkenPixels: an arrow from a colored shape onto the paper has one color (7.23)', () => {
+  const blue = [51, 102, 204];
+  const at = darkPage(240, 200, (x, y) => (y === 150 && x >= 100 && x < 230 ? [0, 0, 0]
+    : x < 20 || x >= 180 || y < 20 || y >= 180 ? WHITE : x >= 40 && x < 70 && y >= 95 && y < 105 && x % 6 < 2 ? WHITE : blue));
+  assert.ok(Math.min(...at(140, 150)) > 180, String(at(140, 150)));
+  assert.ok(Math.min(...at(210, 150)) > 180, String(at(210, 150)));
+});
