@@ -38,3 +38,47 @@ test('a line drawing with white surfaces is black and white too (4.79)', () => {
   assert.equal(A.isBlackAndWhite([white], [{ L: 0.6, C: 0.2 }]), false); // colored outline
   assert.equal(A.isBlackAndWhite([], [{ L: 0.13, C: 0 }]), false); // lines only: nothing to invert
 });
+
+test('isScrimIcon: a see-through black heart with a white outline stays (4.73, airbnb.com)', () => {
+  const c = (r, a) => ({ r, g: r, b: r, a });
+  assert.equal(A.isScrimIcon(c(0, 0.5), c(255, 1)), true);
+  assert.equal(A.isScrimIcon(c(0, 1), c(255, 1)), false); // solid black
+  assert.equal(A.isScrimIcon(c(0, 0.5), c(34, 1)), false); // dark outline
+  assert.equal(A.isScrimIcon(c(0, 0.5), null), false);
+});
+
+// A small stand-in for an element with an inline style.
+function styled(decls) {
+  const map = new Map(Object.entries(decls));
+  const el = {
+    dataset: {},
+    style: {
+      getPropertyValue: (p) => (map.get(p) || [''])[0],
+      setProperty: (p, v, prio = '') => map.set(p, [v, prio]),
+      removeProperty: (p) => map.delete(p),
+    },
+    getAttribute: () => [...map].map(([p, [v, i]]) => `${p}: ${v}${i ? ' !important' : ''};`).join(' ') || null,
+    removeAttribute: () => map.clear(),
+    map,
+  };
+  return el;
+}
+
+test('restoreOwn: the inline value the page had comes back (4.73, airbnb.com icons)', () => {
+  const el = styled({ stroke: ['rgb(204, 204, 204)', 'important'], fill: ['none', ''], color: ['red', ''] });
+  const st = {
+    written: new WeakMap([[el, new Map([['stroke', 'rgb(204, 204, 204)'], ['color', 'rgb(1, 1, 1)']])]]),
+    siteInline: new WeakMap([[el, new Map([['stroke', ['currentcolor', '']], ['color', ['blue', '']]])]]),
+    after: new WeakMap(),
+  };
+  A.restoreOwn(st, el);
+  assert.deepEqual(el.map.get('stroke'), ['currentcolor', '']);
+  assert.deepEqual(el.map.get('color'), ['red', '']); // changed by the page since: kept
+});
+
+test('keepsMapLook: satellite and dark maps get no filter, street maps do (4.81)', () => {
+  assert.equal(A.keepsMapLook('Map data ©2026 Google', []), false);
+  assert.equal(A.keepsMapLook('Imagery ©2026 Airbus, Maxar Technologies', []), true);
+  assert.equal(A.keepsMapLook('© OpenStreetMap contributors', ['https://tile.openstreetmap.org/5/17/11.png']), false);
+  assert.equal(A.keepsMapLook('© OpenStreetMap © CARTO', ['https://a.basemaps.cartocdn.com/dark_all/5/17/11.png']), true);
+});

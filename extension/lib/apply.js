@@ -40,6 +40,8 @@
       st = {
         effBg: new WeakMap(), // element -> effective (mapped) background context
         written: new WeakMap(), // element -> Map(prop -> value we wrote inline)
+        siteInline: new WeakMap(), // element -> Map(prop -> [value, priority] the page had inline there)
+        after: new WeakMap(), // element -> its style attribute right after we wrote
         nextId: 0, // data-dp-id counter, continues across batches
         cache: new Map(),
         cacheMap: null,
@@ -265,9 +267,21 @@
   function restoreOwn(st, el) {
     const w = st.written.get(el);
     if (!w) return;
-    for (const [prop, val] of w) {
-      if (el.style.getPropertyValue(prop) === val) el.style.removeProperty(prop);
+    const orig = el.dataset[ATTR];
+    const site = st.siteInline.get(el);
+    if (orig !== undefined && orig !== NONE && st.after.get(el) === el.getAttribute('style')) {
+      el.setAttribute('style', orig); // the page didn't touch it since
+    } else {
+      for (const [prop, val] of w) {
+        if (el.style.getPropertyValue(prop) !== val) continue;
+        el.style.removeProperty(prop);
+        // Give the page its own inline value back (airbnb.com's icons: stroke: currentcolor, 4.73).
+        const own = site && site.get(prop);
+        if (own) el.style.setProperty(prop, own[0], own[1]);
+      }
     }
+    st.siteInline.delete(el);
+    st.after.delete(el);
     const cur = el.getAttribute('style');
     if (cur !== null && cur.trim() === '') el.removeAttribute('style');
     delete el.dataset[ATTR];
@@ -619,10 +633,21 @@
       // Our own ::before/::after rules would be read back as the page's colors and mapped again
       // (colors drifted on every re-theme, duolingo button 4.36): read with them switched off.
       const pseudoSheets = [];
+      const pseudoFreezes = [];
       if (elements.some((el) => el.hasAttribute && el.hasAttribute('data-dp-id'))) {
         for (const box of st.pseudoRules.keys()) {
           const ps = (box === html ? doc : box).getElementById(PSEUDO_STYLE_ID);
-          if (ps && !ps.disabled) { ps.disabled = true; pseudoSheets.push(ps); }
+          if (ps && !ps.disabled) {
+            // With a transition on the ::before, the read below would still give our own color and
+            // the rule would be dropped as not needed (airbnb.com's round buttons turned white, 4.73).
+            const still = doc.createElement('style');
+            still.textContent = '[data-dp-id]::before,[data-dp-id]::after{transition:none !important}';
+            ps.parentNode.appendChild(still);
+            pseudoFreezes.push(still);
+            win.getComputedStyle(html).color; // flush: running transitions end
+            ps.disabled = true;
+            pseudoSheets.push(ps);
+          }
         }
       }
       try {
@@ -832,7 +857,7 @@
                 if (!m.same) writes.push(['fill', m.css]);
               }
             } else {
-              let how = glyphOnSvgShape(el, win, svgShapes, cs.fill);
+              let how = glyphOnSvgShape(el, win, svgShapes, cs.fill) || isScrimIcon(Color.parse(cs.fill), Color.parse(cs.stroke));
               if (how === 'paper') { // white on a dark button or banner is ink, not paper
                 const under = originalParentBg(st, win, el);
                 if (under && Color.rgbToOklch(under).l < 0.6) how = false;
@@ -1024,7 +1049,13 @@
           w = new Map();
           st.written.set(el, w);
         }
+        let site = st.siteInline.get(el);
         for (const [prop, value] of writes) {
+          const own = w.has(prop) ? '' : el.style.getPropertyValue(prop);
+          if (own) {
+            if (!site) st.siteInline.set(el, (site = new Map()));
+            site.set(prop, [own, el.style.getPropertyPriority(prop)]);
+          }
           el.style.setProperty(prop, value, 'important');
           w.set(prop, el.style.getPropertyValue(prop));
           overrides++;
@@ -1061,6 +1092,11 @@
           ps.textContent = Array.from(rules.values()).join('\n');
         }
       }
+      if (pseudoFreezes.length) {
+        win.getComputedStyle(html).color; // commit our colors before the page's transitions return
+        void html.offsetWidth;
+        for (const still of pseudoFreezes) still.remove();
+      }
       if (html.getAttribute('data-dp-applied') !== currentLabel) html.setAttribute('data-dp-applied', currentLabel);
       if (frozen.length) {
         // Commit the new values with transitions still off, then give the page its transitions back.
@@ -1071,6 +1107,8 @@
           if (!st.written.has(el)) delete el.dataset[ATTR];
         }
       }
+      for (const [el] of jobs) st.after.set(el, el.getAttribute('style'));
+      try { applyMaps(doc); } catch (e) { /* ignore */ }
       stats.overrides = overrides;
       stats.pseudoOverrides = pseudoOverrides;
       stats.uniqueColors = cache.size;
@@ -1125,7 +1163,7 @@
     states.delete(doc);
     cleanRoot(doc);
     if (st) for (const sr of st.shadowRoots) cleanRoot(sr);
-    if (doc.documentElement) doc.documentElement.removeAttribute('data-dp-applied');
+    if (doc.documentElement) doc.documentElement.removeAttribute('data-dp-applied'); // also turns the map filter off
   }
 
   // ---- observer: theme elements that appear or change after the first pass ----
@@ -1515,6 +1553,12 @@
     return shapes.some((s) => (s.L >= SVG_BACKDROP_L || s.C >= SVG_BACKDROP_C) &&
       s.rect.width > rect.width * 0.5 && s.rect.height > rect.height * 0.5 &&
       cx >= s.rect.left && cx <= s.rect.left + s.rect.width && cy >= s.rect.top && cy <= s.rect.top + s.rect.height);
+  }
+
+  /** Pure: a see-through dark fill with a light outline: an icon made for photos (airbnb.com's hearts, 4.73). It stays. */
+  function isScrimIcon(fill, stroke) {
+    return !!fill && !!stroke && fill.a > 0 && fill.a <= 0.75 && stroke.a > 0.5 &&
+      Color.rgbToOklch(fill).l < 0.4 && Color.rgbToOklch(stroke).l > 0.9;
   }
 
   /** Pure: nearly the same color, so one would be invisible on the other. */
@@ -2408,6 +2452,42 @@
       el.style.setProperty('background-image', Color.cssUrl(res.url), 'important');
     });
   }
+  // ---- embedded maps (4.81, airbnb.com) ----
+  // Google Maps, Leaflet, Mapbox and MapLibre paint the map on a canvas or as tiles we can't recolor
+  // one by one, and only the page itself could ask them for their own dark style. Their surface gets
+  // the usual filter for dark maps: lightness turned over, hues kept. Markers and buttons are normal
+  // elements and stay out of it. Satellite views and maps that are already dark are left alone.
+  const MAP_STYLE_ID = 'dark-passenger-maps';
+  const MAP_CLASSES = ['gm-style', 'leaflet-container', 'mapboxgl-map', 'maplibregl-map'];
+  const MAP_KEEP = 'data-dp-map-keep';
+  const MAP_CSS = [
+    '.gm-style canvas', '.gm-style img[src*="/maps/vt"]', '.leaflet-container .leaflet-tile-pane',
+    '.mapboxgl-map .mapboxgl-canvas', '.maplibregl-map .maplibregl-canvas',
+  ].map((s) => 'html[data-dp-applied] ' + s.replace(' ', ':not([' + MAP_KEEP + ']) ')).join(',') +
+    '{filter:invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9) !important}';
+
+  /** Pure: satellite or already dark map, by its credits line and the addresses of its tiles. */
+  function keepsMapLook(credits, tileUrls) {
+    if (/\b(imagery|maxar|airbus|landsat|copernicus|earthstar|satellite|aerial)\b/i.test(credits || '')) return true;
+    return (tileUrls || []).some((u) => /satellite|imagery|aerial|\/kh\?|[/_-]dark|dark[/_-]|night/i.test(u));
+  }
+  function applyMaps(doc) {
+    // Runs after every batch (maps load late): class lookups are kept up to date by the browser.
+    if (!doc.getElementsByClassName || !MAP_CLASSES.some((c) => doc.getElementsByClassName(c).length)) return;
+    const maps = doc.querySelectorAll(MAP_CLASSES.map((c) => '.' + c).join(','));
+    for (const m of maps) {
+      const credits = Array.from(m.querySelectorAll('.gm-style-cc, .leaflet-control-attribution, .mapboxgl-ctrl-attrib, .maplibregl-ctrl-attrib'), (e) => e.textContent).join(' ');
+      const tiles = Array.from(m.querySelectorAll('.leaflet-tile, img[src*="/kh?"]')).slice(0, 4).map((i) => i.src || '');
+      const keep = keepsMapLook(credits, tiles);
+      if (keep !== m.hasAttribute(MAP_KEEP)) m.toggleAttribute(MAP_KEEP, keep);
+    }
+    if (doc.getElementById(MAP_STYLE_ID)) return;
+    const el = doc.createElement('style');
+    el.id = MAP_STYLE_ID;
+    el.textContent = MAP_CSS;
+    doc.documentElement.appendChild(el);
+  }
+
   function applyBgLogos(doc, win) {
     const els = doc.querySelectorAll('a, [class*="logo" i], [id*="logo" i]');
     const n = Math.min(els.length, BG_LOGO_SCAN_MAX);
@@ -2509,7 +2589,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {
