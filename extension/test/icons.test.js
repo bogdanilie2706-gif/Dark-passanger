@@ -168,3 +168,18 @@ test('4.63: clearWhite makes the white paper transparent and inverts the ink', (
   assert.deepStrictEqual(Array.from(d.slice(4, 8)), [215, 215, 215, 255]);
   assert.deepStrictEqual(Array.from(d.slice(8, 12)), [230, 30, 30, 255]); // brand red kept
 });
+
+test('cutOutWhite: white around a product goes, white inside it and its colors stay (4.75)', () => {
+  const A2 = require('../lib/apply.js');
+  const w = 7, data = new Uint8ClampedArray(w * w * 4).fill(255);
+  const set = (x, y, c) => { const p = (y * w + x) * 4; [data[p], data[p + 1], data[p + 2]] = c; };
+  const get = (x, y) => Array.from(data.slice((y * w + x) * 4, (y * w + x) * 4 + 4));
+  for (let y = 1; y <= 5; y++) for (let x = 1; x <= 5; x++) if (x === 1 || x === 5 || y === 1 || y === 5) set(x, y, [180, 20, 30]);
+  set(6, 3, [230, 230, 230]); // soft shadow next to the cleared part
+  const res = A2.cutOutWhite(data, w, w);
+  assert.strictEqual(get(0, 0)[3], 0);
+  assert.deepStrictEqual(get(1, 1), [180, 20, 30, 255]);
+  assert.deepStrictEqual(get(3, 3), [255, 255, 255, 255]);
+  assert.deepStrictEqual(get(6, 3), [0, 0, 0, 25]);
+  assert.strictEqual(res.dark, 0);
+});

@@ -25,3 +25,8 @@ test('isMulticolorArtwork: two saturated hues = artwork, one hue or grays = icon
   assert.strictEqual(A.isMulticolorArtwork([{ C: 0.15, h: 250 }, { C: 0.14, h: 252 }]), false);
   assert.strictEqual(A.isMulticolorArtwork([{ C: 0.01, h: 0 }, { C: 0.02, h: 90 }]), false);
 });
+
+test('sameInk: pieces of one wordmark are not each other\'s backdrop (4.82)', () => {
+  assert.strictEqual(A.sameInk({ r: 54, g: 66, b: 184 }, { r: 54, g: 66, b: 184 }), true);
+  assert.strictEqual(A.sameInk({ r: 255, g: 212, b: 59 }, { r: 30, g: 65, b: 94 }), false);
+});

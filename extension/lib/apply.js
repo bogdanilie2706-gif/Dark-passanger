@@ -1509,6 +1509,11 @@
       cx >= s.rect.left && cx <= s.rect.left + s.rect.width && cy >= s.rect.top && cy <= s.rect.top + s.rect.height);
   }
 
+  /** Pure: nearly the same color, so one would be invisible on the other. */
+  function sameInk(a, b) {
+    return Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b)) <= 24;
+  }
+
   /** Pure: >= 2 distinct saturated fills make an SVG a colored artwork (logo, badge, banner). */
   function isMulticolorArtwork(fills) {
     const keys = new Set();
@@ -1535,7 +1540,7 @@
         const o = Color.rgbToOklch(f);
         fills.push({ C: o.c, h: o.h });
         if (o.l < SVG_BACKDROP_L && o.c < SVG_BACKDROP_C) continue;
-        shapes.push({ node: s, rect: s.getBoundingClientRect(), L: o.l, C: o.c });
+        shapes.push({ node: s, rect: s.getBoundingClientRect(), L: o.l, C: o.c, rgb: f });
       }
       info = { shapes, multi: isMulticolorArtwork(fills) };
       cache.set(svg, info);
@@ -1544,7 +1549,8 @@
     if (info.multi && !dark) return true;
     if (!dark) return false;
     // Only shapes drawn before the glyph (earlier in document order) can be under it.
-    const before = info.shapes.filter((s) => s.node !== el && (s.node.compareDocumentPosition(el) & 4));
+    // One in the glyph's own color is another piece of the same wordmark (stripe.com's Decathlon, 4.82).
+    const before = info.shapes.filter((s) => s.node !== el && !sameInk(s.rgb, c) && (s.node.compareDocumentPosition(el) & 4));
     return before.length > 0 && glyphOnShapes(L, el.getBoundingClientRect(), before);
   }
   const HL_MIN_DL = 0.02; // 0.03..0.08 until 4.34 (owner: highlights could be more transparent)
@@ -1896,9 +1902,76 @@
     return !!m && Number(m[1]) / (m[2] ? 100 : 1) > 1;
   }
 
+  // 4.75: product pictures on white that the site blends with 'multiply' (ikea.com's category chips):
+  // on a light chip the white disappears, on our dark chip the whole picture turns black. Show what the
+  // light page shows: the product in its own colors, without the white around it.
+  const CUTOUT_MAX_SIDE = 200;
+  const CUTOUT_WHITE = 244; // flood through this from the border
+  const CUTOUT_FRINGE = 200; // the soft edge (JPEG blur, shadow) next to the cleared part
+  const CUTOUT_HALO = 'drop-shadow(0 0 1px rgba(255, 255, 255, 0.7)) drop-shadow(0 0 3px rgba(255, 255, 255, 0.35))';
+
+  /**
+   * Pure: clear the near-white area connected to the border of RGBA data (in place); pixels touching
+   * it become see-through by how light they are. Other pixels keep their exact color.
+   * Returns { cleared, dark }: share of the picture cleared, share of the rest that is dark.
+   */
+  function cutOutWhite(data, w, h) {
+    const n = w * h;
+    const low = (i) => Math.min(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
+    const out = new Uint8Array(n); // 1 = cleared, 2 = fringe
+    const queue = [];
+    const visit = (i, seed) => {
+      if (out[i] === 1) return;
+      if (data[i * 4 + 3] < 8 || low(i) >= CUTOUT_WHITE) { out[i] = 1; queue.push(i); }
+      else if (!seed && low(i) >= CUTOUT_FRINGE) out[i] = 2;
+    };
+    for (let x = 0; x < w; x++) { visit(x, true); visit((h - 1) * w + x, true); }
+    for (let y = 0; y < h; y++) { visit(y * w, true); visit(y * w + w - 1, true); }
+    while (queue.length) {
+      const i = queue.pop();
+      const x = i % w;
+      if (x > 0) visit(i - 1);
+      if (x < w - 1) visit(i + 1);
+      if (i >= w) visit(i - w);
+      if (i < n - w) visit(i + w);
+    }
+    let cleared = 0;
+    let dark = 0;
+    for (let i = 0; i < n; i++) {
+      const p = i * 4;
+      if (out[i] === 1) { data[p + 3] = 0; cleared++; } else if (out[i] === 2) {
+        const a = 1 - low(i) / 255; // the color that gives this pixel when drawn over white
+        for (let k = 0; k < 3; k++) data[p + k] = Math.round(Math.max(0, (data[p + k] - (1 - a) * 255) / a));
+        data[p + 3] = Math.round(data[p + 3] * a);
+      } else if (Math.max(data[p], data[p + 1], data[p + 2]) < 80) dark++;
+    }
+    return { cleared: cleared / n, dark: n > cleared ? dark / (n - cleared) : 0 };
+  }
+
+  /** Cut-out for a small multiplied picture; true when handled. */
+  function unblendImage(doc, img) {
+    const view = doc.defaultView;
+    if (!view || !/^(multiply|darken)$/.test(view.getComputedStyle(img).mixBlendMode)) return false;
+    const r = img.getBoundingClientRect();
+    if (!r.width || !r.height || r.width > CUTOUT_MAX_SIDE || r.height > CUTOUT_MAX_SIDE) return false;
+    let res = null;
+    const ok = recolorIcon(doc, img, img, 0, 0, {
+      pixels: (data, w, h) => {
+        if (!isWhiteBoxPixels(data, w, h)) return false; // a photo blended on purpose: leave it
+        res = cutOutWhite(data, w, h);
+        return true;
+      },
+    });
+    if (!ok) return false;
+    img.style.setProperty('mix-blend-mode', 'normal', 'important');
+    if (res.dark >= 0.35) img.style.setProperty('filter', CUTOUT_HALO, 'important');
+    return true;
+  }
+
   // Returns 'inverted' | 'dimmed' | 'checked' | 'tainted' | 'skipped'.
   function applyIconToImage(doc, img) {
     if (!(img.complete && img.naturalWidth > 0)) return 'skipped';
+    if (unblendImage(doc, img)) return 'recolored';
     // Our own earlier filter is stored in ATTR; only a filter the site set counts here.
     if (img.dataset[ATTR] === undefined) {
       const view = doc.defaultView;
@@ -2027,7 +2100,9 @@
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       ctx.drawImage(source, 0, 0, w, h);
       const id = ctx.getImageData(0, 0, w, h);
-      recolorIconPixels(id.data, opts);
+      if (opts && opts.pixels) {
+        if (!opts.pixels(id.data, w, h)) return false;
+      } else recolorIconPixels(id.data, opts);
       ctx.putImageData(id, 0, 0);
       url = canvas.toDataURL('image/png');
     } catch (e) {
@@ -2343,7 +2418,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {
