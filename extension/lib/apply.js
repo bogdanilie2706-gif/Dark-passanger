@@ -831,8 +831,12 @@
                 const m = mapCached('bg', cs.fill, c, null);
                 if (!m.same) writes.push(['fill', m.css]);
               }
-            } else if (!glyphOnSvgShape(el, win, svgShapes, cs.fill)) {
-              addText('fill', cs.fill);
+            } else {
+              const how = glyphOnSvgShape(el, win, svgShapes, cs.fill);
+              if (how === 'paper') {
+                const m = mapCached('bg', cs.fill, Color.parse(cs.fill), null);
+                if (!m.same) writes.push(['fill', m.css]);
+              } else if (!how) addText('fill', cs.fill);
             }
             addText('stroke', cs.stroke);
           }
@@ -1521,9 +1525,18 @@
     return keys.size >= 2;
   }
 
+  const BW_MAX_C = 0.04;
+  const BW_PAPER_L = 0.85;
+  const BW_INK_L = 0.4;
+  /** Pure: a drawing in black and white only (notion.com's logo) is inverted as a whole: white -> page dark, black -> light. */
+  function isBlackAndWhite(fills) {
+    return fills.every((f) => f.C <= BW_MAX_C) && fills.some((f) => f.L >= BW_PAPER_L) && fills.some((f) => f.L <= BW_INK_L);
+  }
+
   // True when this SVG element's fill must keep its original color (4.31): dark glyphs drawn on
   // a light/colored shape, and every fill of a multicolor artwork except dark glyphs on nothing
-  // (those still need the text mapping to stay visible on the dark page).
+  // (those still need the text mapping to stay visible on the dark page). 'paper' = a white part of a
+  // black and white drawing (4.77).
   function glyphOnSvgShape(el, win, cache, fillCss) {
     const svg = el.ownerSVGElement;
     if (!svg) return false;
@@ -1538,13 +1551,14 @@
         const f = Color.parse(win.getComputedStyle(s).fill);
         if (!f || f.a === 0) continue;
         const o = Color.rgbToOklch(f);
-        fills.push({ C: o.c, h: o.h });
+        fills.push({ L: o.l, C: o.c, h: o.h });
         if (o.l < SVG_BACKDROP_L && o.c < SVG_BACKDROP_C) continue;
         shapes.push({ node: s, rect: s.getBoundingClientRect(), L: o.l, C: o.c, rgb: f });
       }
-      info = { shapes, multi: isMulticolorArtwork(fills) };
+      info = { shapes, multi: isMulticolorArtwork(fills), blackWhite: isBlackAndWhite(fills) };
       cache.set(svg, info);
     }
+    if (info.blackWhite) return L >= BW_PAPER_L ? 'paper' : false;
     const dark = L < SVG_GLYPH_MAX_L;
     if (info.multi && !dark) return true;
     if (!dark) return false;
@@ -1843,6 +1857,7 @@
   }
 
   const ICON_BACKDROP_DARK = 0.3;
+  const ICON_VIVID_SHARE = 0.1;
   const ICON_BACKDROP = 'rgb(232, 232, 232)';
 
   function classifyIconPixels(data, w, h) {
@@ -1851,6 +1866,7 @@
     let n = 0;
     let sumL = 0;
     let sumC = 0;
+    let vivid = 0;
     let dark = 0; // dark ink pixels (text of a wordmark): neutral, or colored but very dark
     for (let i = 0; i < total; i++) {
       const a = data[i * 4 + 3] / 255;
@@ -1864,13 +1880,15 @@
       // Very dark colored ink counts too (W3C's #002a56 ring lettering next to its blue mark, 4.58):
       // it disappears on the dark page like black text and gets the recolored copy.
       if ((o.l < 0.4 && o.c < 0.06) || o.l < 0.35) dark++;
+      else if (a >= 0.8 && o.c >= 0.1 && o.l >= 0.45) vivid++;
       n++;
     }
     const transparentFrac = total ? transparent / total : 0;
     const avgL = n ? sumL / n : 0;
     const avgC = n ? sumC / n : 0;
     // A very dark colored glyph (mailchimp's #0D0031 navy lockup, C 0.1) reads as black too (4.56).
-    const invert = n > 0 && transparentFrac >= 0.3 && avgL < 0.5 && (avgC < 0.08 || avgL < 0.3);
+    // A vivid mark beside black lettering (Autodesk Instructables' yellow robot, 4.76) must not be flipped.
+    const invert = n > 0 && transparentFrac >= 0.3 && avgL < 0.5 && (avgC < 0.08 || avgL < 0.3) && vivid < ICON_VIVID_SHARE * n;
     // 4.42: a colored mark next to dark text (VueMastery, "JavaScript Certification"): inverting would
     // flip the brand colors, so these get a light backdrop instead.
     const darkFrac = n ? dark / n : 0;
@@ -2014,13 +2032,44 @@
    * light chip): neutral pixels (black/gray/white text and shapes) get their lightness inverted,
    * colored pixels (the brand mark) keep their color. In place on RGBA data.
    */
+  const MARK_COLOR_SHARE = 0.3;
+  /**
+   * Pure: 1 for pixels of connected shapes that hold real color (the robot with its black outlines and
+   * wheels), 0 for shapes of plain dark ink (letters), which are the ones to turn light (4.76).
+   */
+  function colorMarkMask(data, w, h) {
+    const n = w * h;
+    const keep = new Uint8Array(n);
+    const seen = new Uint8Array(n);
+    for (let s0 = 0; s0 < n; s0++) {
+      if (seen[s0] || data[s0 * 4 + 3] < 51) continue;
+      const comp = [s0];
+      seen[s0] = 1;
+      let color = 0;
+      for (let q = 0; q < comp.length; q++) {
+        const i = comp[q];
+        const p = i * 4;
+        if (Math.max(data[p], data[p + 1], data[p + 2]) - Math.min(data[p], data[p + 1], data[p + 2]) > 90) color++;
+        const x = i % w;
+        for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+          if (j < 0 || j >= n || seen[j] || data[j * 4 + 3] < 51) continue;
+          seen[j] = 1;
+          comp.push(j);
+        }
+      }
+      if (color >= MARK_COLOR_SHARE * comp.length) for (const i of comp) keep[i] = 1;
+    }
+    return keep;
+  }
+
   const RECOLOR_NEUTRAL = 40; // max - min channel spread of a "neutral" pixel
   const RECOLOR_DARK_L = 0.35; // very dark colored pixels (mailchimp's #0D0031 navy text) read as black
   function recolorIconPixels(data, opts) {
     const cache = new Map();
     const clearWhite = !!(opts && opts.clearWhite);
+    const keep = opts && opts.keep;
     for (let i = 0; i < data.length; i += 4) {
-      if (data[i + 3] === 0) continue;
+      if (data[i + 3] === 0 || (keep && keep[i >> 2])) continue;
       const r = data[i];
       const g = data[i + 1];
       const b = data[i + 2];
@@ -2078,6 +2127,34 @@
     return top >= 0.92 * opaque;
   }
 
+  /**
+   * Pure: where to draw an SVG without its own size so that its picture fills w x h: Firefox first fits
+   * it into the default 300x150 box, then stretches that box (Instructables' logo came out flat, 4.76).
+   */
+  function defaultSizeRect(w, h) {
+    if (w >= 2 * h) return [0, (h - w / 2) / 2, w, w / 2];
+    return [(w - 2 * h) / 2, 0, 2 * h, h];
+  }
+
+  // Such an SVG reports 300 x something (or something x 150) and leaves the rest of a 300x150 canvas empty.
+  function sizelessSvg(doc, source, nw, nh) {
+    if (!((nw === 300 && nh < 149) || (nh === 150 && nw < 299))) return false;
+    const c = doc.createElement('canvas');
+    c.width = 300;
+    c.height = 150;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.drawImage(source, 0, 0, 300, 150);
+    const d = x.getImageData(0, 0, 300, 150).data;
+    const mx = (300 - nw) / 2 - 2;
+    const my = (150 - nh) / 2 - 2;
+    for (let y = 0; y < 150; y++) {
+      for (let u = 0; u < 300; u++) {
+        if ((u < mx || u >= 300 - mx || y < my || y >= 150 - my) && d[(y * 300 + u) * 4 + 3] > 20) return false;
+      }
+    }
+    return true;
+  }
+
   const RECOLOR_MAX_W = 640;
   /**
    * Paint a recolored copy of `source` (the img itself, or a readable copy of a cross-origin file)
@@ -2092,23 +2169,24 @@
     if (!nw || !nh || !r.width || !r.height) return false;
     const w = Math.max(1, Math.round(Math.min(RECOLOR_MAX_W, 2 * r.width))); // sharp on 2x screens
     const h = Math.max(1, Math.round(w * nh / nw));
+    const fit = view ? view.getComputedStyle(img).objectFit : 'fill';
     let url;
     try {
       const canvas = doc.createElement('canvas');
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(source, 0, 0, w, h);
+      const b = sizelessSvg(doc, source, nw, nh) ? defaultSizeRect(w, h) : [0, 0, w, h];
+      ctx.drawImage(source, b[0], b[1], b[2], b[3]);
       const id = ctx.getImageData(0, 0, w, h);
       if (opts && opts.pixels) {
         if (!opts.pixels(id.data, w, h)) return false;
-      } else recolorIconPixels(id.data, opts);
+      } else recolorIconPixels(id.data, opts && opts.clearWhite ? opts : { ...opts, keep: colorMarkMask(id.data, w, h) });
       ctx.putImageData(id, 0, 0);
       url = canvas.toDataURL('image/png');
     } catch (e) {
       return false;
     }
-    const fit = view ? view.getComputedStyle(img).objectFit : 'fill';
     if (img.dataset[ATTR] === undefined) {
       img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
     }
@@ -2418,7 +2496,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

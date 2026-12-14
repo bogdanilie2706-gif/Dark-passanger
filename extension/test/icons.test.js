@@ -183,3 +183,30 @@ test('cutOutWhite: white around a product goes, white inside it and its colors s
   assert.deepStrictEqual(get(6, 3), [0, 0, 0, 25]);
   assert.strictEqual(res.dark, 0);
 });
+
+test('a vivid mark beside black lettering: not inverted; the mark keeps its outlines, letters are recolored (4.76)', () => {
+  const A2 = require('../lib/apply.js');
+  const w = 20, h = 6, data = new Uint8ClampedArray(w * h * 4);
+  const set = (x, y, c) => data.set([...c, 255], (y * w + x) * 4);
+  for (let y = 1; y < 5; y++) for (let x = 1; x < 5; x++) set(x, y, x === 1 || x === 4 ? [0, 0, 0] : [255, 194, 26]);
+  for (let x = 8; x < 18; x++) for (let y = 1; y < 4; y++) set(x, y, [0, 0, 0]);
+  const cls = A2.classifyIconPixels(data, w, h);
+  assert.strictEqual(cls.invert, false);
+  assert.strictEqual(cls.backdrop, true);
+  const keep = A2.colorMarkMask(data, w, h);
+  assert.strictEqual(keep[w + 1], 1); // black outline of the mark
+  assert.strictEqual(keep[w + 9], 0); // a letter
+});
+
+test('isBlackAndWhite: only neutral drawings with both white and black (4.77)', () => {
+  const A2 = require('../lib/apply.js');
+  assert.strictEqual(A2.isBlackAndWhite([{ L: 1, C: 0 }, { L: 0.1, C: 0.01 }]), true);
+  assert.strictEqual(A2.isBlackAndWhite([{ L: 0.1, C: 0 }]), false);
+  assert.strictEqual(A2.isBlackAndWhite([{ L: 1, C: 0 }, { L: 0.1, C: 0 }, { L: 0.6, C: 0.2 }]), false);
+});
+
+test('defaultSizeRect: undoes the 300x150 letterbox of an SVG without its own size (4.76)', () => {
+  const A2 = require('../lib/apply.js');
+  assert.deepStrictEqual(A2.defaultSizeRect(300, 100), [0, -25, 300, 150]);
+  assert.deepStrictEqual(A2.defaultSizeRect(100, 100), [-50, 0, 200, 100]);
+});
