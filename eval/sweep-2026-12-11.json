@@ -377,8 +377,10 @@
     },
     {
      "url": "https://www.britannica.com/",
-     "issues": [],
-     "fixedBy": "ok"
+     "issues": [
+      "TRENDING label icon (CSS background on span.icon-true) stayed dark"
+     ],
+     "fixedBy": "4.87"
     },
     {
      "url": "https://www.mayoclinic.org/",

@@ -4,10 +4,10 @@
 |---|---|---|---|---|---|---|---|---|---|
 | invertL | 27.44 | 26.36 | 19.31 | 28.09 | 19.68 | 25.65 | 27.23 | 23.96 | 70.1% |
 | baseline | 13.24 | 11.58 | 6.77 | 18.87 | 7.86 | 10.05 | 7.69 | 38.10 | 100.0% |
-| model | 10.32 | 8.80 | 5.61 | 13.02 | 6.62 | 8.19 | 7.03 | 17.03 | 100.0% |
+| model | 10.32 | 8.73 | 6.06 | 13.02 | 6.62 | 8.09 | 7.03 | 16.69 | 100.0% |
 | light (no theme) | - | - | - | - | - | - | - | - | 90.9% |
 
-Measured on 26 hold-out sites, 11249 rows (9402 text/link rows for WCAG), 2026-12-11, model hgb_leaf31 16052c4321.
+Measured on 26 hold-out sites, 11249 rows (9402 text/link rows for WCAG), 2026-12-15, model hgb_leaf31 16052c4321.
 bg by area = background ΔE weighted by on-screen area (capped at one viewport), averaged over sites: the surfaces you actually look at.
 ΔE = CIEDE2000 between the method's dark color and the site's real dark color (lower = closer to the designers' theme).
 WCAG pass = text/link contrast against the method's own painted bg >= 4.5 (3.0 for large text).
@@ -21,5 +21,7 @@ WCAG pass = text/link contrast against the method's own painted bg >= 4.5 (3.0 f
 | 2026-12-11 | 13 | 1 | 1 | www.python.org |
 | 2026-12-11b | 10 | 0 | 3 | - |
 | 2026-12-11c | 24 | 0 | 0 | - |
+| 2026-12-11e | 14 | 3 | 0 | pdf-own02, pdf-slides-p4, tailwindcss.com |
+| 2026-12-13 | 27 | 4 | 0 | pdf-ch-report-p16, pdf-emotions-deck-p8, www.ikea.com_gb-en, www.instructables.com |
 
 Comments are turned into tasks in docs/TASKS.md; the JSON files keep them with the task ids.

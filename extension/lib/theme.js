@@ -8,7 +8,7 @@
   const M = inNode ? require('./model.js') : root.DPModel;
 
   const CHROMA_ACCENT = 0.04;
-  const DEFAULT_WEIGHT = 'area'; // eval: site-mean dE 11.82 (uniform) -> 10.67 (area), see DECISIONS.md
+  const DEFAULT_WEIGHT = 'textCap'; // eval: site-mean dE 11.82 (uniform) -> 10.67 (area); text rows capped (4.86), see DECISIONS.md
   const MIN_CONTRAST = 4.5;
   const BODY_CONTRAST = 7; // owner decision Q6 (c): long body text gets WCAG AAA, the rest AA
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'HEAD', 'META', 'LINK', 'TITLE', 'BR', 'WBR']);
@@ -147,7 +147,7 @@
   // Django's own dark theme keeps it at 0.53, Dark Reader at 0.57).
   const ACCENT_MAX_DROP = 0.2;
   const ACCENT_MIN_C = 0.09; // muted decorative tints (joshwcomeau clouds/footer, C ~0.07) are not accents
-  const MAPPING_REV = 14; // 14: page takes the site's own tinted near-black (4.70); 13: site tint on neutral dark surfaces (4.52); 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
+  const MAPPING_REV = 15; // 15: text/link/border rows weighted by area capped at 0.01 (4.86); 14: page takes the site's own tinted near-black (4.70); 13: site tint on neutral dark surfaces (4.52); 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -157,7 +157,15 @@
     uniform: () => 1,
     area: (r) => Math.max((r.ctx && r.ctx.areaFrac) || 0, 1e-4),
     sqrtArea: (r) => Math.sqrt(Math.max((r.ctx && r.ctx.areaFrac) || 0, 1e-4)),
+    textCap: (r) => Math.max(Math.min((r.ctx && r.ctx.areaFrac) || 0, r.prop === 'bg' ? Infinity : TEXT_WEIGHT_CAP), 1e-4),
   };
+  // 4.86: text, link and border rows count by area only up to this share of the viewport. A heading's
+  // box can be ten times bigger in one layout than in another (mailchimp: five h3 at 0.029 vs 0.003
+  // depending on when the page was read), and with plain area weights those few boxes decided the
+  // color of all the site's body text (rgb 210 vs 189; now 214 vs 206). 0.01 keeps ordinary
+  // headings at full weight (0.003 dimmed mozilla.org's h1 from 161 to 132). Hold-out (26 sites):
+  // text dE 8.19 -> 8.09, border 17.03 -> 16.69, site-mean 10.32 (caps 0.001-0.03 all within 0.03).
+  const TEXT_WEIGHT_CAP = 0.01;
 
   // Big light surfaces (page and content backgrounds, 5.1f): the model's lightness for them varies a
   // lot between sites, while designers keep them in a narrow band. Shrink toward the band's center:

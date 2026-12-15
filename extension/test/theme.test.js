@@ -323,3 +323,20 @@ test('siteNearBlack: a tinted near-black ink is found; neutral black or a lighte
   assert.equal(T.siteNearBlack([t([0, 0, 0, 1]), t([51, 51, 51, 1])]), null);
   assert.equal(T.siteNearBlack([t([33, 53, 71, 1]), t([33, 53, 71, 1])]), null);
 });
+
+test('buildMapping: a few big heading boxes do not decide the color of all body text (4.86, mailchimp)', () => {
+  const brown = [35, 30, 21, 1];
+  const page = (h3Area) => [
+    { prop: 'bg', light: [255, 255, 255, 1], ctx: ctx({ areaFrac: 8.8, depth: 0, tag: 'body' }) },
+    ...Array.from({ length: 20 }, () => ({ prop: 'text', light: brown, ctx: ctx({ tag: 'p', areaFrac: 0.002, depth: 6, hasText: true }) })),
+    ...Array.from({ length: 5 }, () => ({ prop: 'text', light: brown, ctx: ctx({ tag: 'h3', areaFrac: h3Area, depth: 5, fontSize: 28, fontWeight: 700, isHeading: true, hasText: true }) })),
+  ];
+  const dist = (opts) => {
+    const a = M.rgbToOklab(T.buildMapping(model, page(0.012), opts).mapping['text|35,30,21,1']);
+    const b = M.rgbToOklab(T.buildMapping(model, page(0.029), opts).mapping['text|35,30,21,1']);
+    return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  };
+  // Heading boxes past the cap (0.012 vs 0.029 of the viewport) no longer move the text color.
+  assert.ok(dist({}) < 0.002, 'default ' + dist({}));
+  assert.ok(dist({ weight: 'area' }) > 0.005, 'plain area weights: ' + dist({ weight: 'area' }));
+});
