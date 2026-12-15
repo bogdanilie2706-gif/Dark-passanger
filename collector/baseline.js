@@ -4,7 +4,7 @@
 //   node baseline.js add-pdf <file.pdf> --id name [--page N]
 //   node baseline.js approve [id,id] [--ext dir]       record the current look as the approved one
 //   node baseline.js check [id,id] [--ext dir]         compare; exit 1 on any regression
-// check writes eval/baseline/last.json and items/<id>/now.png (git-ignored).
+// check writes eval/baseline/last.json and items/<id>/now.png + now.json (git-ignored).
 import http from 'node:http';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -296,6 +296,7 @@ async function main() {
       const dir = path.join(ITEMS, it.id);
       if (!existsSync(path.join(dir, 'approved.json'))) { console.log(`${it.id}: not approved yet, skipped`); return; }
       const ok = JSON.parse(await readFile(path.join(dir, 'approved.json'), 'utf8'));
+      await writeFile(path.join(dir, 'now.json'), JSON.stringify(record));
       const share = pixelDiff(await readPng(path.join(dir, 'approved.png')), await readPng(png), cfg.thresholds.pixelDeltaE ?? cfg.thresholds.deltaE);
       const r = { id: it.id, type: it.type, url: it.url || '', ...compareRecords(ok, record, share, cfg.thresholds) };
       out.push(r);

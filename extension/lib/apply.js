@@ -566,10 +566,22 @@
     // big img/video, nothing opaque sits between them, and the image is opaque under the text
     // (a transparent PNG overlay would show our dark page there instead).
     const mediaAlpha = new Map(); // img -> 32x32 RGBA sample, or null when unreadable
+    // Pictures down to card size count here (lego.com's 155x218 category cards with the label
+    // drawn on the picture, 4.85): the opaque-under-the-text check below keeps it precise.
+    let cardMedia = null;
     const onOpaqueMedia = (el) => {
-      if (!overMedia(el)) return false;
+      if (!cardMedia) {
+        cardMedia = [];
+        const minArea = CARD_MEDIA_AREA * (vw || 1280) * (vh || 800);
+        for (const m of Array.from(doc.querySelectorAll('video, img')).slice(0, 300)) {
+          const b = m.getBoundingClientRect();
+          if (b.width >= CARD_MEDIA_MIN && b.height >= CARD_MEDIA_MIN && b.width * b.height >= minArea) cardMedia.push([m, b]);
+        }
+      }
+      if (!cardMedia.length) return false;
       const r = el.getBoundingClientRect();
-      const hit = media.find(([m, b]) => (m.localName === 'img' || m.localName === 'video') && !el.contains(m) &&
+      if (!r.width || !r.height) return false;
+      const hit = cardMedia.find(([m, b]) => (m.localName === 'img' || m.localName === 'video') && !el.contains(m) &&
         r.left >= b.left - 2 && r.right <= b.right + 2 && r.top >= b.top - 2 && r.bottom <= b.bottom + 2);
       if (!hit) return false;
       const [m, b] = hit;
@@ -1833,6 +1845,8 @@
     return o.l >= KEEP_OVER_MEDIA_L && o.c <= KEEP_OVER_MEDIA_C;
   }
   const HALO_MEDIA_AREA = 0.05; // of the viewport
+  const CARD_MEDIA_AREA = 0.02; // of the viewport: pictures a label may be drawn on (4.85)
+  const CARD_MEDIA_MIN = 96; // px, both sides
 
   function hasOwnText(el) {
     for (const n of el.childNodes) if (n.nodeType === 3 && n.textContent.trim()) return true;
@@ -2402,6 +2416,22 @@
     return n > 0 && white / n >= WHITE_BOX_EDGE_SHARE;
   }
 
+  /** Whether visible text of the image's nearby ancestors (3 levels) is drawn over its box. */
+  function textOverBox(img, r) {
+    let p = img.parentElement;
+    for (let lvl = 0; lvl < 3 && p; lvl++, p = p.parentElement) {
+      const els = p.querySelectorAll('*');
+      const n = Math.min(els.length, 60);
+      for (let i = 0; i < n; i++) {
+        const e = els[i];
+        if (e === img || e.contains(img) || !hasOwnText(e)) continue;
+        const b = e.getBoundingClientRect();
+        if (b.width > 0 && b.height > 0 && b.left < r.right - 2 && b.right > r.left + 2 && b.top < r.bottom - 2 && b.bottom > r.top + 2) return true;
+      }
+    }
+    return false;
+  }
+
   function dimWhiteBoxImage(doc, img, r) {
     if (!(r.width >= 64 && r.height >= 64)) return 'skipped';
     const scale = Math.min(1, 64 / Math.max(img.naturalWidth, img.naturalHeight));
@@ -2419,6 +2449,9 @@
       return 'tainted';
     }
     if (!isWhiteBoxPixels(data, w, h)) return 'checked';
+    // A filter lifts the image into its own layer, painted above later in-flow siblings: a label
+    // drawn on the picture (lego.com's category cards, 4.85) would vanish behind it. Left undimmed.
+    if (textOverBox(img, r)) return 'checked';
     if (img.dataset[ATTR] === undefined) {
       img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
     }

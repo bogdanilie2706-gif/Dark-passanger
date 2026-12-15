@@ -341,6 +341,78 @@
      "fixedBy": "4.63 partly; rest Q10"
     }
    ]
+  },
+  {
+   "batch": 7,
+   "date": "2026-12-15",
+   "notes": "owner list rest (imdb, tripadvisor, paypal) + news/reference/shop sites; bbc consent logo fixed earlier (4.83)",
+   "sites": [
+    {
+     "url": "https://www.imdb.com/",
+     "issues": [
+      "skipped: robots.txt disallows"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.tripadvisor.com/",
+     "issues": [
+      "skipped: bot check (HTTP 403)"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.paypal.com/us/home",
+     "issues": [
+      "skipped: bot check (captcha frame)"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.booking.com/",
+     "issues": [
+      "skipped: bot check (chal_t redirect)"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.britannica.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.mayoclinic.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.lego.com/en-us",
+     "issues": [
+      "category card labels drawn on light pictures vanished (dim filter layer + text-on-photo size limit)"
+     ],
+     "fixedBy": "4.85"
+    },
+    {
+     "url": "https://www.investopedia.com/",
+     "issues": [
+      "sidebar heading light on a same-origin near-white texture picture",
+      "ticker bar (small cross-origin widget frame) stays white: frames under 350x250 are left alone by 6.11b"
+     ],
+     "fixedBy": "4.84 (fd47778); ticker: by design"
+    },
+    {
+     "url": "https://www.wired.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.bbc.com/news",
+     "issues": [
+      "consent dialog logo"
+     ],
+     "fixedBy": "4.83 (79d531a)"
+    }
+   ]
   }
  ]
 }
