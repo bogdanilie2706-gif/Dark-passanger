@@ -785,15 +785,23 @@
             } else if (hasUrl) {
               const isRoot = el === html || el === body;
               const r = isRoot ? null : el.getBoundingClientRect();
-              const remove = shouldDropBgImage({
+              const hasText = !isRoot && (el.textContent || '').trim().length > 0;
+              let remove = shouldDropBgImage({
                 isRoot,
                 repeat: cs.backgroundRepeat,
                 size: cs.backgroundSize,
-                hasText: !isRoot && (el.textContent || '').trim().length > 0,
+                hasText,
                 width: r ? r.width : 0,
                 height: r ? r.height : 0,
                 vw,
               });
+              // 4.84: a kept picture behind text may be a washed-out near-white texture (investopedia's
+              // sidebar): read it later and drop it if so; once known, every re-theme drops it again.
+              if (!remove && !isRoot && hasText) {
+                const t = bgTextureDone.get(el);
+                if (t === true) remove = true;
+                else if (t === undefined && r.width >= TEXTURE_MIN_BOX && r.height >= TEXTURE_MIN_BOX) queueBgTexture(doc, el, cs);
+              }
               if (remove) {
                 writes.push(['background-image', 'none']);
                 bgImagesRemoved++;
@@ -2454,6 +2462,62 @@
       .then((b) => (!b ? null : /svg/i.test(b.type) ? svgImage(b) : createImageBitmap(b)))
       .catch(() => null);
   }
+  // ---- near-white texture pictures behind text (4.84, investopedia.com) ----
+  // A box with text over a cover/contain picture keeps the picture (it is usually content). Some
+  // sites use a washed-out near-white texture there instead: the text turns light and the box stays
+  // white. Same-origin pictures only (Q10: no new fetches for other hosts): sampled at 24x24 once;
+  // all opaque, very light and flat -> the picture is dropped and the dark page shows through.
+  const TEXTURE_MIN_BOX = 120;
+  const TEXTURE_SAMPLE = 24;
+  const TEXTURE_MEAN_L = 0.88; // OKLab L
+  const TEXTURE_SPREAD = 0.08; // mean - 5th percentile
+  const bgTextureDone = new WeakMap(); // el -> 'pending' | false | true (drop)
+  /** Pure: RGBA pixels of a sampled picture are a near-white flat texture. Unit-tested. */
+  function isLightTexturePixels(data) {
+    const n = Math.floor(data.length / 4);
+    if (!n) return false;
+    const ls = new Array(n);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      if (data[i * 4 + 3] < 250) return false;
+      const l = Color.rgbToOklch({ r: data[i * 4], g: data[i * 4 + 1], b: data[i * 4 + 2] }).l;
+      ls[i] = l;
+      sum += l;
+    }
+    const mean = sum / n;
+    if (mean < TEXTURE_MEAN_L) return false;
+    ls.sort((a, b) => a - b);
+    return mean - ls[Math.floor(n * 0.05)] <= TEXTURE_SPREAD;
+  }
+  function queueBgTexture(doc, el, cs) {
+    const url = bgLogoUrl({ backgroundImage: cs.backgroundImage, backgroundRepeat: 'no-repeat' });
+    let abs;
+    try { abs = new URL(url, doc.baseURI); } catch (e) { bgTextureDone.set(el, false); return; }
+    if (!url || !/^https?:$/i.test(abs.protocol) || abs.origin !== new URL(doc.baseURI).origin) {
+      bgTextureDone.set(el, false);
+      return;
+    }
+    bgTextureDone.set(el, 'pending');
+    loadReadable(doc, abs.href).then((src) => {
+      let drop = false;
+      try {
+        if (src) {
+          const c = doc.createElement('canvas');
+          c.width = TEXTURE_SAMPLE;
+          c.height = TEXTURE_SAMPLE;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.drawImage(src, 0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE);
+          drop = isLightTexturePixels(ctx.getImageData(0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE).data);
+        }
+      } catch (e) { drop = false; }
+      bgTextureDone.set(el, drop);
+      if (!drop || !el.isConnected || !doc.documentElement.hasAttribute('data-dp-applied')) return;
+      withPaused(() => {
+        if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+        el.style.setProperty('background-image', 'none', 'important');
+      });
+    });
+  }
   function writeBgLogo(el, res) {
     withPaused(() => {
       if (el.dataset[ATTR] === undefined) {
@@ -2598,7 +2662,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

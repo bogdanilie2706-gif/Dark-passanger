@@ -41,3 +41,27 @@ test('an illustration drawn at an explicit size well under its wide text box is 
   assert.strictEqual(shouldDropBgImage({ ...hero, size: 'auto' }), true);
   assert.strictEqual(shouldDropBgImage({ ...hero, size: '1200px auto' }), true);
 });
+
+// 4.84: near-white flat texture pictures behind text are dropped.
+const { isLightTexturePixels } = require('../lib/apply.js');
+function px(n, f) {
+  const d = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) { const [r, g, b, a] = f(i); d.set([r, g, b, a], i * 4); }
+  return d;
+}
+
+test('near-white flat texture (investopedia sidebar) is a light texture', () => {
+  assert.strictEqual(isLightTexturePixels(px(576, (i) => [240 + (i % 9), 242 + (i % 7), 250, 255])), true);
+});
+
+test('a bright sky photo with darker parts is not a light texture', () => {
+  assert.strictEqual(isLightTexturePixels(px(576, (i) => (i % 10 === 0 ? [60, 80, 90, 255] : [235, 240, 248, 255]))), false);
+});
+
+test('a mid-tone photo is not a light texture', () => {
+  assert.strictEqual(isLightTexturePixels(px(576, () => [150, 160, 170, 255])), false);
+});
+
+test('a see-through picture is not a texture', () => {
+  assert.strictEqual(isLightTexturePixels(px(576, () => [250, 250, 250, 120])), false);
+});
