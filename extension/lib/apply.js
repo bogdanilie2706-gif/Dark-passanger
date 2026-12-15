@@ -2025,20 +2025,6 @@
     return { r: 255, g: 255, b: 255, a: 1 };
   }
 
-  // 4.97: the picture sits on a light surface on the light page: the nearest painted parent has a
-  // light opaque color and no background picture or gradient (perl.org's and esa.int's white
-  // logos sit on gradient headers whose color is transparent).
-  function lightSurfaceUnder(st, win, el) {
-    for (let p = parentOf(el); p; p = parentOf(p)) {
-      const cs = win.getComputedStyle(p);
-      if (cs.backgroundImage && cs.backgroundImage !== 'none') return false;
-      const css = st.origBgCss.has(p) ? st.origBgCss.get(p) : cs.backgroundColor;
-      const c = Color.parse(css);
-      if (c && c.a >= 0.99) return Color.luminance(c) >= SEAM_LIGHT_SURFACE;
-    }
-    return true;
-  }
-
   const ICON_BACKDROP_DARK = 0.3;
   const ICON_INVERT_MAX_L = 0.56;
   const ICON_VIVID_SHARE = 0.1;
@@ -2268,7 +2254,7 @@
     // 4.97: opaque white beside the see-through part of a picture shown on a light surface reads as
     // the page itself (imf.org's seal 'shadow'); on our dark page it shows as white bars. Cut it out.
     if (!cls.invert && !cls.backdrop && seamWhiteShare(data, w, h) >= SEAM_WHITE_MIN &&
-      lightSurfaceUnder(getState(doc), doc.defaultView, img) &&
+      Color.luminance(originalParentBg(getState(doc), doc.defaultView, img)) >= SEAM_LIGHT_SURFACE &&
       recolorIcon(doc, img, img, 0, 0, { pixels: (d, cw, ch) => { cutOutWhite(d, cw, ch); return true; } })) return 'recolored';
     if (textShaped && !cls.invert) return dimWhiteBoxImage(doc, img, r);
     if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h) && recolorIcon(doc, img, img, 0, 0, { clearWhite: true })) return 'recolored';
