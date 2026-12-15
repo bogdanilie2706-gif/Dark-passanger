@@ -951,6 +951,16 @@
             }
             if (!m.same) writes.push([`border-${side}-color`, m.css]);
           }
+          // Outlines were never themed: wikipedia.org masks a line behind its language button with a
+          // 16px white outline (a white frame on the dark page). Thick ones are a fill, thin ones a border.
+          const oRole = outlineRole(cs.outlineStyle, cs.outlineWidth);
+          if (oRole) {
+            const oc = Color.parse(cs.outlineColor);
+            if (oc && oc.a > 0) {
+              const m = mapCached(oRole, cs.outlineColor, oc, null);
+              if (!m.same) writes.push(['outline-color', m.css]);
+            }
+          }
           for (const [prop, val] of [['text-shadow', cs.textShadow], ['box-shadow', cs.boxShadow]]) {
             // Halos and fills (Django extends its white column with `-1200px 0 0 0 #fff`) are
             // background; a thin outer box-shadow ring is a border.
@@ -1984,6 +1994,13 @@
       .join(',');
   }
 
+  /** Pure: the role of an element's outline color: null when none is drawn, 'bg' when thicker than 3px (a fill), else 'border'. */
+  function outlineRole(style, width) {
+    const w = parseFloat(width);
+    if (!style || style === 'none' || style === 'hidden' || !(w > 0)) return null;
+    return w > 3 ? 'bg' : 'border';
+  }
+
   /** Pure: 'border' for a thin outer box-shadow ring (no blur, offsets and spread <= 3 px), else 'bg'. */
   function shadowLayerRole(layer) {
     if (/inset/.test(layer)) return 'bg';
@@ -2582,7 +2599,8 @@
   const BG_LOGO_RESCAN_MS = [800, 2500, 6000];
   const bgLogoDone = new WeakMap(); // el -> 'pending' | null (not a dark logo) | {url, size}
   function bgLogoUrl(cs) {
-    const img = cs.backgroundImage || '';
+    // A fully transparent gradient layer in front (wikipedia.org's old SVG-fallback trick) paints nothing.
+    const img = String(cs.backgroundImage || '').replace(/^(linear-gradient\(\s*(rgba\([^)]*,\s*0\)|transparent)\s*,\s*(rgba\([^)]*,\s*0\)|transparent)\s*\)\s*,\s*)+/, '');
     if (!/^url\(/.test(img) || img.includes(',') || /^url\(["']?data:/.test(img)) return null;
     if (String(cs.backgroundRepeat).trim() !== 'no-repeat') return null;
     return (img.match(/^url\(\s*["']?([^"')]+)["']?\s*\)$/) || [])[1] || null;
@@ -2672,6 +2690,7 @@
         el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
       }
       if (res.size) el.style.setProperty('background-size', res.size, 'important');
+      if (res.pos) el.style.setProperty('background-position', res.pos, 'important');
       el.style.setProperty('background-image', Color.cssUrl(res.url), 'important');
       ownBg.add(el);
     });
@@ -2721,6 +2740,21 @@
   function isSpritePosition(pos) {
     return /(^|[\s,(])-\d*\.?\d/.test(String(pos || ''));
   }
+  /**
+   * Pure: the part of a sprite sheet a box shows, in sheet px ({x, y, w, h}), when the sheet is drawn at
+   * its own size (background-size auto) at a plain px offset; else null. List values: the last layer.
+   * Unit-tested (4.96, wikipedia.org's wordmark and Wikimedia logo).
+   */
+  function spriteCrop(position, size, boxW, boxH) {
+    const last = (v) => String(v || '').split(',').pop().trim();
+    if (!/^auto( auto)?$/.test(last(size))) return null;
+    const m = last(position).match(/^(-?[\d.]+)px (-?[\d.]+)px$/);
+    if (!m || !(boxW > 0) || !(boxH > 0)) return null;
+    const x = -parseFloat(m[1]) || 0;
+    const y = -parseFloat(m[2]) || 0;
+    if (x < 0 || y < 0) return null;
+    return { x, y, w: boxW, h: boxH };
+  }
   function applyBgLogos(doc, win) {
     const logos = doc.querySelectorAll('a, [class*="logo" i], [id*="logo" i]');
     const icons = doc.querySelectorAll('[class*="icon" i]:not(a):not(svg):not(img)');
@@ -2738,8 +2772,14 @@
       const cs = win.getComputedStyle(el);
       const url = bgLogoUrl(cs);
       if (!url) continue;
-      if (isIcon && isSpritePosition(cs.backgroundPosition)) continue;
       const r = el.getBoundingClientRect();
+      // Sprite sheets: only the part the box shows is checked and recolored (a box-sized copy at 0 0).
+      let crop = null;
+      if (isSpritePosition(cs.backgroundPosition)) {
+        crop = parseFloat(cs.borderLeftWidth) || parseFloat(cs.borderTopWidth) || parseFloat(cs.paddingLeft) || parseFloat(cs.paddingTop)
+          ? null : spriteCrop(cs.backgroundPosition, cs.backgroundSize, el.clientWidth, el.clientHeight);
+        if (!crop && isIcon) continue;
+      }
       if (!(r.width >= 24 && r.height >= 12) || !(isLogoSized(r.width, r.height, 0, 0) || (r.width <= 400 && r.height <= 96 && r.width >= 2 * r.height))) continue;
       bgLogoDone.set(el, 'pending');
       let abs;
@@ -2748,9 +2788,15 @@
       loadReadable(doc, abs).then((src) => {
         bgLogoDone.set(el, null);
         if (!src || !el.isConnected) return;
-        const nw = src.naturalWidth || src.width;
-        const nh = src.naturalHeight || src.height;
-        if (!nw || !nh) return;
+        const NW = src.naturalWidth || src.width;
+        const NH = src.naturalHeight || src.height;
+        if (!NW || !NH) return;
+        if (crop && (crop.x + crop.w > NW + 1 || crop.y + crop.h > NH + 1)) return;
+        const sx = crop ? crop.x : 0;
+        const sy = crop ? crop.y : 0;
+        const nw = crop ? Math.min(crop.w, NW - sx) : NW;
+        const nh = crop ? Math.min(crop.h, NH - sy) : NH;
+        if (!(nw > 0 && nh > 0)) return;
         const scale = Math.min(1, 64 / Math.max(nw, nh));
         const w = Math.max(1, Math.round(nw * scale));
         const h = Math.max(1, Math.round(nh * scale));
@@ -2760,7 +2806,7 @@
           c.width = w;
           c.height = h;
           const ctx = c.getContext('2d', { willReadFrequently: true });
-          ctx.drawImage(src, 0, 0, w, h);
+          ctx.drawImage(src, sx, sy, nw, nh, 0, 0, w, h);
           const cls = classifyIconPixels(ctx.getImageData(0, 0, w, h).data, w, h);
           if (!cls.invert && !cls.backdrop) return;
           const W = Math.max(1, Math.round(Math.min(RECOLOR_MAX_W, 2 * r.width)));
@@ -2769,7 +2815,7 @@
           big.width = W;
           big.height = H;
           const bx = big.getContext('2d', { willReadFrequently: true });
-          bx.drawImage(src, 0, 0, W, H);
+          bx.drawImage(src, sx, sy, nw, nh, 0, 0, W, H);
           const id = bx.getImageData(0, 0, W, H);
           recolorIconPixels(id.data);
           bx.putImageData(id, 0, 0);
@@ -2783,7 +2829,7 @@
         // then it is fitted to the box.
         let bgSize = null;
         if (size === 'auto' || size === 'auto auto') bgSize = nw <= r.width + 1 && nh <= r.height + 1 ? nw + 'px ' + nh + 'px' : 'contain';
-        const res = { url: url2, size: bgSize };
+        const res = crop ? { url: url2, size: nw + 'px ' + nh + 'px', pos: '0px 0px' } : { url: url2, size: bgSize };
         bgLogoDone.set(el, res);
         writeBgLogo(el, res);
       });
@@ -2824,7 +2870,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

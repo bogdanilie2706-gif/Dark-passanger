@@ -282,3 +282,15 @@ test('isNamedLogo: pictures that say they are logos count up to 400x160 (4.94)',
   assert.strictEqual(isNamedLogo('/img/hero.jpg', 'People at a table', 'photo', 200, 100), false);
   assert.strictEqual(isNamedLogo('/logo-wall.png', null, null, 1200, 400), false);
 });
+
+test('spriteCrop and bgLogoUrl: sprite sheets at their own size show one crop; a transparent gradient layer is skipped (4.96, wikipedia.org)', () => {
+  const A = require('../lib/apply.js');
+  assert.deepStrictEqual(A.spriteCrop('0px -304px', 'auto, auto', 176, 32), { x: 0, y: 304, w: 176, h: 32 });
+  assert.deepStrictEqual(A.spriteCrop('0px 0px, -10px -262px', 'auto', 42, 42), { x: 10, y: 262, w: 42, h: 42 });
+  assert.strictEqual(A.spriteCrop('-10% -20px', 'auto', 42, 42), null);
+  assert.strictEqual(A.spriteCrop('0px -20px', '200px auto', 42, 42), null);
+  assert.strictEqual(A.spriteCrop('10px -20px', 'auto', 42, 42), null);
+  const cs = { backgroundImage: 'linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0)), url("https://x.org/sprite.svg")', backgroundRepeat: 'no-repeat' };
+  assert.strictEqual(A.bgLogoUrl(cs), 'https://x.org/sprite.svg');
+  assert.strictEqual(A.bgLogoUrl({ ...cs, backgroundImage: 'linear-gradient(red, blue), url("https://x.org/a.svg")' }), null);
+});

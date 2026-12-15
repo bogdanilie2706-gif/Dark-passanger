@@ -27,3 +27,11 @@ test('dark label, gray button or already-lighter mapping: unchanged', () => {
   const moodleOut = { r: 14, g: 84, b: 150, a: 1 };
   assert.strictEqual(liftAccentButton(moodle, moodleOut, white), moodleOut);
 });
+
+test('outlineRole: thick outlines are a fill, thin ones a border, none is skipped (4.95, wikipedia.org)', () => {
+  const A = require('../lib/apply.js');
+  assert.strictEqual(A.outlineRole('solid', '16px'), 'bg');
+  assert.strictEqual(A.outlineRole('solid', '2px'), 'border');
+  assert.strictEqual(A.outlineRole('none', '3px'), null);
+  assert.strictEqual(A.outlineRole('auto', '0px'), null);
+});
