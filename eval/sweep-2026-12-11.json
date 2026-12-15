@@ -611,14 +611,14 @@
   {
    "batch": 11,
    "date": "2026-12-15",
-   "notes": "10 candidates: 3 wrong host names (eurostat, ro.wikipedia, ted.europa.eu with www.: not reached / not themed), altex.ro and si.edu bot-checked; 1 real defect.",
+   "notes": "10 candidates (3 retried with the right host names), altex.ro and si.edu bot-checked; 1 real defect.",
    "sites": [
     {
      "url": "https://www.ietf.org/",
      "issues": [
       "logo: black IETF letters under gray diamonds stay black (too little dark ink for the backdrop/recolor rule)"
      ],
-     "fixedBy": "4.94 (open)"
+     "fixedBy": "4.94"
     },
     {
      "url": "https://www.postgresql.org/",
@@ -655,25 +655,19 @@
      "fixedBy": "skipped"
     },
     {
-     "url": "https://www.eurostat.ec.europa.eu/",
-     "issues": [
-      "wrong host name (not reached)"
-     ],
-     "fixedBy": "retry as ec.europa.eu/eurostat"
+     "url": "https://ec.europa.eu/eurostat",
+     "issues": [],
+     "fixedBy": "ok (retried with the right host)"
     },
     {
-     "url": "https://www.ro.wikipedia.org/wiki/Pagina_principal%C4%83",
-     "issues": [
-      "wrong host name"
-     ],
-     "fixedBy": "retry as ro.wikipedia.org"
+     "url": "https://ro.wikipedia.org/wiki/Pagina_principal%C4%83",
+     "issues": [],
+     "fixedBy": "ok (retried with the right host)"
     },
     {
-     "url": "https://www.ted.europa.eu/",
-     "issues": [
-      "wrong host name"
-     ],
-     "fixedBy": "retry as ted.europa.eu"
+     "url": "https://ted.europa.eu/en/",
+     "issues": [],
+     "fixedBy": "ok (retried with the right host)"
     }
    ]
   }
