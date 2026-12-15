@@ -823,6 +823,10 @@
                 height: r ? r.height : 0,
                 vw,
               });
+              // 4.89: on a box with no color of its own, drawn over a dark surface already on the
+              // light page (debian.org's wave logo on its dark-blue banner), the picture was made
+              // for a dark ground: it stays, like the surface under it.
+              if (remove && !isRoot && (!bg || bg.a === 0) && Color.luminance(originalParentBg(st, win, el)) < DARK_GROUND_LUM) remove = false;
               // 4.84: a kept picture behind text may be a washed-out near-white texture (investopedia's
               // sidebar): read it later and drop it if so; once known, every re-theme drops it again.
               if (!remove && !isRoot && hasText) {
@@ -1570,7 +1574,8 @@
   // such chips ~0.05-0.10 OKLab L above the page (scikit-learn: 0.21 -> 0.30).
   const GRADIENT_SAME_CONTRAST = 1.3; // light stops this close to the bg color follow its mapping
   const GRADIENT_EVEN_CONTRAST = 1.6; // light stops this close: one surface
-  const GRADIENT_DARK_LUM = 0.18; // all mapped stops this dark: a dark surface for text contrast
+  const GRADIENT_DARK_LUM = 0.18;
+  const DARK_GROUND_LUM = 0.18; // light-page surface this dark: pictures drawn on it are kept (4.89) // all mapped stops this dark: a dark surface for text contrast
   const SVG_SCENERY_AREA = 0.02; // share of the viewport: bigger SVG shapes are filled like backgrounds
 
   // Task 4.31: python.org's "PYTHON is for EVERYONE." artwork is one SVG: dark letter paths drawn
