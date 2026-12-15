@@ -1914,6 +1914,7 @@
   }
 
   const ICON_BACKDROP_DARK = 0.3;
+  const ICON_INVERT_MAX_L = 0.56;
   const ICON_VIVID_SHARE = 0.1;
   const ICON_BACKDROP = 'rgb(232, 232, 232)';
 
@@ -1945,7 +1946,8 @@
     const avgC = n ? sumC / n : 0;
     // A very dark colored glyph (mailchimp's #0D0031 navy lockup, C 0.1) reads as black too (4.56).
     // A vivid mark beside black lettering (Autodesk Instructables' yellow robot, 4.76) must not be flipped.
-    const invert = n > 0 && transparentFrac >= 0.3 && avgL < 0.5 && (avgC < 0.08 || avgL < 0.3) && vivid < ICON_VIVID_SHARE * n;
+    // Up to 0.56: mid-dark brown text drawn as a picture (goodreads.com's headline) is too dark on a dark page (6.12).
+    const invert = n > 0 && transparentFrac >= 0.3 && avgL < ICON_INVERT_MAX_L && (avgC < 0.08 || avgL < 0.3) && vivid < ICON_VIVID_SHARE * n;
     // 4.42: a colored mark next to dark text (VueMastery, "JavaScript Certification"): inverting would
     // flip the brand colors, so these get a light backdrop instead.
     const darkFrac = n ? dark / n : 0;
@@ -2056,7 +2058,9 @@
     const small = (r.width > 0 && r.height > 0 && r.width <= 48 && r.height <= 48) ||
       (img.naturalWidth <= 64 && img.naturalHeight <= 64) ||
       isLogoSized(r.width, r.height, img.naturalWidth, img.naturalHeight);
-    if (!small) return dimWhiteBoxImage(doc, img, r);
+    // A line of text drawn as a picture (goodreads.com's headline, 6.12): checked for dark ink too.
+    const textShaped = !small && logoFetchAllowed(r.width, r.height) && r.width >= 2 * r.height;
+    if (!small && !textShaped) return dimWhiteBoxImage(doc, img, r);
     const scale = Math.min(1, 64 / Math.max(img.naturalWidth, img.naturalHeight));
     const w = Math.max(1, Math.round(img.naturalWidth * scale));
     const h = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -2073,6 +2077,7 @@
       return 'tainted';
     }
     const cls = classifyIconPixels(data, w, h);
+    if (textShaped && !cls.invert) return dimWhiteBoxImage(doc, img, r);
     if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h) && recolorIcon(doc, img, img, 0, 0, { clearWhite: true })) return 'recolored';
     if (cls.backdrop) {
       if (recolorIcon(doc, img, img)) return 'recolored';
@@ -2286,8 +2291,13 @@
   const LOGO_FETCH_MAX_AREA = 200 * 200;
   const LOGO_FETCH_MAX_SIDE = 400;
   /** Pure: whether an image rendered at w x h may be fetched for the logo rule. */
+  // A picture of a line of text (a headline drawn as an image, goodreads.com) may be bigger (6.12).
+  const TEXT_FETCH_MAX_W = 600;
+  const TEXT_FETCH_MAX_H = 160;
   function logoFetchAllowed(w, h) {
-    return w > 0 && h > 0 && w <= LOGO_FETCH_MAX_SIDE && h <= LOGO_FETCH_MAX_SIDE && w * h <= LOGO_FETCH_MAX_AREA;
+    if (!(w > 0 && h > 0)) return false;
+    if (w <= LOGO_FETCH_MAX_SIDE && h <= LOGO_FETCH_MAX_SIDE && w * h <= LOGO_FETCH_MAX_AREA) return true;
+    return w <= TEXT_FETCH_MAX_W && h <= TEXT_FETCH_MAX_H && w >= 2 * h;
   }
   /** Reads a fetch Response into a Blob when it is a small image; null (and abort) otherwise. */
   async function readLimitedImage(r, controller, max = LOGO_FETCH_MAX_BYTES) {

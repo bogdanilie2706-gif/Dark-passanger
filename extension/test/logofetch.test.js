@@ -27,7 +27,10 @@ test('6.10b: only small rendered images are fetched', () => {
   assert.ok(A.logoFetchAllowed(200, 200));
   assert.ok(A.logoFetchAllowed(400, 64)); // logo strip
   assert.ok(!A.logoFetchAllowed(201, 200));
-  assert.ok(!A.logoFetchAllowed(401, 20));
+  assert.ok(A.logoFetchAllowed(600, 160)); // a headline drawn as a picture (6.12)
+  assert.ok(!A.logoFetchAllowed(601, 100));
+  assert.ok(!A.logoFetchAllowed(300, 161));
+  assert.ok(!A.logoFetchAllowed(300, 200)); // not text-shaped
   assert.ok(!A.logoFetchAllowed(0, 10));
 });
 
@@ -65,4 +68,10 @@ test('6.10b: without Content-Length, reading stops past 150 KB', async () => {
 
 test('6.10b: failed responses are dropped', async () => {
   assert.strictEqual(await A.readLimitedImage(resp({ ok: false }), ctl()), null);
+});
+
+test('6.12: mid-dark brown text on a transparent picture is inverted (goodreads headline)', () => {
+  const w = 20, h = 10, d = new Uint8ClampedArray(w * h * 4);
+  for (let p = 0; p < w * h; p++) if (p % 3 === 0) d.set([140, 100, 80, 255], p * 4);
+  assert.ok(A.classifyIconPixels(d, w, h).invert);
 });
