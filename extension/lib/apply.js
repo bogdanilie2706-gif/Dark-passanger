@@ -1651,7 +1651,9 @@
         const o = Color.rgbToOklch(f);
         fills.push({ L: o.l, C: o.c, h: o.h });
         if (o.l < SVG_BACKDROP_L && o.c < SVG_BACKDROP_C) continue;
-        shapes.push({ node: s, rect: s.getBoundingClientRect(), L: o.l, C: o.c, rgb: f });
+        const sym = s.closest('symbol');
+        shapes.push({ node: s, rect: s.getBoundingClientRect(), L: o.l, C: o.c, rgb: f, sym,
+          full: !!sym && s.localName === 'rect' && coversViewBox(s.getAttribute('width'), s.getAttribute('height'), sym.getAttribute('viewBox')) });
       }
       info = { shapes, multi: isMulticolorArtwork(fills), blackWhite: isBlackAndWhite(fills, strokes) };
       cache.set(svg, info);
@@ -1663,7 +1665,20 @@
     // Only shapes drawn before the glyph (earlier in document order) can be under it.
     // One in the glyph's own color is another piece of the same wordmark (stripe.com's Decathlon, 4.82).
     const before = info.shapes.filter((s) => s.node !== el && !sameInk(s.rgb, c) && (s.node.compareDocumentPosition(el) & 4));
+    // Inside a <symbol> nothing has a size (it is drawn only through <use>): a backdrop rect that
+    // fills the symbol's viewBox is under every later glyph of that symbol (hotnews.ro's "Premium"
+    // badge: blue letters on a yellow rect, 4.90).
+    const sym = el.closest('symbol');
+    if (sym && before.some((s) => s.full && s.sym === sym)) return true;
     return before.length > 0 && glyphOnShapes(L, el.getBoundingClientRect(), before);
+  }
+
+  /** Pure: a rect of this width x height (attribute strings) covers >= 80% of each side of the viewBox. */
+  function coversViewBox(w, h, viewBox) {
+    const v = String(viewBox || '').trim().split(/[\s,]+/).map(Number);
+    if (v.length !== 4 || !(v[2] > 0) || !(v[3] > 0)) return false;
+    const pct = (x, full) => (/%$/.test(String(x)) ? (parseFloat(x) / 100) * full : parseFloat(x));
+    return pct(w, v[2]) >= 0.8 * v[2] && pct(h, v[3]) >= 0.8 * v[3];
   }
   const HL_MIN_DL = 0.02; // 0.03..0.08 until 4.34 (owner: highlights could be more transparent)
   const HL_MAX_DL = 0.05;
@@ -2731,7 +2746,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, coversViewBox, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

@@ -222,3 +222,11 @@ test('isSpritePosition: negative offsets move a sprite sheet; centered or zero p
   assert.strictEqual(isSpritePosition('right 10px top 4px'), false);
   assert.strictEqual(isSpritePosition(''), false);
 });
+
+test('coversViewBox: a backdrop rect filling a <symbol> badge counts; small chips do not (4.90)', () => {
+  const { coversViewBox } = require('../lib/apply.js');
+  assert.strictEqual(coversViewBox('90.8563', '24', '0 0 91 24'), true);
+  assert.strictEqual(coversViewBox('100%', '100%', '0,0,16,16'), true);
+  assert.strictEqual(coversViewBox('8', '24', '0 0 91 24'), false);
+  assert.strictEqual(coversViewBox('91', '24', null), false);
+});

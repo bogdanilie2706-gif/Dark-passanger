@@ -475,6 +475,73 @@
      "fixedBy": "skipped"
     }
    ]
+  },
+  {
+   "batch": 9,
+   "date": "2026-12-15",
+   "notes": "10 candidates (openstreetmap.org and ubuntu.com already dark: skipped before shots). 1 bot-checked, 3 real defects.",
+   "sites": [
+    {
+     "url": "https://arxiv.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.debian.org/",
+     "issues": [
+      "dark-blue banner under the menu disappeared (wide-text rule dropped the h1 logo picture and painted the page color)"
+     ],
+     "fixedBy": "4.89"
+    },
+    {
+     "url": "https://www.worldbank.org/ext/en/home",
+     "issues": [
+      "hero photo hidden: img with z-index -1 under body, whose color we painted"
+     ],
+     "fixedBy": "4.88"
+    },
+    {
+     "url": "https://www.who.int/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.digi24.ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.olx.ro/",
+     "issues": [],
+     "fixedBy": "ok (consent dialog in the dark shot)"
+    },
+    {
+     "url": "https://www.apple.com/",
+     "issues": [
+      "hero tile stays light: one big photo with a flat light backdrop, dark heading over it kept"
+     ],
+     "fixedBy": "4.91 (open)"
+    },
+    {
+     "url": "https://www.unesco.org/en",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.oecd.org/",
+     "issues": [
+      "skipped: bot check (HTTP 403)"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://hotnews.ro/",
+     "issues": [
+      "Premium badge: blue text turns light on the kept yellow badge"
+     ],
+     "fixedBy": "4.90"
+    }
+   ]
   }
  ]
 }
