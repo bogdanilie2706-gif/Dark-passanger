@@ -847,6 +847,10 @@
               // light page (debian.org's wave logo on its dark-blue banner), the picture was made
               // for a dark ground: it stays, like the surface under it.
               if (remove && !isRoot && (!bg || bg.a === 0) && Color.luminance(originalParentBg(st, win, el)) < DARK_GROUND_LUM) remove = false;
+              // 4.101: a wide picture whose text all sits on boxes of their own (inkscape.org's hero
+              // slides: a caption chip and link cards) is an illustration, not a texture behind text.
+              if (remove && !isRoot && hasText && String(cs.backgroundRepeat).split(',').every((x) => x.trim() === 'no-repeat') &&
+                textOnOwnBoxes(el, win)) remove = false;
               // 4.84: a kept picture behind text may be a washed-out near-white texture (investopedia's
               // sidebar): read it later and drop it if so; once known, every re-theme drops it again.
               if (!remove && !isRoot && hasText) {
@@ -1594,6 +1598,32 @@
    * `.card-img-top`). Icon sprites often keep the default `repeat`, so only big repeating boxes
    * *behind text* count as tiles. A box with no text of its own is a picture/banner: keep it.
    */
+  const OWN_BOX_ALPHA = 0.5;
+  const OWN_BOX_MAX_TEXTS = 60;
+  /** Whether every text inside el sits on a descendant with its own background (color a >= 0.5 or picture). */
+  function textOnOwnBoxes(el, win) {
+    const doc = el.ownerDocument;
+    const walker = doc.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+    const known = new Map();
+    let n = 0;
+    for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+      if (!t.nodeValue.trim()) continue;
+      if (++n > OWN_BOX_MAX_TEXTS) return false;
+      let ok = false;
+      for (let p = t.parentElement; p && p !== el; p = p.parentElement) {
+        if (known.has(p)) { ok = known.get(p); if (ok) break; continue; }
+        const cs = win.getComputedStyle(p);
+        if (cs.display === 'none' || cs.visibility === 'hidden') { ok = true; known.set(p, true); break; }
+        const c = Color.parse(cs.backgroundColor);
+        const own = (c && c.a >= OWN_BOX_ALPHA) || (cs.backgroundImage && cs.backgroundImage !== 'none');
+        known.set(p, own);
+        if (own) { ok = true; break; }
+      }
+      if (!ok) return false;
+    }
+    return n > 0;
+  }
+
   function shouldDropBgImage({ isRoot, repeat, size, hasText, width, height, vw }) {
     if (isRoot) return true;
     const tile = String(repeat || '').split(',').some((x) => x.trim() !== 'no-repeat');
@@ -2448,7 +2478,7 @@
   const LOGO_FETCH_MAX_SIDE = 400;
   /** Pure: whether an image rendered at w x h may be fetched for the logo rule. */
   // A picture of a line of text (a headline drawn as an image, goodreads.com) may be bigger (6.12).
-  const TEXT_FETCH_MAX_W = 600;
+  const TEXT_FETCH_MAX_W = 720; // 720: haskell.org's 630px wordmark (4.100)
   const TEXT_FETCH_MAX_H = 160;
   function logoFetchAllowed(w, h) {
     if (!(w > 0 && h > 0)) return false;

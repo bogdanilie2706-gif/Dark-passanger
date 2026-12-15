@@ -28,7 +28,8 @@ test('6.10b: only small rendered images are fetched', () => {
   assert.ok(A.logoFetchAllowed(400, 64)); // logo strip
   assert.ok(!A.logoFetchAllowed(201, 200));
   assert.ok(A.logoFetchAllowed(600, 160)); // a headline drawn as a picture (6.12)
-  assert.ok(!A.logoFetchAllowed(601, 100));
+  assert.ok(A.logoFetchAllowed(630, 98)); // haskell.org wordmark (4.100)
+  assert.ok(!A.logoFetchAllowed(721, 100));
   assert.ok(!A.logoFetchAllowed(300, 161));
   assert.ok(!A.logoFetchAllowed(300, 200)); // not text-shaped
   assert.ok(!A.logoFetchAllowed(0, 10));
