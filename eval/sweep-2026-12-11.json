@@ -723,7 +723,7 @@
      "issues": [
       "seal shadow picture shows white bars"
      ],
-     "fixedBy": "4.97"
+     "fixedBy": "open (4.97: tried and reverted)"
     },
     {
      "url": "https://www.wikipedia.org/",
@@ -779,9 +779,9 @@
     {
      "url": "https://www.esa.int/",
      "issues": [
-      "white logo cut out on a gradient header (4.97 regression)"
+      "white logo cut out by the 4.97 cut-out on a gradient header"
      ],
-     "fixedBy": "4.97 follow-up"
+     "fixedBy": "ok after 4.97 was reverted"
     },
     {
      "url": "https://www.ubbcluj.ro/ro/",
@@ -791,14 +791,75 @@
     {
      "url": "https://www.perl.org/",
      "issues": [
-      "white logo cut out on a gradient header (4.97 regression)"
+      "white logo cut out by the 4.97 cut-out on a gradient header"
      ],
-     "fixedBy": "4.97 follow-up"
+     "fixedBy": "ok after 4.97 was reverted"
     },
     {
      "url": "https://www.sqlite.org/index.html",
      "issues": [],
      "fixedBy": "ok"
+    }
+   ]
+  },
+  {
+   "batch": 14,
+   "date": "2026-12-15",
+   "notes": "10 candidates, openssl.org disallowed by robots.txt; 1 real defect.",
+   "sites": [
+    {
+     "url": "https://www.eff.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.apache.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.rust-lang.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.wwf.org.uk/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://ec.europa.eu/eurostat",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.ethz.ch/en.html",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.anaf.ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.gimp.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.openssl.org/",
+     "issues": [
+      "robots.txt"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.libreoffice.org/",
+     "issues": [
+      "white text on green buttons turned black"
+     ],
+     "fixedBy": "4.99"
     }
    ]
   }
