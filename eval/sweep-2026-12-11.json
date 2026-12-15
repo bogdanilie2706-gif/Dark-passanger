@@ -1054,6 +1054,69 @@
      "fixedBy": "4.102"
     }
    ]
+  },
+  {
+   "batch": 18,
+   "date": "2026-12-15",
+   "notes": "10 international organisations; 1 bot-checked (iaea); 1 real defect, open.",
+   "sites": [
+    {
+     "url": "https://www.nobelprize.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.icrc.org/en",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.wipo.int/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.wmo.int/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.unido.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.ilo.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.wto.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.iucn.org/",
+     "issues": [
+      "hero is a video/carousel; frames differ between shots"
+     ],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.iaea.org/",
+     "issues": [
+      "bot check"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.itu.int/",
+     "issues": [
+      "feature card stays white (sprite background picture) while its text turns light"
+     ],
+     "fixedBy": "open (4.103)"
+    }
+   ]
   }
  ]
 }
