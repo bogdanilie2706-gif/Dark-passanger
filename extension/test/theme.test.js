@@ -340,3 +340,11 @@ test('buildMapping: a few big heading boxes do not decide the color of all body 
   assert.ok(dist({}) < 0.002, 'default ' + dist({}));
   assert.ok(dist({ weight: 'area' }) > 0.005, 'plain area weights: ' + dist({ weight: 'area' }));
 });
+
+test('ensureContrast: the walk up reaches pure white before flipping to dark text (4.99, libreoffice.org)', () => {
+  const out = T.ensureContrast([230, 230, 230], { r: 15, g: 135, b: 0 });
+  assert.ok(out[0] >= 250 && out[1] >= 250 && out[2] >= 250, String(out));
+  // A green where even white fails still flips to dark text (vuejs, #059562).
+  const v = T.ensureContrast([255, 255, 255], { r: 5, g: 149, b: 98 });
+  assert.ok(v[0] < 60, String(v));
+});

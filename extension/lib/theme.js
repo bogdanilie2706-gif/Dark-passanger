@@ -456,8 +456,10 @@
     const walk = (dir) => {
       let L = L0;
       let out = rgb;
-      while (M.contrast(out, bgArr) < target && (dir > 0 ? L < 0.98 : L > 0.02)) {
-        L = dir > 0 ? Math.min(0.98, L + 0.02) : Math.max(0.02, L - 0.02);
+      // Up to pure white (4.99): libreoffice.org's white on its darkened green button passes at 4.7:1
+      // but L 0.98 stopped at 4.37:1, and black (4.48:1) won.
+      while (M.contrast(out, bgArr) < target && (dir > 0 ? L < 1 : L > 0.02)) {
+        L = dir > 0 ? Math.min(1, L + 0.02) : Math.max(0.02, L - 0.02);
         out = oklchClamp(L, C, h);
       }
       return out;
