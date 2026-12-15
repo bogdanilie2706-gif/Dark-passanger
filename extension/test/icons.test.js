@@ -294,39 +294,6 @@ test('spriteCrop and bgLogoUrl: sprite sheets at their own size show one crop; a
   assert.strictEqual(A.bgLogoUrl(cs), 'https://x.org/sprite.svg');
   assert.strictEqual(A.bgLogoUrl({ ...cs, backgroundImage: 'linear-gradient(red, blue), url("https://x.org/a.svg")' }), null);
 });
-
-test('seamWhiteShare: opaque white next to the see-through part counts; mostly opaque pictures and white inside shapes do not (4.97, imf.org)', () => {
-  const w = 20;
-  const h = 10;
-  const make = (fill) => {
-    const d = new Uint8ClampedArray(w * h * 4);
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) fill(d, (y * w + x) * 4, x, y);
-    return d;
-  };
-  const px = (d, p, r, g, b, a) => { d[p] = r; d[p + 1] = g; d[p + 2] = b; d[p + 3] = a; };
-  // Seal (blue) on the left, a white bar beside it on transparent ground.
-  const seal = make((d, p, x, y) => {
-    if (x < 6) px(d, p, 20, 60, 140, 255);
-    else if (y >= 4 && y < 6) px(d, p, 255, 255, 255, 255);
-    else px(d, p, 0, 0, 0, 0);
-  });
-  assert.ok(A.seamWhiteShare(seal, w, h) >= 0.08);
-  // The same without the bar: nothing to cut.
-  const plain = make((d, p, x) => (x < 6 ? px(d, p, 20, 60, 140, 255) : px(d, p, 0, 0, 0, 0)));
-  assert.strictEqual(A.seamWhiteShare(plain, w, h), 0);
-  // White inside a dark ring is kept (not connected to the see-through part).
-  const ring = make((d, p, x, y) => {
-    if (x < 10) {
-      if (x >= 3 && x <= 6 && y >= 3 && y <= 6) px(d, p, 255, 255, 255, 255);
-      else px(d, p, 30, 30, 30, 255);
-    } else px(d, p, 0, 0, 0, 0);
-  });
-  assert.strictEqual(A.seamWhiteShare(ring, w, h), 0);
-  // A white box picture (no see-through part) is left to the dimming rule.
-  const box = make((d, p, x) => (x < 4 ? px(d, p, 20, 60, 140, 255) : px(d, p, 255, 255, 255, 255)));
-  assert.strictEqual(A.seamWhiteShare(box, w, h), 0);
-});
-
 test('dark brand-colored letters beside a vivid mark get the dark-ink lift (4.98, ucl.ac.uk)', () => {
   // 27% see-through, 55% dark purple ink (#500778-like), 18% vivid purple mark.
   const d = buf(100, 1, (i) => (i < 27 ? [0, 0, 0, 0] : i < 82 ? [75, 20, 110, 255] : [160, 90, 250, 255]));

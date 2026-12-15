@@ -2176,24 +2176,6 @@
     return { cleared: cleared / n, dark: n > cleared ? dark / (n - cleared) : 0 };
   }
 
-  const SEAM_TRANSPARENT_MIN = 0.2;
-  const SEAM_WHITE_MIN = 0.01;
-  const SEAM_LIGHT_SURFACE = 0.85;
-
-  /**
-   * Pure (4.97): share of a partly see-through picture that is opaque near-white connected to its
-   * see-through part or border (what cutOutWhite would clear beyond the see-through pixels); 0 when
-   * the picture is mostly opaque (a white box picture is handled by the dimming rule).
-   */
-  function seamWhiteShare(data, w, h) {
-    const n = w * h;
-    let clear = 0;
-    for (let i = 0; i < n; i++) if (data[i * 4 + 3] < 8) clear++;
-    if (!n || clear / n < SEAM_TRANSPARENT_MIN) return 0;
-    const copy = new Uint8ClampedArray(data);
-    return Math.max(0, cutOutWhite(copy, w, h).cleared - clear / n);
-  }
-
   /** Cut-out for a small multiplied picture; true when handled. */
   function unblendImage(doc, img) {
     const view = doc.defaultView;
@@ -2251,11 +2233,6 @@
     }
     const cls = classifyIconPixels(data, w, h);
     if (cls.darkInk && recolorIcon(doc, img, img, 0, 0, { pixels: liftDarkInkPixels })) return 'recolored';
-    // 4.97: opaque white beside the see-through part of a picture shown on a light surface reads as
-    // the page itself (imf.org's seal 'shadow'); on our dark page it shows as white bars. Cut it out.
-    if (!cls.invert && !cls.backdrop && seamWhiteShare(data, w, h) >= SEAM_WHITE_MIN &&
-      Color.luminance(originalParentBg(getState(doc), doc.defaultView, img)) >= SEAM_LIGHT_SURFACE &&
-      recolorIcon(doc, img, img, 0, 0, { pixels: (d, cw, ch) => { cutOutWhite(d, cw, ch); return true; } })) return 'recolored';
     if (textShaped && !cls.invert) return dimWhiteBoxImage(doc, img, r);
     if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h) && recolorIcon(doc, img, img, 0, 0, { clearWhite: true })) return 'recolored';
     if (cls.backdrop) {
@@ -2896,7 +2873,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, seamWhiteShare, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
