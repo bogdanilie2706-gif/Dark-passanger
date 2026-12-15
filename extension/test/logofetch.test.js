@@ -75,3 +75,11 @@ test('6.12: mid-dark brown text on a transparent picture is inverted (goodreads 
   for (let p = 0; p < w * h; p++) if (p % 3 === 0) d.set([140, 100, 80, 255], p * 4);
   assert.ok(A.classifyIconPixels(d, w, h).invert);
 });
+
+test('4.83: black blocks with see-through letters (25% transparent) are inverted', () => {
+  const w = 20, h = 10, d = new Uint8ClampedArray(w * h * 4);
+  for (let p = 0; p < w * h; p++) if (p % 4 !== 0) d.set([0, 0, 0, 255], p * 4);
+  assert.ok(A.classifyIconPixels(d, w, h).invert);
+  for (let p = 0; p < w * h; p++) d.set(p % 4 !== 0 ? [120, 30, 30, 255] : [0, 0, 0, 0], p * 4);
+  assert.ok(!A.classifyIconPixels(d, w, h).invert); // colored: not flipped
+});

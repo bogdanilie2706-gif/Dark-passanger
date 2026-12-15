@@ -1947,7 +1947,8 @@
     // A very dark colored glyph (mailchimp's #0D0031 navy lockup, C 0.1) reads as black too (4.56).
     // A vivid mark beside black lettering (Autodesk Instructables' yellow robot, 4.76) must not be flipped.
     // Up to 0.56: mid-dark brown text drawn as a picture (goodreads.com's headline) is too dark on a dark page (6.12).
-    const invert = n > 0 && transparentFrac >= 0.3 && avgL < ICON_INVERT_MAX_L && (avgC < 0.08 || avgL < 0.3) && vivid < ICON_VIVID_SHARE * n;
+    // Pure black blocks with see-through letters (bbc.com's logo, 4.83) need only 20% transparency.
+    const invert = n > 0 && (transparentFrac >= 0.3 || (transparentFrac >= 0.2 && avgL < 0.1 && avgC < 0.03)) && avgL < ICON_INVERT_MAX_L && (avgC < 0.08 || avgL < 0.3) && vivid < ICON_VIVID_SHARE * n;
     // 4.42: a colored mark next to dark text (VueMastery, "JavaScript Certification"): inverting would
     // flip the brand colors, so these get a light backdrop instead.
     const darkFrac = n ? dark / n : 0;
