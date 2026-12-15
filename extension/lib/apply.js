@@ -2087,7 +2087,10 @@
     // 4.94: or some dark ink beside parts that already read on a dark page (ietf.org: black letters
     // under light gray diamonds and a yellow line): only the dark ink is lifted.
     const darkInk = !invert && n > 0 && transparentFrac >= 0.3 && ((darkColored >= 0.9 * n && vivid === 0) ||
-      (!backdrop && dark >= 0.1 * n && dark + light + vivid >= 0.8 * n));
+      (!backdrop && dark >= 0.1 * n && dark + light + vivid >= 0.8 * n)) ||
+      // 4.98: a dark brand-colored wordmark beside a vivid mark of the brand (ucl.ac.uk's purple
+      // letters and dome, 29.7% see-through): only the dark ink is lifted, the mark keeps its color.
+      (!invert && n > 0 && transparentFrac >= 0.25 && darkColored >= 0.5 * n && darkColored + vivid + light >= 0.9 * n);
     return { transparentFrac, avgL, avgC, darkFrac, invert, backdrop, darkInk };
   }
 

@@ -326,3 +326,16 @@ test('seamWhiteShare: opaque white next to the see-through part counts; mostly o
   const box = make((d, p, x) => (x < 4 ? px(d, p, 20, 60, 140, 255) : px(d, p, 255, 255, 255, 255)));
   assert.strictEqual(A.seamWhiteShare(box, w, h), 0);
 });
+
+test('dark brand-colored letters beside a vivid mark get the dark-ink lift (4.98, ucl.ac.uk)', () => {
+  // 27% see-through, 55% dark purple ink (#500778-like), 18% vivid purple mark.
+  const d = buf(100, 1, (i) => (i < 27 ? [0, 0, 0, 0] : i < 82 ? [75, 20, 110, 255] : [160, 90, 250, 255]));
+  const r = A.classifyIconPixels(d, 100, 1);
+  assert.strictEqual(r.invert, false);
+  assert.strictEqual(r.darkInk, true);
+  // Neutral black letters beside a vivid mark still get the backdrop (VueMastery, 4.42).
+  const v = buf(100, 1, (i) => (i < 35 ? [0, 0, 0, 0] : i < 75 ? [20, 20, 20, 255] : [60, 190, 130, 255]));
+  const rv = A.classifyIconPixels(v, 100, 1);
+  assert.strictEqual(rv.backdrop, true);
+  assert.strictEqual(rv.darkInk, false);
+});
