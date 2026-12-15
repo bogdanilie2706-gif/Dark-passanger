@@ -862,6 +862,76 @@
      "fixedBy": "4.99"
     }
    ]
+  },
+  {
+   "batch": 15,
+   "date": "2026-12-15",
+   "notes": "10 candidates, 3 bot-checked (blender, unhcr, unibuc); 2 real defects.",
+   "sites": [
+    {
+     "url": "https://www.inria.fr/en",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.cern.ch/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.tuwien.at/en/",
+     "issues": [
+      "cookie dialog over the page; themed fine"
+     ],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.europeana.eu/en",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.unibuc.ro/",
+     "issues": [
+      "bot check"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.blender.org/",
+     "issues": [
+      "bot check"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.inkscape.org/",
+     "issues": [
+      "hero illustration dropped (black box)",
+      "light link cards stay light (as Dark Reader)"
+     ],
+     "fixedBy": "4.101"
+    },
+    {
+     "url": "https://www.haskell.org/",
+     "issues": [
+      "wordmark picture stayed dark gray"
+     ],
+     "fixedBy": "4.100"
+    },
+    {
+     "url": "https://www.fao.org/home/en",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.unhcr.org/",
+     "issues": [
+      "bot check"
+     ],
+     "fixedBy": "skipped"
+    }
+   ]
   }
  ]
 }
