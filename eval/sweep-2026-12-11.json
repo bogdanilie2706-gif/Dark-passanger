@@ -670,6 +670,137 @@
      "fixedBy": "ok (retried with the right host)"
     }
    ]
+  },
+  {
+   "batch": 12,
+   "date": "2026-12-15",
+   "notes": "10 candidates, raspberrypi.com bot-checked, ubuntu.com already dark (skipped correctly); 3 real defects.",
+   "sites": [
+    {
+     "url": "https://www.gnu.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.raspberrypi.com/",
+     "issues": [
+      "bot check"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://ubuntu.com/",
+     "issues": [],
+     "fixedBy": "ok (native dark, not themed)"
+    },
+    {
+     "url": "https://www.harvard.edu/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://upb.ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.php.net/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.ruby-lang.org/en/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.ycombinator.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.imf.org/en/Home",
+     "issues": [
+      "seal shadow picture shows white bars"
+     ],
+     "fixedBy": "4.97"
+    },
+    {
+     "url": "https://www.wikipedia.org/",
+     "issues": [
+      "white outline frame around language button",
+      "black sprite wordmark + Wikimedia logo"
+     ],
+     "fixedBy": "4.95, 4.96"
+    }
+   ]
+  },
+  {
+   "batch": 13,
+   "date": "2026-12-15",
+   "notes": "10 candidates, nih.gov bot-checked; 1 real defect plus 1 regression of the 4.97 cut-out caught and fixed the same day.",
+   "sites": [
+    {
+     "url": "https://www.nih.gov/",
+     "issues": [
+      "bot check"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.unicef.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.fsf.org/",
+     "issues": [
+      "yellow modal heading slightly softer (hue kept)"
+     ],
+     "fixedBy": "ok (acceptable)"
+    },
+    {
+     "url": "https://www.eea.europa.eu/en",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.ucl.ac.uk/",
+     "issues": [
+      "dark purple logo letters stayed dark on the dark header"
+     ],
+     "fixedBy": "4.98"
+    },
+    {
+     "url": "https://www.openstreetmap.org/about",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.esa.int/",
+     "issues": [
+      "white logo cut out on a gradient header (4.97 regression)"
+     ],
+     "fixedBy": "4.97 follow-up"
+    },
+    {
+     "url": "https://www.ubbcluj.ro/ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.perl.org/",
+     "issues": [
+      "white logo cut out on a gradient header (4.97 regression)"
+     ],
+     "fixedBy": "4.97 follow-up"
+    },
+    {
+     "url": "https://www.sqlite.org/index.html",
+     "issues": [],
+     "fixedBy": "ok"
+    }
+   ]
   }
  ]
 }
