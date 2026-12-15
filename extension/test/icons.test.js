@@ -257,3 +257,28 @@ test('classifyIconPixels + liftDarkInkPixels: a one-color dark blue wordmark is 
   assert.ok(Math.abs(after.h - before.h) < 10, 'same hue');
   assert.strictEqual(data[7], 0); // see-through pixels untouched
 });
+
+test('classifyIconPixels: black letters under light gray shapes and a yellow line are lifted, not backdropped (4.94, ietf.org)', () => {
+  const { classifyIconPixels, liftDarkInkPixels } = require('../lib/apply.js');
+  const w = 20, h = 5, data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    if (i % 2) continue; // half see-through
+    const k = (i / 2) % 10;
+    data.set(k < 2 ? [34, 30, 31, 255] : k < 9 ? [187, 188, 193, 255] : [253, 211, 79, 255], i * 4);
+  }
+  const cls = classifyIconPixels(data, w, h);
+  assert.strictEqual(cls.invert, false);
+  assert.strictEqual(cls.backdrop, false);
+  assert.strictEqual(cls.darkInk, true);
+  liftDarkInkPixels(data);
+  assert.deepStrictEqual([...data.slice(16, 19)], [187, 188, 193]); // gray diamond untouched
+  assert.ok(data[0] > 150, 'black letter lifted');
+});
+
+test('isNamedLogo: pictures that say they are logos count up to 400x160 (4.94)', () => {
+  const { isNamedLogo } = require('../lib/apply.js');
+  assert.strictEqual(isNamedLogo('https://static.ietf.org/logos/ietf.svg', null, null, 131, 75), true);
+  assert.strictEqual(isNamedLogo('/img/hero.jpg', 'Company logo', null, 200, 100), true);
+  assert.strictEqual(isNamedLogo('/img/hero.jpg', 'People at a table', 'photo', 200, 100), false);
+  assert.strictEqual(isNamedLogo('/logo-wall.png', null, null, 1200, 400), false);
+});

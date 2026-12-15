@@ -2002,6 +2002,7 @@
     let vivid = 0;
     let dark = 0; // dark ink pixels (text of a wordmark): neutral, or colored but very dark
     let darkColored = 0; // dark pixels of a real color (#003299 navy ink, 4.93)
+    let light = 0; // pixels already light enough for a dark page (4.94)
     for (let i = 0; i < total; i++) {
       const a = data[i * 4 + 3] / 255;
       if (a < 0.2) {
@@ -2014,6 +2015,7 @@
       // Very dark colored ink counts too (W3C's #002a56 ring lettering next to its blue mark, 4.58):
       // it disappears on the dark page like black text and gets the recolored copy.
       if (o.l < 0.45 && o.c >= 0.08) darkColored++;
+      if (o.l >= 0.7) light++;
       if ((o.l < 0.4 && o.c < 0.06) || o.l < 0.35) dark++;
       else if (a >= 0.8 && o.c >= 0.1 && o.l >= 0.45) vivid++;
       n++;
@@ -2031,7 +2033,10 @@
     const darkFrac = n ? dark / n : 0;
     const backdrop = !invert && n > 0 && transparentFrac >= 0.3 && darkFrac >= ICON_BACKDROP_DARK;
     // 4.93: all ink one dark brand color (ecb.europa.eu's #003299 wordmark): lighter, same hue.
-    const darkInk = !invert && n > 0 && transparentFrac >= 0.3 && darkColored >= 0.9 * n && vivid === 0;
+    // 4.94: or some dark ink beside parts that already read on a dark page (ietf.org: black letters
+    // under light gray diamonds and a yellow line): only the dark ink is lifted.
+    const darkInk = !invert && n > 0 && transparentFrac >= 0.3 && ((darkColored >= 0.9 * n && vivid === 0) ||
+      (!backdrop && dark >= 0.1 * n && dark + light + vivid >= 0.8 * n));
     return { transparentFrac, avgL, avgC, darkFrac, invert, backdrop, darkInk };
   }
 
@@ -2054,6 +2059,11 @@
       changed = true;
     }
     return changed;
+  }
+
+  /** Pure (4.94): a picture that says it is a logo (src, alt or class) up to 400x160 (ietf.org's 131x75 mark). */
+  function isNamedLogo(src, alt, cls, w, h) {
+    return w > 0 && h > 0 && w <= 400 && h <= 160 && /logo/i.test([src, alt, cls].filter(Boolean).join(' '));
   }
 
   // Wide-but-short logo / wordmark: shown size (else natural size) at most 400x64.
@@ -2158,7 +2168,8 @@
     const r = img.getBoundingClientRect();
     const small = (r.width > 0 && r.height > 0 && r.width <= 48 && r.height <= 48) ||
       (img.naturalWidth <= 64 && img.naturalHeight <= 64) ||
-      isLogoSized(r.width, r.height, img.naturalWidth, img.naturalHeight);
+      isLogoSized(r.width, r.height, img.naturalWidth, img.naturalHeight) ||
+      isNamedLogo(img.currentSrc || img.getAttribute('src'), img.getAttribute('alt'), img.getAttribute('class'), r.width, r.height);
     // A line of text drawn as a picture (goodreads.com's headline, 6.12): checked for dark ink too.
     const textShaped = !small && logoFetchAllowed(r.width, r.height) && r.width >= 2 * r.height;
     if (!small && !textShaped) return dimWhiteBoxImage(doc, img, r);
@@ -2793,7 +2804,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, coversViewBox, isIconBar, liftDarkInkPixels, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
