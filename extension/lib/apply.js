@@ -759,7 +759,14 @@
                 }
               }
             }
-            if (!m.same) writes.push(['background-color', m.css]);
+            if (!m.same) {
+              // On the light page an opaque body color on a transparent html goes to the canvas and
+              // body's own box paints nothing, so pictures put behind it with a negative z-index
+              // show (worldbank.org hero, 4.88). html gets the mapped color (below); body stays
+              // see-through, as on the light page.
+              const h = el === body && bg.a >= 0.99 ? Color.parse(st.origBgCss.get(html) || readHtmlOriginal(doc, win).bgCss) : null;
+              writes.push(['background-color', h && h.a === 0 ? 'transparent' : m.css]);
+            }
             const mp = Color.parse(m.css);
             if (mp && mp.a > 0.5) bgEff = mp;
           }
