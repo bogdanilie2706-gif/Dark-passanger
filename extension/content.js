@@ -176,8 +176,26 @@
 
   // Collect light-render rows (our theme switched off for one synchronous task), ask the
   // background page for a mapping, store it and re-apply with the learned colors.
-  function buildLearned() {
-    if (!isTop || hasMapping || building || !themeEnabled()) return;
+  // 4.86: the first build can catch the page half laid out (mailchimp: 22 screens tall instead of
+  // 9, extra light text rows), and that theme is cached for the site. The page height at learning
+  // time is kept; if it moved a lot by the load event, the theme is learned once more.
+  const RELEARN_HEIGHT_CHANGE = 0.3;
+  const RELEARN_DELAY_MS = 500;
+  let learnedHeight = 0;
+  let relearnWatched = false;
+  function watchRelearn() {
+    if (relearnWatched) return;
+    relearnWatched = true;
+    const check = () => setTimeout(() => {
+      const h = document.documentElement ? document.documentElement.scrollHeight : 0;
+      if (learnedHeight > 0 && h > 0 && Math.abs(h - learnedHeight) / Math.max(h, learnedHeight) >= RELEARN_HEIGHT_CHANGE) buildLearned(true);
+    }, RELEARN_DELAY_MS);
+    if (document.readyState === 'complete') check();
+    else window.addEventListener('load', check, { once: true });
+  }
+
+  function buildLearned(again) {
+    if (!isTop || (hasMapping && !again) || building || !themeEnabled()) return;
     building = true;
     let rows = [];
     // Nothing themed yet in the learn-first case (only the blanket): no revert needed (4.30).
@@ -191,6 +209,7 @@
         if (early) early.media = 'not all';
         try {
           rows = DPTheme.collectRows(document, window);
+          learnedHeight = document.documentElement.scrollHeight;
         } finally {
           if (early) early.media = prev;
         }
@@ -213,6 +232,7 @@
         (e) => ({ ...e, mapping: res.mapping, modelVersion: res.version }));
       if (DPStorage.skipsTheme(entry) || !themeEnabled()) return;
       useEntry(next);
+      if (!again) watchRelearn();
       if (untouched() && themeInBatches()) return;
       DPApply.stopObserver();
       DPApply.applyBaseline(document, window);
