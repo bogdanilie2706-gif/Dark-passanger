@@ -991,6 +991,69 @@
      "fixedBy": "ok"
     }
    ]
+  },
+  {
+   "batch": 17,
+   "date": "2026-12-15",
+   "notes": "10 Romanian public sites; 1 bot-checked (ins.ro), 1 already dark (cnr.ro parked page); 1 real defect.",
+   "sites": [
+    {
+     "url": "https://www.gov.ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.bnr.ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.mae.ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.uvt.ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.uaic.ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.tuiasi.ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.bcu-iasi.ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.ins.ro/",
+     "issues": [
+      "bot check"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.cnr.ro/",
+     "issues": [
+      "already dark (parked domain page), not themed"
+     ],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.biblacad.ro/",
+     "issues": [
+      "hero photo washed out behind the white title (multiply overlay swapped to screen)"
+     ],
+     "fixedBy": "4.102"
+    }
+   ]
   }
  ]
 }
