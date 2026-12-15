@@ -936,7 +936,7 @@
           // Darkening blend modes make light-on-dark content vanish (stripe's "Global GDP" eyebrow and
           // hairlines use multiply): use their lightening counterparts (4.46).
           const blend = DARK_BLEND[cs.mixBlendMode];
-          if (blend) writes.push(['mix-blend-mode', blend]);
+          if (blend && !isBlendOverlay(el)) writes.push(['mix-blend-mode', blend]);
           let lightUnder = null; // the light-page color around this element's border (4.55)
           for (const side of SIDES) {
             if (!(parseFloat(cs.getPropertyValue(`border-${side}-width`)) > 0)) continue;
@@ -1967,6 +1967,14 @@
   }
 
   // On a dark page the darkening blend modes act like their lightening twins did on the light page.
+  /** A big text-free tint laid over a photo (biblacad.ro's multiply overlay on its hero): its blend darkens
+   *  the photo on both pages, so it is kept; swapping it to screen washed the photo out behind white text (4.102). */
+  function isBlendOverlay(el) {
+    if ((el.textContent || '').trim()) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 40 && r.height >= 40;
+  }
+
   const DARK_BLEND = { multiply: 'screen', darken: 'lighten', 'color-burn': 'color-dodge' };
 
   function isSmallLabeled(el, vw, vh) {
@@ -2903,7 +2911,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

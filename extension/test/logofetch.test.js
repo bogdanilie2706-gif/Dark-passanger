@@ -84,3 +84,10 @@ test('4.83: black blocks with see-through letters (25% transparent) are inverted
   for (let p = 0; p < w * h; p++) d.set(p % 4 !== 0 ? [120, 30, 30, 255] : [0, 0, 0, 0], p * 4);
   assert.ok(!A.classifyIconPixels(d, w, h).invert); // colored: not flipped
 });
+
+test('a big text-free tint keeps its darkening blend; text and hairlines get the swap (4.102)', () => {
+  const box = (text, w, h) => ({ textContent: text, getBoundingClientRect: () => ({ width: w, height: h }) });
+  assert.ok(A.isBlendOverlay(box('', 1280, 500))); // biblacad.ro hero overlay
+  assert.ok(!A.isBlendOverlay(box('Global GDP', 200, 20))); // stripe eyebrow text
+  assert.ok(!A.isBlendOverlay(box('', 1000, 1))); // stripe hairline
+});
