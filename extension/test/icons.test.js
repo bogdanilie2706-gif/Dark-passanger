@@ -230,3 +230,14 @@ test('coversViewBox: a backdrop rect filling a <symbol> badge counts; small chip
   assert.strictEqual(coversViewBox('8', '24', '0 0 91 24'), false);
   assert.strictEqual(coversViewBox('91', '24', null), false);
 });
+
+test('isIconBar: short dark bars on a light surface are icon strokes; long rules and light bars are not (4.92)', () => {
+  const { isIconBar } = require('../lib/apply.js');
+  const black = { r: 0, g: 0, b: 0, a: 1 }, white = { r: 255, g: 255, b: 255, a: 1 }, navy = { r: 20, g: 30, b: 60, a: 1 };
+  assert.strictEqual(isIconBar(22, 3, black, white), true);
+  assert.strictEqual(isIconBar(3, 22, black, white), true);
+  assert.strictEqual(isIconBar(600, 2, black, white), false);
+  assert.strictEqual(isIconBar(22, 3, black, navy), false);
+  assert.strictEqual(isIconBar(22, 3, white, white), false);
+  assert.strictEqual(isIconBar(3, 3, black, white), false);
+});

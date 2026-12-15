@@ -701,6 +701,7 @@
           let bgEff = parentBg(st, win, el, map, defaultBg);
           const writes = [];
           let onHighlight = false;
+          let iconBar = false; // this box is a stroke of an icon: not a surface for what is in it (4.92)
 
           const bg = Color.parse(bgCss);
           if (el !== html && el !== body && vw && vh) {
@@ -740,7 +741,13 @@
               if (r.width > 0 && r.height > 0 && Math.min(r.width, r.height) <= 3) {
                 const mp0 = Color.parse(m.css);
                 const line = mp0 && lineGray(mp0);
-                if (line) {
+                // A short dark bar on a light surface is a stroke of an icon (mediafax.ro's menu
+                // button: three 22x3 bars, 4.92): it gets the text color, like a glyph.
+                if (isIconBar(r.width, r.height, bg, originalParentBg(st, win, el))) {
+                  iconBar = true;
+                  const t = mapCached('text', bgCss, bg, bgEff);
+                  m = { same: t.css === bgCss, css: t.css };
+                } else if (line) {
                   const css = Color.toCss(line);
                   m = { same: css === bgCss, css };
                 }
@@ -768,7 +775,7 @@
               writes.push(['background-color', h && h.a === 0 ? 'transparent' : m.css]);
             }
             const mp = Color.parse(m.css);
-            if (mp && mp.a > 0.5) bgEff = mp;
+            if (mp && mp.a > 0.5 && !iconBar) bgEff = mp;
           }
           let bgWritten = false;
           const img = cs.backgroundImage;
@@ -961,7 +968,10 @@
             const pbgCss = ps.backgroundColor;
             const pbg = Color.parse(pbgCss);
             if (pbg && pbg.a > 0) {
-              const m = liftIfButton(el, pbg, pbgCss, mapCached('bg', pbgCss, pbg, null), cs.color);
+              let m = liftIfButton(el, pbg, pbgCss, mapCached('bg', pbgCss, pbg, null), cs.color);
+              if (isIconBar(parseFloat(ps.width), parseFloat(ps.height), pbg, bg && bg.a >= 0.99 && !iconBar ? bg : originalParentBg(st, win, el))) {
+                m = mapCached('text', pbgCss, pbg, bgEff); // a bar of an icon drawn by a pseudo (4.92)
+              }
               if (!m.same) decls.push(['background-color', m.css]);
               const mp = Color.parse(m.css);
               if (mp && mp.a > 0.5) pctx = mp;
@@ -1594,6 +1604,13 @@
     return shapes.some((s) => (s.L >= SVG_BACKDROP_L || s.C >= SVG_BACKDROP_C) &&
       s.rect.width > rect.width * 0.5 && s.rect.height > rect.height * 0.5 &&
       cx >= s.rect.left && cx <= s.rect.left + s.rect.width && cy >= s.rect.top && cy <= s.rect.top + s.rect.height);
+  }
+
+  /** Pure: a short thin dark bar (w x h px) on a light surface: a stroke of an icon such as a menu button (4.92). */
+  function isIconBar(w, h, color, under) {
+    if (!(w > 0 && h > 0) || Math.min(w, h) > 4 || Math.max(w, h) > 48 || Math.max(w, h) < 8) return false;
+    if (!color || color.a < 0.5 || !under) return false;
+    return Color.rgbToOklch(color).l < 0.45 && Color.rgbToOklch(under).l > 0.8;
   }
 
   /** Pure: a see-through dark fill with a light outline: an icon made for photos (airbnb.com's hearts, 4.73). It stays. */
@@ -2746,7 +2763,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, coversViewBox, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, coversViewBox, isIconBar, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
