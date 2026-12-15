@@ -2,10 +2,6 @@
   "_comment": "Owner-editable. noDark: sites without their own dark theme. ownDark: hold-out sites WITH a native dark theme (test).",
   "noDark": [
     {
-      "url": "https://mailchimp.com/",
-      "label": "Marketing platform (bold yellow brand, illustrations, colored sections) · no dark theme"
-    },
-    {
       "url": "https://stripe.com/",
       "label": "Payments company homepage (gradients, cards, illustrations) · no dark theme"
     },
@@ -34,6 +30,10 @@
       "label": "Travel listings (photo cards, round buttons) · no dark theme"
     },
     {
+      "url": "https://www.airbnb.com/rooms/1046214949587965882",
+      "label": "Rental page (photo gallery, Google map, calendar, reviews) · no dark theme"
+    },
+    {
       "url": "https://www.allrecipes.com/",
       "label": "Recipes (dense photo cards, colored labels) · no dark theme"
     },
@@ -42,8 +42,12 @@
       "label": "Maker community (colored icons, project cards) · no dark theme"
     },
     {
-      "url": "https://workspace.google.com/products/slides/",
-      "label": "Google product page (product mockups, gradients) · no dark theme"
+      "url": "https://www.nationalgeographic.com/",
+      "label": "Magazine (big photos, yellow brand, dark and light bands) · no dark theme"
+    },
+    {
+      "url": "https://www.lonelyplanet.com/",
+      "label": "Travel guide (photo cards, colored labels, maps) · no dark theme"
     }
   ],
   "ownDark": [

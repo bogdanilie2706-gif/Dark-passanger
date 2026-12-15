@@ -214,10 +214,7 @@ async function main() {
       // The generated slides and one owner PDF that are still under review, then the public ones (review-pdfs.json).
       const own = (await readdir(OWNER_DIR).catch(() => [])).filter((n) => n.toLowerCase().endsWith('.pdf')).sort();
       const list = [
-        { id: 'slides', file: 'slides.pdf', page: 1, label: 'Designed slides: full-bleed dark slide' },
         { id: 'slides-p2', file: 'slides.pdf', page: 2, label: 'Designed slides, page 2: light slide that now takes the navy of the deck (changed from the approved look)' },
-        { id: 'slides-p3', file: 'slides.pdf', page: 3, label: 'Designed slides, page 3: white text over a photo' },
-        { id: 'slides-p4', file: 'slides.pdf', page: 4, label: 'Designed slides, page 4: overlapping translucent circles' },
       ];
       if (own[1]) list.push({ id: 'own02', file: 'owner/' + own[1], page: 1, label: `Your PDF: ${own[1].replace(/\.pdf$/i, '')} (page 1)` });
       const review = JSON.parse(await readFile(path.join(__dirname, 'review-pdfs.json'), 'utf8')).pdfs;

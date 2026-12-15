@@ -135,13 +135,79 @@
       "id": "pdf-own08",
       "type": "pdf",
       "page": 1,
-      "approved": "2026-12-13"
+      "approved": "2026-12-15"
     },
     {
       "id": "vuejs.org_guide-introduction.html",
       "type": "page",
       "url": "https://vuejs.org/guide/introduction.html",
-      "approved": "2026-12-13"
+      "approved": "2026-12-15"
+    },
+    {
+      "id": "mailchimp.com",
+      "type": "page",
+      "url": "https://mailchimp.com/",
+      "approved": "2026-12-15"
+    },
+    {
+      "id": "workspace.google.com_products-slides",
+      "type": "page",
+      "url": "https://workspace.google.com/products/slides/",
+      "approved": "2026-12-15"
+    },
+    {
+      "id": "pdf-slides",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-15"
+    },
+    {
+      "id": "pdf-slides-p3",
+      "type": "pdf",
+      "page": 3,
+      "approved": "2026-12-15"
+    },
+    {
+      "id": "pdf-slides-p4",
+      "type": "pdf",
+      "page": 4,
+      "approved": "2026-12-15"
+    },
+    {
+      "id": "pdf-beach-map-p2",
+      "type": "pdf",
+      "page": 2,
+      "approved": "2026-12-15"
+    },
+    {
+      "id": "pdf-irs-w4-p1",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-15"
+    },
+    {
+      "id": "pdf-keynote-tech-p9",
+      "type": "pdf",
+      "page": 9,
+      "approved": "2026-12-15"
+    },
+    {
+      "id": "pdf-nasa-deck-p5",
+      "type": "pdf",
+      "page": 5,
+      "approved": "2026-12-15"
+    },
+    {
+      "id": "pdf-nasa-deck-p8",
+      "type": "pdf",
+      "page": 8,
+      "approved": "2026-12-15"
+    },
+    {
+      "id": "pdf-two-column-paper-p4",
+      "type": "pdf",
+      "page": 4,
+      "approved": "2026-12-15"
     }
   ]
 }
