@@ -2001,6 +2001,7 @@
     let sumC = 0;
     let vivid = 0;
     let dark = 0; // dark ink pixels (text of a wordmark): neutral, or colored but very dark
+    let darkColored = 0; // dark pixels of a real color (#003299 navy ink, 4.93)
     for (let i = 0; i < total; i++) {
       const a = data[i * 4 + 3] / 255;
       if (a < 0.2) {
@@ -2012,6 +2013,7 @@
       sumC += o.c;
       // Very dark colored ink counts too (W3C's #002a56 ring lettering next to its blue mark, 4.58):
       // it disappears on the dark page like black text and gets the recolored copy.
+      if (o.l < 0.45 && o.c >= 0.08) darkColored++;
       if ((o.l < 0.4 && o.c < 0.06) || o.l < 0.35) dark++;
       else if (a >= 0.8 && o.c >= 0.1 && o.l >= 0.45) vivid++;
       n++;
@@ -2028,7 +2030,30 @@
     // flip the brand colors, so these get a light backdrop instead.
     const darkFrac = n ? dark / n : 0;
     const backdrop = !invert && n > 0 && transparentFrac >= 0.3 && darkFrac >= ICON_BACKDROP_DARK;
-    return { transparentFrac, avgL, avgC, darkFrac, invert, backdrop };
+    // 4.93: all ink one dark brand color (ecb.europa.eu's #003299 wordmark): lighter, same hue.
+    const darkInk = !invert && n > 0 && transparentFrac >= 0.3 && darkColored >= 0.9 * n && vivid === 0;
+    return { transparentFrac, avgL, avgC, darkFrac, invert, backdrop, darkInk };
+  }
+
+  const INK_LIFT_MIN_L = 0.72;
+  const INK_LIFT_MAX_C = 0.16;
+  /**
+   * Pure (4.93): dark colored ink keeps its hue and gets light enough for the dark page (the brand
+   * color rule: hue kept, lightness adjusted). In place on RGBA data; true when a pixel changed.
+   */
+  function liftDarkInkPixels(data) {
+    let changed = false;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 20) continue;
+      const o = Color.rgbToOklch({ r: data[i], g: data[i + 1], b: data[i + 2], a: 1 });
+      if (o.l >= 0.5) continue;
+      const rgb = Color.oklchToRgb({ l: Math.max(INK_LIFT_MIN_L, 1 - o.l * 0.75), c: Math.min(o.c, INK_LIFT_MAX_C), h: o.h });
+      data[i] = Math.max(0, Math.min(255, Math.round(rgb.r)));
+      data[i + 1] = Math.max(0, Math.min(255, Math.round(rgb.g)));
+      data[i + 2] = Math.max(0, Math.min(255, Math.round(rgb.b)));
+      changed = true;
+    }
+    return changed;
   }
 
   // Wide-but-short logo / wordmark: shown size (else natural size) at most 400x64.
@@ -2146,13 +2171,17 @@
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      ctx.drawImage(img, 0, 0, w, h);
+      // An SVG with only a viewBox draws into a 300x150 box, not into w x h (ecb.europa.eu's
+      // wordmark read as all see-through and stayed dark blue, 4.93).
+      const b = sizelessSvg(doc, img, img.naturalWidth, img.naturalHeight) ? defaultSizeRect(w, h) : [0, 0, w, h];
+      ctx.drawImage(img, b[0], b[1], b[2], b[3]);
       data = ctx.getImageData(0, 0, w, h).data;
     } catch (e) {
       checkCrossOriginIcon(doc, img, w, h);
       return 'tainted';
     }
     const cls = classifyIconPixels(data, w, h);
+    if (cls.darkInk && recolorIcon(doc, img, img, 0, 0, { pixels: liftDarkInkPixels })) return 'recolored';
     if (textShaped && !cls.invert) return dimWhiteBoxImage(doc, img, r);
     if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h) && recolorIcon(doc, img, img, 0, 0, { clearWhite: true })) return 'recolored';
     if (cls.backdrop) {
@@ -2442,7 +2471,8 @@
         const cls = classifyIconPixels(data, w, h);
         const nw = src.naturalWidth || src.width;
         const nh = src.naturalHeight || src.height;
-        if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h)) withPaused(() => recolorIcon(doc, img, src, nw, nh, { clearWhite: true }));
+        if (cls.darkInk) withPaused(() => { if (!recolorIcon(doc, img, src, nw, nh, { pixels: liftDarkInkPixels })) backdropIcon(img); });
+        else if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h)) withPaused(() => recolorIcon(doc, img, src, nw, nh, { clearWhite: true }));
         else if (cls.backdrop) withPaused(() => { if (!recolorIcon(doc, img, src, nw, nh)) backdropIcon(img); });
         else if (cls.invert) withPaused(() => invertIcon(img));
       })
@@ -2763,7 +2793,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, coversViewBox, isIconBar, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, coversViewBox, isIconBar, liftDarkInkPixels, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

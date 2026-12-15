@@ -542,6 +542,71 @@
      "fixedBy": "4.90"
     }
    ]
+  },
+  {
+   "batch": 10,
+   "date": "2026-12-15",
+   "notes": "10 candidates: reuters.com disallowed by robots.txt, economist.com bot-checked; 2 real defects.",
+   "sites": [
+    {
+     "url": "https://www.python.org/about/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.mozilla.org/en-US/about/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.economist.com/",
+     "issues": [
+      "skipped: bot check (HTTP 403)"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.reuters.com/",
+     "issues": [
+      "skipped: robots.txt"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.wikihow.com/Main-Page",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.emag.ro/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.mediafax.ro/",
+     "issues": [
+      "menu button bars (22x3 span + ::before/::after, black) stayed dark on the dark header"
+     ],
+     "fixedBy": "4.92"
+    },
+    {
+     "url": "https://www.ecb.europa.eu/home/html/index.en.html",
+     "issues": [
+      "#003299 wordmark (SVG with only a viewBox) read as see-through and stayed dark blue"
+     ],
+     "fixedBy": "4.93"
+    },
+    {
+     "url": "https://www.metoffice.gov.uk/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.quora.com/",
+     "issues": [],
+     "fixedBy": "ok (login wall)"
+    }
+   ]
   }
  ]
 }

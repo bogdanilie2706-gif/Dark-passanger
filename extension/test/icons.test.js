@@ -241,3 +241,19 @@ test('isIconBar: short dark bars on a light surface are icon strokes; long rules
   assert.strictEqual(isIconBar(22, 3, white, white), false);
   assert.strictEqual(isIconBar(3, 3, black, white), false);
 });
+
+test('classifyIconPixels + liftDarkInkPixels: a one-color dark blue wordmark is lifted, keeping its hue (4.93)', () => {
+  const { classifyIconPixels, liftDarkInkPixels } = require('../lib/apply.js');
+  const Color = require('../lib/color.js');
+  const w = 10, h = 4, data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) if (i % 2 === 0) data.set([0, 50, 153, 255], i * 4); // #003299 letters, half see-through
+  const cls = classifyIconPixels(data, w, h);
+  assert.strictEqual(cls.invert, false);
+  assert.strictEqual(cls.darkInk, true);
+  assert.strictEqual(liftDarkInkPixels(data), true);
+  const before = Color.rgbToOklch({ r: 0, g: 50, b: 153, a: 1 });
+  const after = Color.rgbToOklch({ r: data[0], g: data[1], b: data[2], a: 1 });
+  assert.ok(after.l >= 0.7, 'light enough: ' + after.l);
+  assert.ok(Math.abs(after.h - before.h) < 10, 'same hue');
+  assert.strictEqual(data[7], 0); // see-through pixels untouched
+});
