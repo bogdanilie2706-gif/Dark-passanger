@@ -932,6 +932,65 @@
      "fixedBy": "skipped"
     }
    ]
+  },
+  {
+   "batch": 16,
+   "date": "2026-12-15",
+   "notes": "10 open-source project sites on the code of 4.101; no real defects.",
+   "sites": [
+    {
+     "url": "https://www.openbsd.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.freebsd.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.gentoo.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.nginx.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.qgis.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.r-project.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.erlang.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.ocaml.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.tcl-lang.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.lua.org/",
+     "issues": [
+      "opaque gray-on-white PUC-Rio logo stays a white box (opaque pictures are kept by design)"
+     ],
+     "fixedBy": "ok"
+    }
+   ]
   }
  ]
 }
