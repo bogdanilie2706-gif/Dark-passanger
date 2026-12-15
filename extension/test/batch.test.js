@@ -51,7 +51,7 @@ test('originalTextColor: a child showing the parent recolor reads the parent ori
   assert.strictEqual(A.originalTextColor(st, win, null, 'rgb(57, 140, 225)'), 'rgb(57, 140, 225)');
 });
 
-test('prioritize: mutation subtrees go first, whole-page roots queue behind the carry (4.17)', () => {
+test('prioritize: mutation subtrees go first, then a whole-page re-read before the old carry (4.17, 4.86)', () => {
   const A2 = require('../lib/apply.js');
   const html = { id: 'html' };
   const body = { id: 'body' };
@@ -59,7 +59,18 @@ test('prioritize: mutation subtrees go first, whole-page roots queue behind the 
   const expand = (rs) => rs.flatMap((r) => [r.id, r.id + '/child']);
   const out = A2.prioritize(['old1', 'old2'], [body, p], html, body, expand);
   assert.deepStrictEqual(out.first, ['p', 'p/child']);
-  assert.deepStrictEqual(out.carry, ['old1', 'old2', 'body', 'body/child']);
+  assert.deepStrictEqual(out.carry, ['body', 'body/child', 'old1', 'old2']);
+  // The old carry is part of the page: after splitBatch's de-duplication body comes before it.
+  const again = A2.prioritize(['body/child'], [body], html, body, expand);
+  assert.deepStrictEqual(A2.splitBatch(again.carry).batch, ['body', 'body/child']);
+  // While a page re-read is queued, small roots bring their ancestors (stale recolor otherwise).
+  const up = (r) => [html, body, { id: r.id + '-parent' }];
+  const withUp = A2.prioritize([], [body, p], html, body, expand, up);
+  assert.deepStrictEqual(withUp.first.map((x) => x.id || x), ['html', 'body', 'p-parent', 'p', 'p/child']);
+  const carryUp = A2.prioritize(['old'], [p], html, body, expand, up);
+  assert.strictEqual(carryUp.first.length, 5);
+  const idle = A2.prioritize([], [p], html, body, expand, up);
+  assert.deepStrictEqual(idle.first, ['p', 'p/child']);
   const none = A2.prioritize(['x'], [], html, body, expand);
   assert.deepStrictEqual(none, { first: [], carry: ['x'] });
 });

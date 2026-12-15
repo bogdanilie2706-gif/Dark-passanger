@@ -78,12 +78,25 @@
 
   /**
    * Pure: split queued work into `first` (expanded small roots, processed first) and `carry`
-   * (the previous carry plus expanded whole-page roots, already in document order).
+   * (expanded whole-page roots in document order, then the previous carry).
    */
-  function prioritize(carry, roots, html, body, expand) {
+  function prioritize(carry, roots, html, body, expand, ancestors) {
     const whole = roots.filter((r) => r === html || r === body);
     const parts = roots.filter((r) => r !== html && r !== body);
-    return { first: parts.length ? expand(parts) : [], carry: whole.length ? carry.concat(expand(whole)) : carry };
+    // A new whole-page re-read goes before what is left of the old one (4.86): the old carry is a
+    // tail of the page (no body, no early ancestors); re-reading it first, its elements inherit the
+    // stale recolor of ancestors that are not re-read yet and keep it (mailchimp: body's color came
+    // with a late stylesheet, the cards below kept the color body had before). The old items are in
+    // the new expansion, so after de-duplication everything is read once, parents first.
+    // Same for small roots read while a page re-read is still queued (a late sheet recolors body and
+    // some cards at once): their ancestors are read first too (the batch is sorted in document order).
+    let first = parts.length ? expand(parts) : [];
+    if (first.length && ancestors && (whole.length || carry.length)) {
+      const up = [];
+      for (const r of parts) up.push(...ancestors(r));
+      first = up.concat(first);
+    }
+    return { first, carry: whole.length ? expand(whole).concat(carry) : carry };
   }
 
   // ---- animations (4.80) ----
@@ -1313,6 +1326,13 @@
     return Array.from(found);
   }
 
+  // Ancestors of el (through shadow hosts), outermost first, html included.
+  function ancestorsOf(el) {
+    const out = [];
+    for (let p = parentOf(el); p; p = parentOf(p)) out.unshift(p);
+    return out;
+  }
+
   function expandRoots(doc, roots) {
     const out = [];
     for (const r of roots) {
@@ -1371,7 +1391,7 @@
     // Whole-page re-reads (html/body roots: initial pass, theme-class toggles) queue behind
     // the small subtrees that mutations add, so new content is themed within a frame even
     // while a 13k-element page (Wikipedia) is still being worked through (4.17).
-    const { first, carry } = prioritize(a.carry, roots, html, a.doc.body, (rs) => expandRoots(a.doc, rs));
+    const { first, carry } = prioritize(a.carry, roots, html, a.doc.body, (rs) => expandRoots(a.doc, rs), ancestorsOf);
     let list = first;
     if (!st.htmlDone && a.doc.body && html) {
       list.unshift(html);
