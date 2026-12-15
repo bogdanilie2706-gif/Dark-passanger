@@ -413,6 +413,66 @@
      "fixedBy": "4.83 (79d531a)"
     }
    ]
+  },
+  {
+   "batch": 8,
+   "date": "2026-12-15",
+   "notes": "9 candidates without a native dark theme (harvard.edu already dark: skipped before shots). 3 bot-checked, 1 real defect.",
+   "sites": [
+    {
+     "url": "https://www.stanford.edu/",
+     "issues": [
+      "skipped: bot check (HTTP 429 challenge)"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.usa.gov/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.nhs.uk/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.cam.ac.uk/",
+     "issues": [
+      "header search and menu icons (black SVG backgrounds on span.icon) stayed black on the dark header"
+     ],
+     "fixedBy": "4.87"
+    },
+    {
+     "url": "https://www.nature.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.weforum.org/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.target.com/",
+     "issues": [
+      "skipped: bot check (press-and-hold verification on the extension visit)"
+     ],
+     "fixedBy": "skipped"
+    },
+    {
+     "url": "https://www.bestbuy.com/",
+     "issues": [],
+     "fixedBy": "ok"
+    },
+    {
+     "url": "https://www.ft.com/",
+     "issues": [
+      "skipped: bot check (title \"Just a moment...\")"
+     ],
+     "fixedBy": "skipped"
+    }
+   ]
   }
  ]
 }

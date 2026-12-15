@@ -210,3 +210,15 @@ test('defaultSizeRect: undoes the 300x150 letterbox of an SVG without its own si
   assert.deepStrictEqual(A2.defaultSizeRect(300, 100), [0, -25, 300, 150]);
   assert.deepStrictEqual(A2.defaultSizeRect(100, 100), [-50, 0, 200, 100]);
 });
+
+test('isSpritePosition: negative offsets move a sprite sheet; centered or zero positions do not (4.87)', () => {
+  const { isSpritePosition } = require('../lib/apply.js');
+  assert.strictEqual(isSpritePosition('-24px 0px'), true);
+  assert.strictEqual(isSpritePosition('0px -120px'), true);
+  assert.strictEqual(isSpritePosition('-0.5em 0%'), true);
+  assert.strictEqual(isSpritePosition('50% 50%'), false);
+  assert.strictEqual(isSpritePosition('0% 0%'), false);
+  assert.strictEqual(isSpritePosition('center center'), false);
+  assert.strictEqual(isSpritePosition('right 10px top 4px'), false);
+  assert.strictEqual(isSpritePosition(''), false);
+});

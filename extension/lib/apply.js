@@ -284,8 +284,16 @@
     st.after.delete(el);
     const cur = el.getAttribute('style');
     if (cur !== null && cur.trim() === '') el.removeAttribute('style');
-    delete el.dataset[ATTR];
+    if (!keepsOwnBg(el)) delete el.dataset[ATTR];
     st.written.delete(el);
+  }
+
+  // Elements whose background image our logo/icon/texture rules replaced (they write outside the
+  // batch's own bookkeeping): while that write is there, the saved page style must stay, or turning
+  // the theme off would leave the recolored copy behind (4.87).
+  const ownBg = new WeakSet();
+  function keepsOwnBg(el) {
+    return ownBg.has(el) && el.style.getPropertyValue('background-image') !== '';
   }
 
   // Parent element, crossing a shadow root boundary to its host.
@@ -629,8 +637,9 @@
         if (!st.written.has(el)) continue;
         restoreOwn(st, el);
         if (el.style && !el.style.getPropertyValue('transition-property')) {
-          // Record the page's own style first, so a later revert never keeps our freeze.
-          el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+          // Record the page's own style first, so a later revert never keeps our freeze. A recolored
+          // background copy still in place is ours, not the page's: its saved style stays (4.87).
+          if (!keepsOwnBg(el)) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
           el.style.setProperty('transition-property', 'none', 'important');
           frozen.push(el);
         }
@@ -1124,7 +1133,7 @@
         for (const el of frozen) {
           el.style.removeProperty('transition-property');
           if (el.getAttribute('style') !== null && el.getAttribute('style').trim() === '') el.removeAttribute('style');
-          if (!st.written.has(el)) delete el.dataset[ATTR];
+          if (!st.written.has(el) && !keepsOwnBg(el)) delete el.dataset[ATTR];
         }
       }
       for (const [el] of jobs) st.after.set(el, el.getAttribute('style'));
@@ -2548,6 +2557,7 @@
       withPaused(() => {
         if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
         el.style.setProperty('background-image', 'none', 'important');
+        ownBg.add(el);
       });
     });
   }
@@ -2558,6 +2568,7 @@
       }
       if (res.size) el.style.setProperty('background-size', res.size, 'important');
       el.style.setProperty('background-image', Color.cssUrl(res.url), 'important');
+      ownBg.add(el);
     });
   }
   // ---- embedded maps (4.81, airbnb.com) ----
@@ -2596,11 +2607,23 @@
     doc.documentElement.appendChild(el);
   }
 
+  // 4.87 (cam.ac.uk): toolbar icons drawn as a background of an icon element (a span.icon in the
+  // search link and the menu button) stayed black on the dark header. Icon-named elements are
+  // scanned too, with their own cap so they never push logos out; sprite sheets (moved by a
+  // negative background-position) are left alone, since the recolored copy would be resized.
+  const BG_ICON_SCAN_MAX = 200;
+  /** Pure: a background position that shifts a sprite sheet (any negative offset). Unit-tested. */
+  function isSpritePosition(pos) {
+    return /(^|[\s,(])-\d*\.?\d/.test(String(pos || ''));
+  }
   function applyBgLogos(doc, win) {
-    const els = doc.querySelectorAll('a, [class*="logo" i], [id*="logo" i]');
-    const n = Math.min(els.length, BG_LOGO_SCAN_MAX);
+    const logos = doc.querySelectorAll('a, [class*="logo" i], [id*="logo" i]');
+    const icons = doc.querySelectorAll('[class*="icon" i]:not(a):not(svg):not(img)');
+    const nl = Math.min(logos.length, BG_LOGO_SCAN_MAX);
+    const n = nl + Math.min(icons.length, BG_ICON_SCAN_MAX);
     for (let i = 0; i < n; i++) {
-      const el = els[i];
+      const isIcon = i >= nl;
+      const el = isIcon ? icons[i - nl] : logos[i];
       const done = bgLogoDone.get(el);
       if (done !== undefined) {
         // A re-theme that restored the element's own style also dropped our copy: put it back.
@@ -2610,6 +2633,7 @@
       const cs = win.getComputedStyle(el);
       const url = bgLogoUrl(cs);
       if (!url) continue;
+      if (isIcon && isSpritePosition(cs.backgroundPosition)) continue;
       const r = el.getBoundingClientRect();
       if (!(r.width >= 24 && r.height >= 12) || !(isLogoSized(r.width, r.height, 0, 0) || (r.width <= 400 && r.height <= 96 && r.width >= 2 * r.height))) continue;
       bgLogoDone.set(el, 'pending');
@@ -2695,7 +2719,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, isFlatWhiteLogo, logoFetchAllowed, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
