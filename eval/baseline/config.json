@@ -208,6 +208,12 @@
       "type": "pdf",
       "page": 4,
       "approved": "2026-12-15"
+    },
+    {
+      "id": "pdf-fda-infographic-p1",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-15"
     }
   ]
 }
