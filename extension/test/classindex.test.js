@@ -80,13 +80,22 @@ test('subjectKey: a key the subject must carry', () => {
 test('pseudoBoxIndex: only rules that set content; universal ones disable the index', () => {
   const r = (sel, content, ...props) => ({ selectorText: sel, style: Object.assign(['content', ...props], { getPropertyValue: (p) => (p === 'content' ? content : '') }) });
   const idx = A.pseudoBoxIndex([{ cssRules: [r('.icon::before, a.ext::after', '"x"'), r('*, ::before, ::after', '', 'box-sizing'), r('.n::before', 'none')] }]);
-  assert.deepStrictEqual([...idx.keys].sort(), ['c:ext', 'c:icon']);
+  assert.deepStrictEqual([...idx.keys.keys()].sort(), ['c:ext', 'c:icon', 't:q']);
+  assert.deepStrictEqual(idx.keys.get('c:ext'), ['a.ext']);
   assert.strictEqual(idx.any, false);
-  assert.strictEqual(A.pseudoBoxIndex([{ cssRules: [r('*::before', '""')] }]).any, true);
-  const el = (cls, tag = 'span') => ({ localName: tag, id: '', classList: cls });
+  const el = (cls, tag = 'span', matches) => ({ localName: tag, id: '', classList: cls, matches });
   assert.strictEqual(A.mayHavePseudoBox(idx, el(['icon', 'big'])), true);
   assert.strictEqual(A.mayHavePseudoBox(idx, el(['plain'])), false);
   assert.strictEqual(A.mayHavePseudoBox(null, el([])), true);
+  // 4.104: subjects are tested with matches(): span.ext is not a.ext
+  assert.strictEqual(A.mayHavePseudoBox(idx, el(['ext'], 'span', (s) => s === 'span.ext')), false);
+  assert.strictEqual(A.mayHavePseudoBox(idx, el(['ext'], 'a', (s) => s === 'a.ext')), true);
+  // universal or attribute-only subjects: tested on every element, not 'read everything'
+  const u = A.pseudoBoxIndex([{ cssRules: [r('*::before', '""'), r('[data-tip]:hover::after, .x > ::before', '"t"')] }]);
+  assert.strictEqual(u.any, false);
+  assert.deepStrictEqual(u.anySels, ['*', '[data-tip]:hover', '.x > *']);
+  assert.strictEqual(A.mayHavePseudoBox(u, el([], 'p', () => false)), false);
+  assert.strictEqual(A.mayHavePseudoBox(u, el([], 'p', (s) => s === '.x > *')), true);
 });
 
 test('rootClassTargets: only elements the rules for the changed class reach', () => {
@@ -132,4 +141,12 @@ test('perSheetIndex: built per sheet, cached while its rule count holds, same re
   const bad = {};
   Object.defineProperty(bad, 'cssRules', { get() { throw new Error('SecurityError'); } });
   assert.strictEqual(A.perSheetIndex(cache, [s1, bad], build, A.mergeClassIndex), null);
+});
+
+test('pseudoBoxIndex: nested rules resolve & to their parent (4.104)', () => {
+  const r = (sel, content, nested) => ({ selectorText: sel, style: Object.assign(content ? ['content'] : ['color'], { getPropertyValue: (p) => (p === 'content' ? content : '') }), cssRules: nested || [] });
+  const idx = A.pseudoBoxIndex([{ cssRules: [r('.card', '', [r('&::before', '""'), r('.tag::after', '"x"')])] }]);
+  assert.strictEqual(idx.any, false);
+  assert.deepStrictEqual(idx.keys.get('c:tag'), [':is(.card) .tag']);
+  assert.deepStrictEqual(idx.anySels, [':is(.card)']);
 });

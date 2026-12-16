@@ -46,6 +46,7 @@
         siteInline: new WeakMap(), // element -> Map(prop -> [value, priority] the page had inline there)
         after: new WeakMap(), // element -> its style attribute right after we wrote
         nextId: 0, // data-dp-id counter, continues across batches
+        imgQueue: [], // loaded pictures waiting for the next batch check (4.104)
         cache: new Map(),
         cacheMap: null,
         htmlDone: false,
@@ -1569,33 +1570,51 @@
     return tag ? 't:' + tag[1].toLowerCase() : '';
   }
 
-  /** { keys: Set, any } for the rules that give elements a ::before/::after box; null when a sheet can't be read. */
+  /**
+   * The rules that give elements a ::before/::after box: { keys: Map(subject key -> selectors),
+   * anySels: selectors with no tag/class/id subject, any: nested rules (can't tell) }; null when a
+   * sheet can't be read. Selectors are cut before the pseudo-element, ready for el.matches (4.104:
+   * one universal rule used to send every element of Wikipedia/ikea through two pseudo reads).
+   */
   function pseudoBoxIndex(sheets) {
-    const keys = new Set();
+    const keys = new Map([['t:q', ['q']]]); // the browser's own sheet: q::before/::after quotes
+    const anySels = [];
     let any = false;
-    const walk = (list) => {
+    // CSS nesting: '&' (or an implied descendant) is the parent selector, as :is(parent).
+    const resolve = (sel, outer) => {
+      if (!outer) return sel;
+      return splitTop(sel, (ch) => ch === ',').map((p) => (p.includes('&') ? p.split('&').join(':is(' + outer + ')') : ':is(' + outer + ') ' + p.trim())).join(', ');
+    };
+    const walk = (list, outer) => {
       for (const r of Array.from(list)) {
         if (r.href !== undefined && r.styleSheet !== undefined) {
           let inner;
           try { inner = r.styleSheet && r.styleSheet.cssRules; } catch (e) { return false; }
-          if (inner && !walk(inner)) return false;
+          if (inner && !walk(inner, outer)) return false;
           continue;
         }
         if (r.selectorText !== undefined && r.style) {
-          if (PSEUDO_BOX.test(r.selectorText)) {
+          const selText = resolve(r.selectorText, outer);
+          if (PSEUDO_BOX.test(selText)) {
             const content = String((r.style.getPropertyValue ? r.style.getPropertyValue('content') : r.style.content) || '').trim();
             if (content && content !== 'none' && content !== 'normal') {
-              for (const sel of splitTop(r.selectorText, (ch) => ch === ',')) {
+              for (const sel of splitTop(selText, (ch) => ch === ',')) {
                 const m = PSEUDO_BOX.exec(sel);
                 if (!m) continue;
-                const k = subjectKey(sel.slice(0, m.index));
-                if (k) keys.add(k);
-                else any = true;
+                const base = sel.slice(0, m.index).trim();
+                const open = !base || /[>+~]$/.test(base) || /\s$/.test(sel.slice(0, m.index)); // '.x > ::before'
+                const k = open ? '' : subjectKey(base);
+                const target = open ? (base ? base + ' *' : '*') : base;
+                if (k) {
+                  let list = keys.get(k);
+                  if (!list) keys.set(k, (list = []));
+                  list.push(target);
+                } else anySels.push(target);
               }
             }
           }
-          if (r.cssRules && r.cssRules.length) any = true; // nested rules: their subject depends on &
-        } else if (r.cssRules && !walk(r.cssRules)) {
+          if (r.cssRules && r.cssRules.length && !walk(r.cssRules, selText)) return false;
+        } else if (r.cssRules && !walk(r.cssRules, outer)) {
           return false;
         }
       }
@@ -1604,18 +1623,34 @@
     for (const s of sheets) {
       let rules;
       try { rules = s.cssRules; } catch (e) { return null; }
-      if (!rules || !walk(rules)) return null;
+      if (!rules || !walk(rules, '')) return null;
     }
-    return { keys, any };
+    return { keys, anySels, any };
   }
 
   /** Could el have a ::before/::after box by this index (null index: yes). */
   function mayHavePseudoBox(idx, el) {
     if (!idx || idx.any) return true;
     const k = idx.keys;
-    if (k.has('t:' + el.localName) || (el.id && k.has('i:' + el.id))) return true;
+    const lists = [];
+    const add = (key) => { const l = k.get(key); if (l) lists.push(l); };
+    add('t:' + el.localName);
+    if (el.id) add('i:' + el.id);
     const cl = el.classList;
-    if (cl) for (let i = 0; i < cl.length; i++) if (k.has('c:' + cl[i])) return true;
+    if (cl) for (let i = 0; i < cl.length; i++) add('c:' + cl[i]);
+    if (idx.anySels && idx.anySels.length) lists.push(idx.anySels);
+    if (!lists.length) return false;
+    if (typeof el.matches !== 'function') return true;
+    for (const l of lists) {
+      if (l.length > 200) return true; // too many to test one by one
+      for (const sel of l) {
+        try {
+          if (el.matches(sel)) return true;
+        } catch (e) {
+          return true; // a selector we can't test: read it
+        }
+      }
+    }
     return false;
   }
 
@@ -1659,13 +1694,19 @@
   }
   function mergePseudoIndex(parts) {
     if (parts.length === 1) return parts[0];
-    const keys = new Set();
+    const keys = new Map();
+    const anySels = [];
     let any = false;
     for (const p of parts) {
       any = any || p.any;
-      for (const k of p.keys) keys.add(k);
+      for (const [k, sels] of p.keys) {
+        const l = keys.get(k);
+        if (l) l.push(...sels);
+        else keys.set(k, sels.slice());
+      }
+      anySels.push(...p.anySels);
     }
-    return { keys, any };
+    return { keys, anySels, any };
   }
   function mergeClassIndex(parts) {
     if (parts.length === 1) return parts[0];
@@ -1816,15 +1857,14 @@
 
   // Run the icon rule on newly added images, once they have loaded.
   function watchImages(a, st, list) {
+    const ready = [];
     for (const el of list) {
       if (el.localName !== 'img' || st.iconSeen.has(el)) continue;
       st.iconSeen.add(el);
-      if (el.complete && el.naturalWidth > 0) {
-        applyIconToImage(a.doc, el);
-      } else {
-        el.addEventListener('load', () => withPaused(() => applyIconToImage(a.doc, el)), { once: true });
-      }
+      if (el.complete && el.naturalWidth > 0) ready.push(el);
+      else queueImage(a.doc, el);
     }
+    if (ready.length) applyIconBatch(a.doc, ready);
   }
 
   /**
@@ -2601,10 +2641,10 @@
   }
 
   /** Cut-out for a small multiplied picture; true when handled. */
-  function unblendImage(doc, img) {
+  function unblendImage(doc, img, pre) {
     const view = doc.defaultView;
-    if (!view || !/^(multiply|darken)$/.test(view.getComputedStyle(img).mixBlendMode)) return false;
-    const r = img.getBoundingClientRect();
+    if (!view || !/^(multiply|darken)$/.test(pre ? pre.blend : view.getComputedStyle(img).mixBlendMode)) return false;
+    const r = pre ? pre.rect : img.getBoundingClientRect();
     if (!r.width || !r.height || r.width > CUTOUT_MAX_SIDE || r.height > CUTOUT_MAX_SIDE) return false;
     let res = null;
     const ok = recolorIcon(doc, img, img, 0, 0, {
@@ -2621,15 +2661,48 @@
   }
 
   // Returns 'inverted' | 'dimmed' | 'checked' | 'tainted' | 'skipped'.
-  function applyIconToImage(doc, img) {
+  // ---- 4.104: pictures are checked in batches: every read (computed style, box) first, in one
+  // style/layout flush, then the writes. One by one, each picture's writes made the next one's reads
+  // restyle and lay out the whole page again (ikea.com: a flush per lazily loaded product photo). ----
+  function readImageBox(doc, img) {
+    const view = doc.defaultView;
+    const cs = view ? view.getComputedStyle(img) : null;
+    return { blend: cs ? cs.mixBlendMode : '', filter: cs ? cs.filter : '', rect: img.getBoundingClientRect() };
+  }
+  /** applyIconToImage for several pictures, reads first. Returns their results in order. */
+  function applyIconBatch(doc, imgs) {
+    const list = Array.from(new Set(imgs)).filter((img) => img.isConnected && img.complete && img.naturalWidth > 0);
+    const pres = list.map((img) => readImageBox(doc, img));
+    return list.map((img, i) => applyIconToImage(doc, img, pres[i]));
+  }
+  /** Check a picture once it has loaded, together with the others that load in the same frame. */
+  function queueImage(doc, img) {
+    img.addEventListener('load', () => {
+      const st = getState(doc);
+      st.imgQueue.push(img);
+      if (st.imgQueue.length > 1) return; // a run is already scheduled
+      const view = doc.defaultView;
+      const run = () => {
+        const list = st.imgQueue.splice(0);
+        if (list.length) withPaused(() => { try { applyIconBatch(doc, list); } catch (e) { /* never break the page */ } });
+      };
+      if (view && view.requestAnimationFrame) {
+        view.requestAnimationFrame(run);
+        view.setTimeout(run, 500); // rAF is paused in background tabs
+      } else if (view) view.setTimeout(run, 16);
+      else run();
+    }, { once: true });
+  }
+
+  function applyIconToImage(doc, img, pre) {
     if (!(img.complete && img.naturalWidth > 0)) return 'skipped';
-    if (unblendImage(doc, img)) return 'recolored';
+    if (unblendImage(doc, img, pre)) return 'recolored';
     // Our own earlier filter is stored in ATTR; only a filter the site set counts here.
     if (img.dataset[ATTR] === undefined) {
       const view = doc.defaultView;
-      if (view && keepsSiteFilter(view.getComputedStyle(img).filter)) return 'checked';
+      if (view && keepsSiteFilter(pre ? pre.filter : view.getComputedStyle(img).filter)) return 'checked';
     }
-    const r = img.getBoundingClientRect();
+    const r = pre ? pre.rect : img.getBoundingClientRect();
     const small = (r.width > 0 && r.height > 0 && r.width <= 48 && r.height <= 48) ||
       (img.naturalWidth <= 64 && img.naturalHeight <= 64) ||
       isLogoSized(r.width, r.height, img.naturalWidth, img.naturalHeight) ||
@@ -3277,14 +3350,14 @@
     if (!doc.body) return res;
     const st = getState(doc);
     withPaused(() => {
+      const ready = [];
       for (const img of Array.from(doc.querySelectorAll('img'))) {
         st.iconSeen.add(img);
-        if (!(img.complete && img.naturalWidth > 0)) {
-          // Not loaded yet: check it once it is (it is marked seen, so the observer won't).
-          img.addEventListener('load', () => withPaused(() => applyIconToImage(doc, img)), { once: true });
-          continue;
-        }
-        const out = applyIconToImage(doc, img);
+        // Not loaded yet: check it once it is (it is marked seen, so the observer won't).
+        if (!(img.complete && img.naturalWidth > 0)) queueImage(doc, img);
+        else ready.push(img);
+      }
+      for (const out of applyIconBatch(doc, ready)) {
         if (out === 'skipped') continue;
         res.checked++;
         if (out === 'inverted') res.inverted++;
