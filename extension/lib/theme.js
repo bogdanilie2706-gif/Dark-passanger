@@ -146,8 +146,10 @@
   // 'Documentation' band, light L 0.71: the model put it at 0.40 and the bar step at the floor 0.32;
   // Django's own dark theme keeps it at 0.53, Dark Reader at 0.57).
   const ACCENT_MAX_DROP = 0.2;
+  const BRIGHT_BAR_L = 0.45; // bright saturated bars above ACCENT_MAX_L end here (4.108)
+  const BRIGHT_BAR_TRIGGER = 0.65; // ...when the model left them this light (mailchimp's yellow at 0.6 was approved)
   const ACCENT_MIN_C = 0.09; // muted decorative tints (joshwcomeau clouds/footer, C ~0.07) are not accents
-  const MAPPING_REV = 15; // 15: text/link/border rows weighted by area capped at 0.01 (4.86); 14: page takes the site's own tinted near-black (4.70); 13: site tint on neutral dark surfaces (4.52); 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
+  const MAPPING_REV = 16; // 16: bright saturated bars take a deep shade (4.108); 15: text/link/border rows weighted by area capped at 0.01 (4.86); 14: page takes the site's own tinted near-black (4.70); 13: site tint on neutral dark surfaces (4.52); 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -252,6 +254,12 @@
           let La = Math.min(L, ll[0]);
           if (area >= ACCENT_BAR_AREA) La = Math.max(ACCENT_FLOOR_L, La - ACCENT_DARKEN);
           L = Math.max(La, ll[0] - ACCENT_MAX_DROP);
+        } else if (k.startsWith('bg|') && lc >= ACCENT_MIN_C && ll[0] >= ACCENT_MAX_L && opts.accentDarken !== false
+          && (bigArea.get(k) || 0) >= ACCENT_BAR_AREA && L > BRIGHT_BAR_TRIGGER) {
+          // Bright saturated bars (4.108, owner on smithsonianmag's yellow promo bar, light L 0.92:
+          // the model left it at 0.78, "much too light"; Dark Reader puts it at 0.43) become the
+          // deep shade of their hue; the text on them gets its contrast fix.
+          L = BRIGHT_BAR_L;
         }
         mapping[k] = oklchClamp(L, lc, Math.atan2(ll[2], ll[1]));
       } else {

@@ -308,6 +308,22 @@ test('buildMapping: a big accent band is darkened by at most 0.2 OKLab L (4.50, 
   assert.ok(lo >= li - 0.2 - 1e-3 && lo <= li, `L ${lo} vs light ${li}`);
 });
 
+test('buildMapping: a bright saturated bar the model leaves light takes a deep shade of its hue (4.108)', () => {
+  const light = [255, 226, 124, 1];
+  const key = 'bg|255,226,124,1';
+  for (const depth of [1, 2, 3, 5, 8]) {
+    const rows = [{ prop: 'bg', light, ctx: ctx({ areaFrac: 0.05, depth, tag: 'div', bgLight: light, parentBgLight: [255, 255, 255, 1] }) }];
+    const plain = M.rgbToOklab(T.buildMapping(model, rows, { separate: false, canvas: false, accentDarken: false }).mapping[key]);
+    const out = M.rgbToOklab(T.buildMapping(model, rows, { separate: false, canvas: false }).mapping[key]);
+    if (plain[0] > 0.65) {
+      assert.ok(Math.abs(out[0] - 0.45) < 0.01, `depth ${depth}: L ${out[0]}`);
+      assert.ok(Math.hypot(out[1], out[2]) > 0.05, 'keeps its hue');
+    } else {
+      assert.ok(Math.abs(out[0] - plain[0]) < 1e-3, `depth ${depth}: untouched below the trigger`);
+    }
+  }
+});
+
 test('siteTint: tinted dark text grays give a hue; neutral or colored text gives none (4.52)', () => {
   const t = (light) => ({ prop: 'text', light, ctx: ctx({ hasText: true }) });
   const slate = T.siteTint([t([3, 7, 18, 1]), t([75, 85, 99, 1]), t([17, 24, 39, 1]), t([37, 99, 235, 1])]);
