@@ -109,3 +109,27 @@ test('rootClassTargets: only elements the rules for the changed class reach', ()
   assert.deepStrictEqual(A.rootClassTargets(doc, idx2, ['below-title'], esc), ['h1', 'h2']);
   assert.deepStrictEqual(asked, ['.sticky-header']);
 });
+
+test('perSheetIndex: built per sheet, cached while its rule count holds, same result as one build (4.104)', () => {
+  const decl = (o) => Object.assign(Object.keys(o), { getPropertyValue: (k) => o[k] });
+  const r = (sel, o) => ({ selectorText: sel, style: decl(o) });
+  const s1 = { cssRules: [r('.a .b', { color: 'red' }), r('[class*="btn-"]', { background: '#fff' })] };
+  const s2 = { cssRules: [r('.a', { 'border-color': 'blue' }), r('.c', { margin: '0' })] };
+  const cache = new WeakMap();
+  let builds = 0;
+  const build = (sheets) => { builds++; return A.colorClassIndex(sheets); };
+  const merged = A.perSheetIndex(cache, [s1, s2], build, A.mergeClassIndex);
+  const whole = A.colorClassIndex([s1, s2]);
+  assert.deepStrictEqual([...merged.color.keys()].sort(), [...whole.color.keys()].sort());
+  assert.deepStrictEqual(merged.color.get('a'), whole.color.get('a'));
+  assert.deepStrictEqual(merged.classAttr, whole.classAttr);
+  assert.strictEqual(builds, 2);
+  A.perSheetIndex(cache, [s1, s2], build, A.mergeClassIndex);
+  assert.strictEqual(builds, 2);
+  s2.cssRules.push(r('.d', { fill: 'red' }));
+  assert.ok(A.perSheetIndex(cache, [s1, s2], build, A.mergeClassIndex).color.has('d'));
+  assert.strictEqual(builds, 3);
+  const bad = {};
+  Object.defineProperty(bad, 'cssRules', { get() { throw new Error('SecurityError'); } });
+  assert.strictEqual(A.perSheetIndex(cache, [s1, bad], build, A.mergeClassIndex), null);
+});

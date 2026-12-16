@@ -20,7 +20,7 @@ body{background:#fff;color:#212529;font:16px sans-serif}
 .card{background:#f5f5f5;padding:8px;transition:background-color .3s}
 body.scrolled .note{font-weight:bold}
 .cta{position:relative;display:inline-block;padding:12px 40px;color:#fff}
-.cta::before{content:"";position:absolute;inset:0;z-index:-1;background:#58cc02;color:#58a700;box-shadow:0 4px 0 currentColor;border-radius:12px}
+.cta::before{content:"";position:absolute;inset:0;z-index:-1;background:#58cc02;color:#58a700;box-shadow:0 4px 0 currentColor;border-radius:12px;transition:background-color .5s,color .5s}
 .eyebrow{mix-blend-mode:multiply;color:#333}
 .fade::after{content:"more";color:#666;background-image:linear-gradient(rgba(255,255,255,0),#fff)}
 </style></head><body><p class="eyebrow">Global GDP</p><p class="fade" id="f1">Fade</p><div class="card"><p>Course text</p>

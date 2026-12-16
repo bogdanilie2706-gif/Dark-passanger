@@ -13,6 +13,9 @@
   const SKIP_SEL = 'img, video, picture, canvas, iframe, svg image, mask, clipPath, head, script, style, noscript, link, meta, template, source, track';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PSEUDO_STYLE_ID = 'dark-passenger-pseudo';
+  // First rule of every pseudo sheet: pseudos of elements being re-read never transition (4.104).
+  const HOLD_RULE = '[data-dp-hold]::before,[data-dp-hold]::after,[data-dp-hold]::placeholder{transition:none !important}';
+  const hasPseudoId = (el) => el.hasAttribute('data-dp-id') || el.hasAttribute('data-dp-hold');
   const SIDES = ['top', 'right', 'bottom', 'left'];
   const EARLY_STYLE_ID = 'dark-passenger-style';
   const HOLD_STYLE_ID = 'dark-passenger-hold'; // content.js: transitions off until settled
@@ -676,23 +679,16 @@
       if (blanket) blanket.media = 'not all';
       // Our own ::before/::after rules would be read back as the page's colors and mapped again
       // (colors drifted on every re-theme, duolingo button 4.36): read with them switched off.
-      const pseudoSheets = [];
-      const pseudoFreezes = [];
-      if (elements.some((el) => el.hasAttribute && el.hasAttribute('data-dp-id'))) {
-        for (const box of st.pseudoRules.keys()) {
-          const ps = (box === html ? doc : box).getElementById(PSEUDO_STYLE_ID);
-          if (ps && !ps.disabled) {
-            // With a transition on the ::before, the read below would still give our own color and
-            // the rule would be dropped as not needed (airbnb.com's round buttons turned white, 4.73).
-            const still = doc.createElement('style');
-            still.textContent = '[data-dp-id]::before,[data-dp-id]::after{transition:none !important}';
-            ps.parentNode.appendChild(still);
-            pseudoFreezes.push(still);
-            win.getComputedStyle(html).color; // flush: running transitions end
-            ps.disabled = true;
-            pseudoSheets.push(ps);
-          }
-        }
+      // Only the elements read now lose our rules: data-dp-id -> data-dp-hold. Disabling the whole
+      // sheet restyled the whole page twice per pass (ikea.com: ~0.8 s per 4-element pass at 4x
+      // throttling, 4.104). The sheet's HOLD_RULE keeps transitions off on held pseudos, so the read
+      // gets the page's color, not a transition from ours (airbnb.com round buttons, 4.73).
+      const held = [];
+      for (const el of elements) {
+        if (!el.isConnected || !el.hasAttribute || !el.hasAttribute('data-dp-id')) continue;
+        el.setAttribute('data-dp-hold', el.getAttribute('data-dp-id'));
+        el.removeAttribute('data-dp-id');
+        held.push(el);
       }
       const pIdx = pseudoIndexFor(doc); // 4.104: skip ::before/::after reads where no rule makes one
       try {
@@ -997,7 +993,7 @@
           if (writes.length) { jobs.push([el, writes, hasTransition(cs)]); jobOf.set(el, writes); }
           if (STACK_BLENDS.has(cs.mixBlendMode) && el.parentElement && (el.textContent || '').trim()) stacks.push([el, cs.mixBlendMode]);
 
-          if (el.hasAttribute('data-dp-id') || mayHavePseudoBox(pIdx, el)) for (const pseudo of ['::before', '::after']) {
+          if (hasPseudoId(el) || mayHavePseudoBox(pIdx, el)) for (const pseudo of ['::before', '::after']) {
             const ps = win.getComputedStyle(el, pseudo);
             const content = ps.content;
             if (!content || content === 'none' || content === 'normal') continue;
@@ -1039,7 +1035,7 @@
               const m = mapCached('border', css, c, null);
               if (!m.same) decls.push([`border-${side}-color`, m.css]);
             }
-            if (decls.length || el.hasAttribute('data-dp-id')) pseudoJobs.push([el, pseudo, decls]);
+            if (decls.length || hasPseudoId(el)) pseudoJobs.push([el, pseudo, decls]);
           }
           if ((el.localName === 'input' || el.localName === 'textarea') && el.placeholder) {
             // ::placeholder keeps its own color (django's dark green on our dark input, 4.43):
@@ -1049,13 +1045,13 @@
             if (pc && pc.a > 0) {
               const m = mapCached('text', pp.color, pc, bgEff);
               const decls = m.same ? [] : [['color', m.css]];
-              if (decls.length || el.hasAttribute('data-dp-id')) pseudoJobs.push([el, '::placeholder', decls]);
+              if (decls.length || hasPseudoId(el)) pseudoJobs.push([el, '::placeholder', decls]);
             }
           }
         }
       } finally {
         if (blanket) blanket.media = blanketMedia;
-        for (const ps of pseudoSheets) ps.disabled = false;
+        for (const el of held) el.setAttribute('data-dp-id', el.getAttribute('data-dp-hold')); // hold stays until committed
       }
 
       // Stacked text copies (4.47, stripe.com hero): an overlay copy with hard-light/overlay over a
@@ -1177,13 +1173,14 @@
             ps.id = PSEUDO_STYLE_ID;
             box.appendChild(ps);
           }
-          ps.textContent = Array.from(rules.values()).join('\n');
+          const text = HOLD_RULE + '\n' + Array.from(rules.values()).join('\n');
+          if (ps.textContent !== text) ps.textContent = text; // a rewrite restyles the whole page
         }
       }
-      if (pseudoFreezes.length) {
-        win.getComputedStyle(html).color; // commit our colors before the page's transitions return
-        void html.offsetWidth;
-        for (const still of pseudoFreezes) still.remove();
+      if (held.length) {
+        // Commit our colors before the page's transitions return.
+        for (const el of held) win.getComputedStyle(el, '::before').color;
+        for (const el of held) el.removeAttribute('data-dp-hold');
       }
       if (html.getAttribute('data-dp-applied') !== currentLabel) html.setAttribute('data-dp-applied', currentLabel);
       if (frozen.length) {
@@ -1242,7 +1239,7 @@
     }
     const ps = root.getElementById(PSEUDO_STYLE_ID);
     if (ps) ps.remove();
-    for (const el of Array.from(root.querySelectorAll('[data-dp-id]'))) el.removeAttribute('data-dp-id');
+    for (const a of ['data-dp-id', 'data-dp-hold']) for (const el of Array.from(root.querySelectorAll(`[${a}]`))) el.removeAttribute(a);
   }
 
   function revertBaseline(doc) {
@@ -1642,15 +1639,66 @@
     // most once a second, every element checked meanwhile.
     const now = Date.now();
     if (st.pseudoIdx && now - st.pseudoIdx.t < PSEUDO_INDEX_MIN_MS) return null;
-    st.pseudoIdx = { sig, t: now, idx: pseudoBoxIndex(sheets) };
+    st.pseudoIdx = { sig, t: now, idx: perSheetIndex(PSEUDO_PARTS, sheets, pseudoBoxIndex, mergePseudoIndex) };
     return st.pseudoIdx.idx;
   }
 
+  // ---- 4.104: page-sheet indexes built per sheet and cached, so one changed sheet (CSS-in-JS
+  // inserting a rule, a lazily loaded file) doesn't re-walk the other ~100 (ikea.com). ----
+  const PSEUDO_PARTS = new WeakMap(); // sheet -> { n: rule count, part }
+  const CLASS_PARTS = new WeakMap();
+  function perSheetIndex(cache, sheets, build, merge) {
+    const parts = [];
+    for (const s of sheets) {
+      let n;
+      try { n = s.cssRules.length; } catch (e) { return null; }
+      let c = cache.get(s);
+      if (!c || c.n !== n) cache.set(s, (c = { n, part: build([s]) }));
+      if (!c.part) return null;
+      parts.push(c.part);
+    }
+    return merge(parts);
+  }
+  function mergePseudoIndex(parts) {
+    if (parts.length === 1) return parts[0];
+    const keys = new Set();
+    let any = false;
+    for (const p of parts) {
+      any = any || p.any;
+      for (const k of p.keys) keys.add(k);
+    }
+    return { keys, any };
+  }
+  function mergeClassIndex(parts) {
+    if (parts.length === 1) return parts[0];
+    const color = new Map();
+    const classAttr = [];
+    for (const p of parts) {
+      for (const [c, sels] of p.color) {
+        let list = color.get(c);
+        if (!list) color.set(c, (list = []));
+        if (sels.tooMany) list.tooMany = true;
+        for (const sel of sels) {
+          if (list.length < 50) list.push(sel);
+          else list.tooMany = true;
+        }
+      }
+      for (const t of p.classAttr) if (!classAttr.some((x) => x.op === t.op && x.v === t.v && x.i === t.i)) classAttr.push(t);
+    }
+    return { color, classAttr };
+  }
+
+  /** The page's sheets (document, adopted, shadow roots), without our own <style> elements. */
   function sheetsOf(doc) {
     const out = [];
     const add = (root) => {
       if (!root) return;
-      try { for (const s of Array.from(root.styleSheets || [])) out.push(s); } catch (e) { /* ignore */ }
+      try {
+        for (const s of Array.from(root.styleSheets || [])) {
+          const id = s.ownerNode && s.ownerNode.id;
+          if (!id || !id.startsWith('dark-passenger')) out.push(s);
+        }
+      } catch (e) { /* ignore */ }
       try { for (const s of Array.from(root.adoptedStyleSheets || [])) out.push(s); } catch (e) { /* ignore */ }
     };
     add(doc);
@@ -1668,7 +1716,7 @@
     if (c && c.sig === sig) return c.idx;
     const now = Date.now();
     if (c && now - c.t < CLASS_INDEX_MIN_MS) return null;
-    a.classIdx = { sig, t: now, idx: colorClassIndex(sheets) };
+    a.classIdx = { sig, t: now, idx: perSheetIndex(CLASS_PARTS, sheets, colorClassIndex, mergeClassIndex) };
     return a.classIdx.idx;
   }
 
@@ -3252,7 +3300,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    setMapFn, getMapFn, sheetColorSelectors, customPropMayColor, sameSheetLoaded, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
