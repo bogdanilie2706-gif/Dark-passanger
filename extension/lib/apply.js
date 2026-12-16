@@ -10,7 +10,7 @@
   const ATTR = 'dpOrigStyle';
   const NONE = '__none__';
   // mask and clipPath contents are shapes, not paint: their luminance cuts holes (stripe's knockout Sign in, 4.48).
-  const SKIP_SEL = 'img, video, picture, canvas, iframe, svg image, mask, clipPath, head, script, style, noscript';
+  const SKIP_SEL = 'img, video, picture, canvas, iframe, svg image, mask, clipPath, head, script, style, noscript, link, meta, template, source, track';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PSEUDO_STYLE_ID = 'dark-passenger-pseudo';
   const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -65,6 +65,18 @@
   const MAX_BATCH = 1000;
 
   /** De-duplicate (keeping first-seen order) and split into {batch, rest} with batch.length <= max. */
+  // 4.104: a batch of 1000 took 1.5 s on a slow CPU (one frame); size batches to about one frame
+  // from the cost per element of the previous batch.
+  const FRAME_BUDGET_MS = 25;
+  const MIN_BATCH = 50;
+  const FIRST_BATCH = 200;
+  /** Pure: next batch size after `n` elements took `ms`. */
+  function nextBatchSize(n, ms) {
+    if (!(n > 0) || !(ms >= 0)) return FIRST_BATCH;
+    const per = Math.max(ms, 1) / n;
+    return Math.max(MIN_BATCH, Math.min(MAX_BATCH, Math.round(FRAME_BUDGET_MS / per)));
+  }
+
   function splitBatch(items, max = MAX_BATCH) {
     const seen = new Set();
     const uniq = [];
@@ -180,10 +192,18 @@
 
   function routeRecords(a, records) {
     const rest = [];
+    let idx;
+    const getIdx = () => (idx === undefined ? (idx = classIndexFor(a)) : idx);
     for (const r of records) {
+      if (r.type === 'attributes' && r.attributeName === 'class' && classChangeInert(r, getIdx)) continue; // 4.104
       const t = r.target;
       if (r.type === 'attributes' && t && (t === a.doc.documentElement || t === a.doc.body)) {
-        if (r.attributeName !== 'style' || typeof r.oldValue !== 'string' || !isMotionOnly(r.oldValue, t.getAttribute('style'))) markRootDirty(a);
+        if (r.attributeName === 'class') {
+          const esc = a.win.CSS && a.win.CSS.escape ? (c) => a.win.CSS.escape(c) : null;
+          const targets = esc ? rootClassTargets(a.doc, getIdx(), changedClasses(r.oldValue, t.getAttribute('class')), esc) : null;
+          if (targets) for (const el of targets) a.roots.add(el);
+          else markRootDirty(a);
+        } else if (r.attributeName !== 'style' || typeof r.oldValue !== 'string' || !isMotionOnly(r.oldValue, t.getAttribute('style'))) markRootDirty(a);
       }
       else rest.push(r);
     }
@@ -684,6 +704,7 @@
           }
         }
       }
+      const pIdx = pseudoIndexFor(doc); // 4.104: skip ::before/::after reads where no rule makes one
       try {
         for (const el of elements) {
           if (!el.isConnected) continue;
@@ -720,7 +741,7 @@
           if (el !== html && el !== body && vw && vh) {
             // The button color may be painted by a ::before/::after under the label (duolingo, 4.54).
             let ctaBg = bg && bg.a > 0 ? bg : null;
-            if (!ctaBg && el.firstChild && (el.localName === 'a' || el.localName === 'button' || el.getAttribute('role') === 'button')) {
+            if (!ctaBg && el.firstChild && (el.localName === 'a' || el.localName === 'button' || el.getAttribute('role') === 'button') && mayHavePseudoBox(pIdx, el)) {
               for (const pseudo of ['::before', '::after']) {
                 const ps = win.getComputedStyle(el, pseudo);
                 const pb = ps.content && ps.content !== 'none' && ps.content !== 'normal' &&
@@ -986,7 +1007,7 @@
           if (writes.length) { jobs.push([el, writes, hasTransition(cs)]); jobOf.set(el, writes); }
           if (STACK_BLENDS.has(cs.mixBlendMode) && el.parentElement && (el.textContent || '').trim()) stacks.push([el, cs.mixBlendMode]);
 
-          for (const pseudo of ['::before', '::after']) {
+          if (el.hasAttribute('data-dp-id') || mayHavePseudoBox(pIdx, el)) for (const pseudo of ['::before', '::after']) {
             const ps = win.getComputedStyle(el, pseudo);
             const content = ps.content;
             if (!content || content === 'none' || content === 'normal') continue;
@@ -1319,6 +1340,11 @@
     return walk(rules) ? out : null;
   }
 
+  /** A <link> that carries a stylesheet (rel=stylesheet, also 'alternate stylesheet'). */
+  function isStylesheetLink(link) {
+    return /(^|\s)stylesheet(\s|$)/i.test(link.getAttribute('rel') || '');
+  }
+
   /** Elements a newly loaded sheet can recolor (roots: their subtrees get re-read), or null for "everything". */
   function sheetTargets(doc, sheet) {
     const sels = sheetColorSelectors(sheet);
@@ -1338,6 +1364,253 @@
       }
     }
     return Array.from(found);
+  }
+
+  // ---- 4.104: class changes that cannot recolor anything ----
+  // Pages toggle classes all the time while loading and scrolling (sticky headers, 'is-loaded',
+  // 'scrolled' on body), and each toggle re-read the element's whole subtree (allrecipes.com: ~700
+  // header elements twice per scroll, 2.7 s of script in 10 s). A class that no color rule's
+  // selector names cannot change a color: index the classes of the page's color rules and drop
+  // class changes outside it. Unreadable sheets or [class] selectors: no index, re-read as before.
+  const CLASS_COLOR_PROP = /^(color|background(-[a-z-]+)?|border(-[a-z-]+)?|fill(-[a-z-]+)?|stroke(-[a-z-]+)?|text-shadow|box-shadow|outline(-[a-z-]+)?|text-decoration(-[a-z-]+)?|column-rule(-[a-z-]+)?|caret-color|accent-color|-webkit-text-fill-color|-webkit-text-stroke(-[a-z-]+)?|mix-blend-mode|filter|backdrop-filter|all|--.*)$/;
+  const CLASS_SEL = /\.((?:[\w-]|\\[0-9a-fA-F]{1,6} ?|\\[^0-9a-fA-F])+)/g;
+  const CLASS_INDEX_MIN_MS = 250;
+  const STATE_PSEUDO = /::?(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b(\([^)]*\))?|::[\w-]+(\([^)]*\))?|:(hover|focus|focus-visible|focus-within|active|visited|link|any-link|target)\b/g;
+
+  /**
+   * A class change on html/body (4.104): the elements the color rules naming the changed classes can
+   * reach, with those classes left out of the selectors (they match before and after the change).
+   * null = re-read the whole page (no index, a rule for html/body itself, a bad selector, too many).
+   */
+  function rootClassTargets(doc, idx, changed, escape) {
+    if (!idx || idx.classAttr) return null;
+    const found = new Set();
+    for (const c of changed) {
+      const sels = idx.color.get(c);
+      if (!sels) continue;
+      if (sels.tooMany) return null;
+      const esc = escape(c).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const drop = new RegExp('\\.' + esc + '(?![\\w-])', 'g');
+      for (const sel of sels) {
+        const parts = [];
+        for (const part of splitTop(sel, (ch) => ch === ',')) {
+          // A leading combinator left behind (`.c > .bar`): any element there, a superset.
+          const p = part.replace(drop, '').replace(/\s*([>+~])\s*/g, '$1').replace(/\s+/g, ' ').trim();
+          if (!p || /[>+~]$|[>+~][>+~]|\(\)/.test(p)) return null; // the root itself was the subject
+          parts.push(/^[>+~]/.test(p) ? '*' + p : p);
+        }
+        const rest = parts.join(',');
+        let list;
+        try { list = doc.querySelectorAll(rest); } catch (e) { return null; }
+        for (const el of Array.from(list)) {
+          if (el === doc.documentElement || el === doc.body) return null;
+          found.add(el);
+          if (found.size > MAX_SHEET_TARGETS) return null;
+        }
+      }
+    }
+    return Array.from(found);
+  }
+
+  function unescapeIdent(s) {
+    return s.replace(/\\([0-9a-fA-F]{1,6}) ?/g, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\(.)/g, '$1');
+  }
+
+  /** Class names in the selectors of color rules: { color: Set, classAttr }, or null when a sheet can't be read. */
+  function colorClassIndex(sheets) {
+    const color = new Map(); // class -> selectors of the color rules naming it (dynamic pseudo-classes stripped)
+    let classAttr = false;
+    const walk = (list, outer) => {
+      for (const r of Array.from(list)) {
+        if (r.href !== undefined && r.styleSheet !== undefined) { // @import
+          let inner;
+          try { inner = r.styleSheet && r.styleSheet.cssRules; } catch (e) { return false; }
+          if (inner && !walk(inner, outer)) return false;
+          continue;
+        }
+        if (r.selectorText !== undefined && r.style) {
+          const sel = outer ? outer + ' ' + r.selectorText : r.selectorText; // CSS nesting: the outer classes count too
+          let hit = false;
+          for (let i = 0; i < r.style.length && !hit; i++) hit = CLASS_COLOR_PROP.test(r.style[i]) && !r.style[i].includes('radius');
+          if (hit) {
+            if (/\[\s*class\b/i.test(sel)) classAttr = true;
+            const plain = sel.replace(STATE_PSEUDO, '');
+            for (const m of sel.matchAll(CLASS_SEL)) {
+              const c = unescapeIdent(m[1]);
+              let list = color.get(c);
+              if (!list) color.set(c, (list = []));
+              if (list[list.length - 1] === plain) continue; // named twice in one selector list
+              if (list.length < 50) list.push(plain);
+              else list.tooMany = true;
+            }
+          }
+          if (r.cssRules && r.cssRules.length && !walk(r.cssRules, sel)) return false;
+        } else if (r.cssRules && !walk(r.cssRules, outer)) {
+          return false; // @media / @supports / @layer / @container: walk inside
+        }
+      }
+      return true;
+    };
+    for (const s of sheets) {
+      let rules;
+      try { rules = s.cssRules; } catch (e) { return null; }
+      if (!rules || !walk(rules, '')) return null;
+    }
+    return { color, classAttr };
+  }
+
+  /** Tokens added or removed between two class attribute values. */
+  function changedClasses(before, after) {
+    const a = new Set(String(before || '').split(/\s+/).filter(Boolean));
+    const b = new Set(String(after || '').split(/\s+/).filter(Boolean));
+    const out = [];
+    for (const t of a) if (!b.has(t)) out.push(t);
+    for (const t of b) if (!a.has(t)) out.push(t);
+    return out;
+  }
+
+  /** True when a class MutationRecord cannot change any color (getIdx: lazy colorClassIndex or null). */
+  function classChangeInert(r, getIdx) {
+    const t = r.target;
+    if (!t || t.nodeType !== 1 || (r.oldValue !== null && typeof r.oldValue !== 'string')) return false;
+    const changed = changedClasses(r.oldValue, t.getAttribute('class'));
+    if (!changed.length) return true; // rewritten with the same tokens (frameworks do this)
+    const idx = getIdx();
+    if (!idx || idx.classAttr) return false;
+    return !changed.some((c) => idx.color.has(c));
+  }
+
+  // ---- 4.104: which elements can have a ::before/::after box at all ----
+  // Reading an element's ::before/::after style for every element was ~20% of a theme pass. Only
+  // rules that set `content` create those boxes: index a key each such rule's subject must carry
+  // (a class, id or tag of its rightmost compound). No key (`*::before`, `:is(...)::after`, nesting
+  // with &) or an unreadable sheet: every element is checked, as before.
+  const PSEUDO_BOX = /::?(before|after)\b/i;
+
+  function splitTop(sel, isSep) {
+    const out = [];
+    let depth = 0, start = 0;
+    for (let i = 0; i < sel.length; i++) {
+      const ch = sel[i];
+      if (ch === '\\') { // escape: one char, or up to 6 hex digits and one optional space
+        const hex = /^[0-9a-fA-F]{1,6} ?/.exec(sel.slice(i + 1, i + 8));
+        i += hex ? hex[0].length : 1;
+        continue;
+      }
+      if (ch === '(' || ch === '[') depth++;
+      else if (ch === ')' || ch === ']') depth--;
+      else if (depth === 0 && isSep(ch)) { out.push(sel.slice(start, i)); start = i + 1; }
+    }
+    out.push(sel.slice(start));
+    return out;
+  }
+
+  /** Key a selector's subject must carry ('c:cls', 'i:id', 't:tag'), or '' when there is none. */
+  function subjectKey(sel) {
+    if (sel.includes('&')) return '';
+    let comp = splitTop(sel.trim(), (ch) => ch === ' ' || ch === '>' || ch === '+' || ch === '~').filter((s) => s.trim()).pop() || '';
+    for (let prev = ''; prev !== comp; ) { prev = comp; comp = comp.replace(/\([^()]*\)/g, ''); }
+    comp = comp.replace(/\[[^\]]*\]/g, '');
+    const cls = CLASS_SEL.exec(comp);
+    CLASS_SEL.lastIndex = 0;
+    if (cls) return 'c:' + unescapeIdent(cls[1]);
+    const id = /#((?:[\w-]|\\.)+)/.exec(comp);
+    if (id) return 'i:' + unescapeIdent(id[1]);
+    const tag = /^([a-zA-Z][\w-]*)/.exec(comp);
+    return tag ? 't:' + tag[1].toLowerCase() : '';
+  }
+
+  /** { keys: Set, any } for the rules that give elements a ::before/::after box; null when a sheet can't be read. */
+  function pseudoBoxIndex(sheets) {
+    const keys = new Set();
+    let any = false;
+    const walk = (list) => {
+      for (const r of Array.from(list)) {
+        if (r.href !== undefined && r.styleSheet !== undefined) {
+          let inner;
+          try { inner = r.styleSheet && r.styleSheet.cssRules; } catch (e) { return false; }
+          if (inner && !walk(inner)) return false;
+          continue;
+        }
+        if (r.selectorText !== undefined && r.style) {
+          if (PSEUDO_BOX.test(r.selectorText)) {
+            const content = String((r.style.getPropertyValue ? r.style.getPropertyValue('content') : r.style.content) || '').trim();
+            if (content && content !== 'none' && content !== 'normal') {
+              for (const sel of splitTop(r.selectorText, (ch) => ch === ',')) {
+                const m = PSEUDO_BOX.exec(sel);
+                if (!m) continue;
+                const k = subjectKey(sel.slice(0, m.index));
+                if (k) keys.add(k);
+                else any = true;
+              }
+            }
+          }
+          if (r.cssRules && r.cssRules.length) any = true; // nested rules: their subject depends on &
+        } else if (r.cssRules && !walk(r.cssRules)) {
+          return false;
+        }
+      }
+      return true;
+    };
+    for (const s of sheets) {
+      let rules;
+      try { rules = s.cssRules; } catch (e) { return null; }
+      if (!rules || !walk(rules)) return null;
+    }
+    return { keys, any };
+  }
+
+  /** Could el have a ::before/::after box by this index (null index: yes). */
+  function mayHavePseudoBox(idx, el) {
+    if (!idx || idx.any) return true;
+    const k = idx.keys;
+    if (k.has('t:' + el.localName) || (el.id && k.has('i:' + el.id))) return true;
+    const cl = el.classList;
+    if (cl) for (let i = 0; i < cl.length; i++) if (k.has('c:' + cl[i])) return true;
+    return false;
+  }
+
+  function sheetSig(sheets) {
+    let sig = String(sheets.length);
+    for (const s of sheets) sig += ',' + s.cssRules.length; // throws for an unreadable sheet
+    return sig;
+  }
+
+  // Per document, rebuilt when the sheets change; null when a sheet can't be read.
+  function pseudoIndexFor(doc) {
+    if (!doc.styleSheets) return null; // not a browser document (tests)
+    const st = getState(doc);
+    const sheets = sheetsOf(doc);
+    let sig;
+    try { sig = sheetSig(sheets); } catch (e) { return null; }
+    if (!st.pseudoIdx || st.pseudoIdx.sig !== sig) st.pseudoIdx = { sig, idx: pseudoBoxIndex(sheets) };
+    return st.pseudoIdx.idx;
+  }
+
+  function sheetsOf(doc) {
+    const out = [];
+    const add = (root) => {
+      if (!root) return;
+      try { for (const s of Array.from(root.styleSheets || [])) out.push(s); } catch (e) { /* ignore */ }
+      try { for (const s of Array.from(root.adoptedStyleSheets || [])) out.push(s); } catch (e) { /* ignore */ }
+    };
+    add(doc);
+    for (const sr of getState(doc).shadowRoots) add(sr);
+    return out;
+  }
+
+  // The page's index, rebuilt when its sheets change (count or top-level rules: CSS-in-JS inserts
+  // rules without a DOM change); at most every CLASS_INDEX_MIN_MS, null meanwhile (re-read as before).
+  function classIndexFor(a) {
+    const sheets = sheetsOf(a.doc);
+    let sig;
+    try { sig = sheetSig(sheets); } catch (e) { return null; }
+    const c = a.classIdx;
+    if (c && c.sig === sig) return c.idx;
+    const now = Date.now();
+    if (c && now - c.t < CLASS_INDEX_MIN_MS) return null;
+    a.classIdx = { sig, t: now, idx: colorClassIndex(sheets) };
+    return a.classIdx.idx;
   }
 
   // Ancestors of el (through shadow hosts), outermost first, html included.
@@ -1412,12 +1685,19 @@
       st.htmlDone = true;
     }
     if (list.length > 1) list = splitBatch(list, Infinity).batch.sort(docOrder);
-    const split = splitBatch(list.concat(carry), MAX_BATCH);
+    // Until the page is settled it sits under the blanket: finish fast (a page that keeps mutating,
+    // duolingo.com, never drained with small batches). After that, about a frame per batch, but
+    // enough to clear any backlog within ~20 frames.
+    const queued = list.length + carry.length;
+    const size = !html.hasAttribute(SETTLED_ATTR) ? MAX_BATCH : Math.max(a.batchSize || FIRST_BATCH, Math.ceil(queued / 20));
+    const split = splitBatch(list.concat(carry), size);
     a.carry = split.rest;
     let stats = null;
     if (split.batch.length) {
       try {
+        const t0 = Date.now();
         stats = applyToElements(a.doc, a.win, split.batch);
+        if (split.batch.length >= MIN_BATCH) a.batchSize = nextBatchSize(split.batch.length, Date.now() - t0);
         withPaused(() => watchImages(a, st, split.batch));
       } catch (e) {
         // Never break the page because of theming.
@@ -1487,6 +1767,9 @@
     a.sheetListener = (e) => {
       const t = e.target;
       if (!t || t.localName !== 'link') return;
+      // Only stylesheets: preload/prefetch/icon links fire load too, and their null sheet read as
+      // "can't tell" = the whole body again (ikea.com: 1056 whole-page re-reads in one visit, 4.104).
+      if (!isStylesheetLink(t)) return;
       if (e.type === 'error') a.failedLinks.add(t);
       else if (doc.body && getState(doc).htmlDone) {
         // Re-read only what the new sheet can recolor; whole body when we can't tell.
@@ -2912,8 +3195,8 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    setMapFn, getMapFn, sheetColorSelectors, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    setMapFn, getMapFn, sheetColorSelectors, isStylesheetLink, rootClassTargets, colorClassIndex, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, nextBatchSize, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {
