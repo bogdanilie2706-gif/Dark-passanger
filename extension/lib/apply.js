@@ -12,6 +12,7 @@
   // mask and clipPath contents are shapes, not paint: their luminance cuts holes (stripe's knockout Sign in, 4.48).
   const SKIP_SEL = 'img, video, picture, canvas, iframe, svg image, mask, clipPath, head, script, style, noscript, link, meta, template, source, track';
   const SVG_NS = 'http://www.w3.org/2000/svg';
+  const NOT_PAINTED = 'mask, clipPath';
   const PSEUDO_STYLE_ID = 'dark-passenger-pseudo';
   // First rule of every pseudo sheet: pseudos of elements being re-read never transition (4.104).
   const HOLD_RULE = '[data-dp-hold]::before,[data-dp-hold]::after,[data-dp-hold]::placeholder{transition:none !important}';
@@ -149,12 +150,18 @@
   function collectFromRecords(records, out, shown) {
     for (const r of records) {
       if (r.type === 'childList') {
-        for (const n of Array.from(r.addedNodes || [])) if (n && n.nodeType === 1) out.add(n);
+        // Clip paths and masks are shapes, not colors we theme: animated SVGs (duolingo.com's
+        // characters) add them every frame, which kept the observer busy (4.104).
+        for (const n of Array.from(r.addedNodes || [])) if (n && n.nodeType === 1 && !(n.closest && n.closest(NOT_PAINTED))) out.add(n);
       } else if (r.type === 'attributes') {
         const t = r.target;
         if (!t || t.nodeType !== 1 || out.has(t)) continue;
         if (r.attributeName === 'style' && typeof r.oldValue === 'string' && isShowHide(r.oldValue, t.getAttribute('style'))) {
           if (isMotionOnly(r.oldValue, t.getAttribute('style'))) continue;
+          // Frames of an SVG animation (duolingo.com's characters: hundreds of groups shown one after
+          // another) were themed with the rest of the picture while hidden; showing one changes no
+          // color, and re-reading each frame's subtree kept the page busy for seconds (4.104/4.105).
+          if (t.namespaceURI === SVG_NS && t.localName !== 'svg') continue;
           if (shown && (shown.has(t) || !t.getClientRects().length)) continue;
           if (shown) shown.add(t);
         }
@@ -1001,7 +1008,8 @@
           if (writes.length) { jobs.push([el, writes, hasTransition(cs)]); jobOf.set(el, writes); }
           if (STACK_BLENDS.has(cs.mixBlendMode) && el.parentElement && (el.textContent || '').trim()) stacks.push([el, cs.mixBlendMode]);
 
-          if (hasPseudoId(el) || mayHavePseudoBox(pIdx, el)) for (const pseudo of ['::before', '::after']) {
+          // SVG elements have no ::before/::after boxes (4.104: duolingo's thousands of SVG nodes).
+          if (el.namespaceURI !== SVG_NS && (hasPseudoId(el) || mayHavePseudoBox(pIdx, el))) for (const pseudo of ['::before', '::after']) {
             const ps = win.getComputedStyle(el, pseudo);
             const content = ps.content;
             if (!content || content === 'none' || content === 'normal') continue;
@@ -1739,7 +1747,7 @@
   }
   /** Is el's color only inherited? (no index, a shadow tree, a browser default, an attribute or own inline color: no) */
   function colorOnlyInherited(idx, el) {
-    if (!idx || !el.matches || UA_COLOR_TAGS.has(el.localName) || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') return false;
+    if (!idx || !el.matches || UA_COLOR_TAGS.has(el.localName) || (el.namespaceURI !== 'http://www.w3.org/1999/xhtml' && el.namespaceURI !== SVG_NS)) return false;
     if (el.shadowRoot || (el.getRootNode && el.getRootNode().host) || el.hasAttribute('color') || el.hasAttribute('popover')) return false;
     if (el.style && el.style.getPropertyValue('color')) return false;
     return !mayHavePseudoBox(idx, el); // same lookup: selectors by subject, tested with matches()
@@ -1971,6 +1979,7 @@
       pausedDepth: 0,
       waitSince: 0,
       failedLinks: new WeakSet(),
+      lastSheetBody: 0, // when an unreadable late sheet last re-read the whole body
       sheetListener: null,
       rootTimer: 0,
       rootDirtySince: 0,
@@ -2001,8 +2010,16 @@
         if (sameSheetLoaded(doc, t)) return;
         // Re-read only what the new sheet can recolor; whole body when we can't tell.
         const targets = sheetTargets(doc, t.sheet);
-        if (targets === null) a.roots.add(doc.body);
-        else for (const el of targets) a.roots.add(el);
+        // Unreadable (cross-origin) sheets arrive in bursts while a page loads its chunks
+        // (duolingo.com: 7 whole-page re-reads): the first one re-reads at once, the rest of the
+        // burst once, after they settle (4.104).
+        if (targets === null) {
+          const now = Date.now();
+          if (now - a.lastSheetBody > ROOT_MAX_WAIT_MS) {
+            a.lastSheetBody = now;
+            a.roots.add(doc.body);
+          } else markRootDirty(a);
+        } else for (const el of targets) a.roots.add(el);
       }
       scheduleFlush();
     };
@@ -2242,7 +2259,13 @@
         shapes.push({ node: s, rect: s.getBoundingClientRect(), L: o.l, C: o.c, rgb: f, sym,
           full: !!sym && s.localName === 'rect' && coversViewBox(s.getAttribute('width'), s.getAttribute('height'), sym.getAttribute('viewBox')) });
       }
-      info = { shapes, multi: isMulticolorArtwork(fills), blackWhite: isBlackAndWhite(fills, strokes) };
+      // Document order of everything in the picture, so "drawn before the glyph" is a number compare
+      // instead of compareDocumentPosition against every shape (O(n^2): 11 s of duolingo.com's
+      // animated characters at 4x throttling, 4.104).
+      const order = new Map();
+      let i = 0;
+      for (const d of svg.querySelectorAll('*')) order.set(d, i++);
+      info = { shapes, multi: isMulticolorArtwork(fills), blackWhite: isBlackAndWhite(fills, strokes), order };
       cache.set(svg, info);
     }
     if (info.blackWhite) return L >= BW_PAPER_L ? 'paper' : false;
@@ -2251,7 +2274,9 @@
     if (!dark) return false;
     // Only shapes drawn before the glyph (earlier in document order) can be under it.
     // One in the glyph's own color is another piece of the same wordmark (stripe.com's Decathlon, 4.82).
-    const before = info.shapes.filter((s) => s.node !== el && !sameInk(s.rgb, c) && (s.node.compareDocumentPosition(el) & 4));
+    const at = info.order.get(el);
+    const before = info.shapes.filter((s) => s.node !== el && !sameInk(s.rgb, c) &&
+      (at !== undefined && info.order.has(s.node) ? info.order.get(s.node) < at : !!(s.node.compareDocumentPosition(el) & 4)));
     // Inside a <symbol> nothing has a size (it is drawn only through <use>): a backdrop rect that
     // fills the symbol's viewBox is under every later glyph of that symbol (hotnews.ro's "Premium"
     // badge: blue letters on a yellow rect, 4.90).

@@ -87,7 +87,8 @@ async function prepareExtension(src) {
   const rootFrom = "if (r.type === 'attributes' && t && (t === a.doc.documentElement || t === a.doc.body)) {";
   if (code.split(rootFrom).length === 2) code = code.replace(rootFrom, () => rootFrom + " PERF.rootRecs = PERF.rootRecs || []; if (PERF.rootRecs.length < 12) PERF.rootRecs.push([Math.round(performance.now()), t.localName, r.attributeName, r.attributeName === 'class' ? changedClasses(r.oldValue, t.getAttribute('class')).join(' ') : String(r.oldValue).slice(0, 80) + ' => ' + String(t.getAttribute(r.attributeName)).slice(0, 80)]);");
   else console.log('  (no root record log)');
-  count('if (targets === null) ', 'a.roots.add(doc.body);', 'sheetBody');
+  count('', 'a.lastSheetBody = now;', 'sheetBody');
+  count('} else ', 'markRootDirty(a);', 'sheetBurst');
   count('else ', 'for (const el of targets) a.roots.add(el);', 'sheetTargets');
   count('', 'a.roots.add(a.doc.documentElement);', 'rootDirty');
   count('if (e.isConnected) ', 'a.roots.add(e);', 'lateChurn');
