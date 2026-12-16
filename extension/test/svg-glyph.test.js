@@ -82,3 +82,32 @@ test('keepsMapLook: satellite and dark maps get no filter, street maps do (4.81)
   assert.equal(A.keepsMapLook('© OpenStreetMap contributors', ['https://tile.openstreetmap.org/5/17/11.png']), false);
   assert.equal(A.keepsMapLook('© OpenStreetMap © CARTO', ['https://a.basemaps.cartocdn.com/dark_all/5/17/11.png']), true);
 });
+
+test('insideBigArtwork: nodes of a huge multicolor drawing are skipped; small, black-only or growing drawings are not (4.104)', () => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (count, fills) => {
+    const svg = { namespaceURI: NS, localName: 'svg', parentElement: null, nodes: [] };
+    for (let i = 0; i < count; i++) {
+      const n = { namespaceURI: NS, localName: 'path', fill: fills[i % fills.length], parentElement: svg,
+        closest: (sel) => (sel === 'svg' ? svg : null) };
+      svg.nodes.push(n);
+    }
+    svg.getElementsByTagName = () => svg.nodes;
+    svg.querySelectorAll = () => svg.nodes;
+    return svg;
+  };
+  const win = { getComputedStyle: (n) => ({ fill: n.fill, stroke: 'none' }) };
+  const color = mk(500, ['rgb(88, 204, 2)', 'rgb(255, 150, 0)', 'rgb(30, 176, 246)', 'rgb(0, 0, 0)']);
+  assert.strictEqual(A.insideBigArtwork(color.nodes[3], win), color);
+  assert.strictEqual(A.insideBigArtwork(color, win), null, 'the svg itself is still themed');
+  assert.strictEqual(A.insideBigArtwork(mk(50, ['rgb(88, 204, 2)', 'rgb(255, 150, 0)']).nodes[0], win), null, 'small icon');
+  assert.strictEqual(A.insideBigArtwork(mk(500, ['rgb(0, 0, 0)', 'rgb(255, 255, 255)']).nodes[0], win), null, 'black and white');
+  assert.strictEqual(A.insideBigArtwork({ namespaceURI: 'http://www.w3.org/1999/xhtml', localName: 'div' }, win), null);
+  // A drawing still being built is decided later, not cached as "no".
+  const grow = mk(10, ['rgb(88, 204, 2)', 'rgb(255, 150, 0)']);
+  assert.strictEqual(A.insideBigArtwork(grow.nodes[0], win), null);
+  const more = mk(500, ['rgb(88, 204, 2)', 'rgb(255, 150, 0)']);
+  grow.nodes = more.nodes;
+  for (const n of grow.nodes) n.closest = (sel) => (sel === 'svg' ? grow : null);
+  assert.strictEqual(A.insideBigArtwork(grow.nodes[0], win), grow);
+});

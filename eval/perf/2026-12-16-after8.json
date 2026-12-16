@@ -1,0 +1,215 @@
+[
+ {
+  "url": "https://www.duolingo.com/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 1484,
+  "load": 6590,
+  "cpuLoad": 19.5,
+  "winS": 22,
+  "writesLoad": 34693,
+  "writesLate": 24343,
+  "lastWrite": 21309,
+  "lateColorChanges": 0,
+  "firstScreenEls": 70,
+  "ourMsLoad": 6521,
+  "ourLong": 19,
+  "ourMax": 589,
+  "imgReads": 61,
+  "imgMs": 131,
+  "kinds": {
+   "event": 5,
+   "observer": 150,
+   "raf": 6105,
+   "timeout": 261
+  },
+  "scrollFps": 1.6,
+  "scrollP95": 1582,
+  "scrollSlow": 14,
+  "cpuScrollPct": 94,
+  "writesScroll": 22239,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "g",
+    14904
+   ],
+   [
+    "path",
+    6669
+   ],
+   [
+    "stop",
+    112
+   ],
+   [
+    "div._3L2FE",
+    52
+   ],
+   [
+    "html",
+    40
+   ],
+   [
+    "div.fs-unmask",
+    40
+   ],
+   [
+    "div.qO_UG",
+    40
+   ],
+   [
+    "body._2j8ko",
+    40
+   ]
+  ],
+  "recScroll": [
+   [
+    "childList defs",
+    2092
+   ],
+   [
+    "style g",
+    772
+   ],
+   [
+    "childList g",
+    574
+   ],
+   [
+    "class div._3L2FE",
+    6
+   ],
+   [
+    "childList span.u_TP-",
+    5
+   ],
+   [
+    "childList div._1RIBh",
+    4
+   ],
+   [
+    "style img._127Ia",
+    4
+   ],
+   [
+    "style div._1NJUB",
+    3
+   ]
+  ],
+  "elsScroll": 22192,
+  "why": {
+   "sheetBody": 2,
+   "sheetBurst": 5,
+   "rootDirty": 3
+  },
+  "ourMsScroll": 11732,
+  "ourLongScroll": 23
+ },
+ {
+  "url": "https://www.ikea.com/gb/en/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 16236,
+  "load": 17250,
+  "cpuLoad": 21.8,
+  "winS": 24,
+  "writesLoad": 16772,
+  "writesLate": 12299,
+  "lastWrite": 23536,
+  "lateColorChanges": 0,
+  "firstScreenEls": 103,
+  "ourMsLoad": 15405,
+  "ourLong": 33,
+  "ourMax": 2097,
+  "imgReads": 66,
+  "imgMs": 1310,
+  "kinds": {
+   "event": 2050,
+   "observer": 621,
+   "timeout": 764,
+   "raf": 11970
+  },
+  "scrollFps": 2.7,
+  "scrollP95": 1152,
+  "scrollSlow": 27,
+  "cpuScrollPct": 92,
+  "writesScroll": 5810,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "a.hri-shoppable-image__dot",
+    602
+   ],
+   [
+    "div.hri-shoppable-image__tag-inner",
+    516
+   ],
+   [
+    "svg",
+    512
+   ],
+   [
+    "div.hri-skeleton",
+    348
+   ],
+   [
+    "div.hri-shoppable-image__tag",
+    258
+   ],
+   [
+    "path",
+    254
+   ],
+   [
+    "div",
+    184
+   ],
+   [
+    "div.pipf-shoppable",
+    172
+   ]
+  ],
+  "recScroll": [
+   [
+    "childList div",
+    602
+   ],
+   [
+    "class div.hnf-navbar",
+    55
+   ],
+   [
+    "childList ul.hri-carousel__track",
+    48
+   ],
+   [
+    "childList div.hri-content-card__container",
+    48
+   ],
+   [
+    "style div.hri-carousel__scroll-indicator",
+    30
+   ],
+   [
+    "childList div.hri-compact-card__text-wrapper",
+    22
+   ],
+   [
+    "class div._imcItem_5ukdh_1",
+    18
+   ],
+   [
+    "childList head",
+    11
+   ]
+  ],
+  "elsScroll": 3244,
+  "why": {
+   "sheetTargets": 65,
+   "rootDirty": 1
+  },
+  "ourMsScroll": 8905,
+  "ourLongScroll": 27
+ }
+]

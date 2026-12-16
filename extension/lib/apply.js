@@ -527,7 +527,73 @@
    * Theme `elements` (parents should come before children). Read pass first (computed styles,
    * including ::before/::after), then one write pass. Returns stats for this call.
    */
+  // A huge multicolor SVG (duolingo.com's animated characters: Lottie draws every frame up front,
+  // up to ~12k nodes per animation, 4.104/4.105) is kept as designed as one picture: reading each of its
+  // nodes cost seconds per animation, and its colored parts are kept anyway (4.31).
+  const ARTWORK_MIN_NODES = 400;
+  const ARTWORK_SAMPLE = 200;
+  const bigArtworks = new WeakMap(); // svg -> boolean, decided once it has ARTWORK_MIN_NODES nodes
+
+  /** True when `svg` is a huge multicolor drawing: its inside is not themed node by node. */
+  function isBigArtwork(svg, win) {
+    let v = bigArtworks.get(svg);
+    if (v !== undefined) return v;
+    // Still small: not decided yet. Lottie builds an animation over several tasks, and the first
+    // records arrive while the svg has only a few nodes (a cached 'no' kept 11k nodes in passes).
+    const all = svg.getElementsByTagName ? svg.getElementsByTagName('*') : null;
+    if (!all || all.length < ARTWORK_MIN_NODES) return false;
+    {
+      const fills = [];
+      const strokes = [];
+      // Spread over the whole drawing, outside clip paths and masks: Lottie puts hundreds of
+      // black clip shapes first, which read as a black-only drawing.
+      const shapes = svg.querySelectorAll('path, rect, circle, ellipse, polygon');
+      const step = Math.max(1, Math.floor(shapes.length / (2 * ARTWORK_SAMPLE)));
+      let n = 0;
+      for (let i = 0; i < shapes.length && n < ARTWORK_SAMPLE; i += step) {
+        const s = shapes[i];
+        if (s.closest('defs, mask, clipPath')) continue;
+        n++;
+        const look = win.getComputedStyle(s);
+        const f = Color.parse(look.fill);
+        if (f && f.a > 0) {
+          const o = Color.rgbToOklch(f);
+          fills.push({ L: o.l, C: o.c, h: o.h });
+        }
+        const line = Color.parse(look.stroke);
+        if (line && line.a > 0) {
+          const o = Color.rgbToOklch(line);
+          strokes.push({ L: o.l, C: o.c });
+        }
+      }
+      v = isMulticolorArtwork(fills) && !isBlackAndWhite(fills, strokes);
+    }
+    bigArtworks.set(svg, v);
+    return v;
+  }
+
+  /** The outermost svg of a node inside a huge multicolor drawing, else null. The svg itself is not "inside". */
+  // `memo` (svg -> boolean) spares re-counting a still-growing svg for each of its nodes in one list.
+  function insideBigArtwork(el, win, memo) {
+    if (!el || el.namespaceURI !== SVG_NS || el.localName === 'svg' || !el.closest) return null;
+    let svg = el.closest('svg');
+    for (let up = svg && svg.parentElement ? svg.parentElement.closest('svg') : null; up; up = up.parentElement ? up.parentElement.closest('svg') : null) svg = up;
+    if (!svg) return null;
+    let big = memo ? memo.get(svg) : undefined;
+    if (big === undefined) {
+      big = isBigArtwork(svg, win);
+      if (memo) memo.set(svg, big);
+    }
+    return big ? svg : null;
+  }
+
+  function withoutBigArtworks(list, win) {
+    const memo = new Map();
+    return list.filter((el) => !insideBigArtwork(el, win, memo));
+  }
+
   function applyToElements(doc, win, elements, mapFn) {
+    elements = withoutBigArtworks(elements, win);
     const map = mapFn || currentMapFn || Baseline.mapColor;
     const t0 = Date.now();
     const html = doc.documentElement;
@@ -1865,7 +1931,9 @@
       out.push(r);
       if (r.querySelectorAll) for (const d of Array.from(r.querySelectorAll('*'))) out.push(d);
     }
-    return withShadows(doc, out);
+    // Nodes of a huge drawing never reach a pass: thousands of them filled whole passes (4.104).
+    const win = doc.defaultView;
+    return withShadows(doc, win ? withoutBigArtworks(out, win) : out);
   }
 
   // Ancestor chain through shadow hosts, outermost first.
@@ -3480,7 +3548,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
