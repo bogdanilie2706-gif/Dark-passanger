@@ -324,6 +324,15 @@ test('buildMapping: a bright saturated bar the model leaves light takes a deep s
   }
 });
 
+test('siteNearBlackBg: a neutral near-black bg over a whole viewport is found; a small one or pure black is not (4.107)', () => {
+  const b = (light, areaFrac) => ({ prop: 'bg', light, ctx: ctx({ areaFrac }) });
+  const hit = T.siteNearBlackBg([b([11, 11, 11, 1], 0.9), b([11, 11, 11, 1], 0.75), b([255, 255, 255, 1], 15)]);
+  assert.ok(hit && hit.key === '11,11,11' && Math.abs(hit.ink[0] - 0.15) < 0.01, JSON.stringify(hit));
+  assert.equal(T.siteNearBlackBg([b([11, 11, 11, 1], 0.5)]), null); // a footer band, not the design's page
+  assert.equal(T.siteNearBlackBg([b([0, 0, 0, 1], 2)]), null); // video/overlay black
+  assert.equal(T.siteNearBlackBg([b([11, 11, 11, 0.5], 2)]), null); // translucent scrim
+});
+
 test('siteTint: tinted dark text grays give a hue; neutral or colored text gives none (4.52)', () => {
   const t = (light) => ({ prop: 'text', light, ctx: ctx({ hasText: true }) });
   const slate = T.siteTint([t([3, 7, 18, 1]), t([75, 85, 99, 1]), t([17, 24, 39, 1]), t([37, 99, 235, 1])]);

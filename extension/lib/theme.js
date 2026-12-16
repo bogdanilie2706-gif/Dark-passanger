@@ -149,7 +149,7 @@
   const BRIGHT_BAR_L = 0.45; // bright saturated bars above ACCENT_MAX_L end here (4.108)
   const BRIGHT_BAR_TRIGGER = 0.65; // ...when the model left them this light (mailchimp's yellow at 0.6 was approved)
   const ACCENT_MIN_C = 0.09; // muted decorative tints (joshwcomeau clouds/footer, C ~0.07) are not accents
-  const MAPPING_REV = 16; // 16: bright saturated bars take a deep shade (4.108); 15: text/link/border rows weighted by area capped at 0.01 (4.86); 14: page takes the site's own tinted near-black (4.70); 13: site tint on neutral dark surfaces (4.52); 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
+  const MAPPING_REV = 17; // 17: a neutral near-black bg covering a viewport sets the page shade (4.107); 16: bright saturated bars take a deep shade (4.108); 15: text/link/border rows weighted by area capped at 0.01 (4.86); 14: page takes the site's own tinted near-black (4.70); 13: site tint on neutral dark surfaces (4.52); 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -324,7 +324,7 @@
   // too light, take inspiration from their own dark background"). A site that writes in a tinted
   // near-black (tailwind rgb(3,7,18)) uses that same ink as the page of its dark design. The page
   // gets its hue at L 0.165-0.2, and the other neutral surfaces go down by the same step.
-  const NEAR_BLACK = { maxL: 0.2, minC: 0.015, maxC: 0.06, share: 0.15, pageMinL: 0.165, pageMaxL: 0.2, raise: 0.07 };
+  const NEAR_BLACK = { maxL: 0.2, minC: 0.015, maxC: 0.06, share: 0.15, pageMinL: 0.165, pageMaxL: 0.2, raise: 0.07, bgArea: 1, bgMinL: 0.1 };
 
   /** Pure: mean OKLab of the site's tinted near-black text, or null. */
   function siteNearBlack(rows) {
@@ -346,8 +346,38 @@
     return n && n / all >= NEAR_BLACK.share ? sum.map((v) => v / n) : null;
   }
 
+  /**
+   * Pure: a neutral near-black background the light design already paints over at least a whole
+   * viewport (4.107, owner on sanity.io: "could be darker, like the original"; its dark theme's page is
+   * that same rgb(11,11,11)). Returns {ink: OKLab, key} or null.
+   */
+  function siteNearBlackBg(rows) {
+    const area = new Map();
+    for (const r of rows) {
+      if (r.prop !== 'bg' || (r.light[3] !== undefined && r.light[3] < 1)) continue;
+      const k = r.light.slice(0, 3).join(',');
+      area.set(k, (area.get(k) || 0) + ((r.ctx && r.ctx.areaFrac) || 0));
+    }
+    let best = null;
+    for (const [k, a] of area) {
+      if (a < NEAR_BLACK.bgArea) continue;
+      const o = M.rgbToOklab(k.split(',').map(Number));
+      if (o[0] < NEAR_BLACK.bgMinL || o[0] > NEAR_BLACK.maxL || Math.hypot(o[1], o[2]) >= NEAR_BLACK.minC) continue;
+      if (!best || a > best.a) best = { a, ink: o, key: k };
+    }
+    return best;
+  }
+
   function nearBlackPage(mapping, rows, canvasKey) {
-    const ink = siteNearBlack(rows);
+    let ink = siteNearBlack(rows);
+    let own = null; // light colors that become the page itself
+    if (!ink) {
+      const bg = siteNearBlackBg(rows);
+      if (bg) {
+        ink = bg.ink;
+        own = bg.key;
+      }
+    }
     if (!ink || !mapping[canvasKey]) return;
     const light = M.rgbToOklab(canvasKey.slice(3).split(',').map(Number));
     if (light[0] < BIG.lightMin || Math.hypot(light[1], light[2]) > 0.02) return;
@@ -361,6 +391,10 @@
       const c = k.slice(3).split(',').map(Number);
       if (c[3] !== undefined && c[3] < 1) continue;
       const ll = M.rgbToOklab(c);
+      if (own && c.slice(0, 3).join(',') === own) {
+        mapping[k] = oklchClamp(page[0] - step, C, h); // the site's dark sections are its dark page
+        continue;
+      }
       // Kept near-black buttons and panels would sink into this page: one step above it.
       if (ll[0] < page[0] - step + NEAR_BLACK.raise && Math.hypot(ll[1], ll[2]) <= NEAR_BLACK.maxC) {
         mapping[k] = oklchClamp(page[0] - step + NEAR_BLACK.raise, C, h);
@@ -606,7 +640,7 @@
     };
   }
 
-  const api = { BODY_CONTRAST, textTarget, isAccentText, darkenAccentText, accentTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, siteTint, siteNearBlack, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
+  const api = { BODY_CONTRAST, textTarget, isAccentText, darkenAccentText, accentTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, siteTint, siteNearBlack, siteNearBlackBg, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
   if (inNode) module.exports = api;
   else root.DPTheme = api;
 })(typeof self !== 'undefined' ? self : this);
