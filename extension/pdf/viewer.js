@@ -206,7 +206,8 @@ async function darken(page, viewport, ratio, id) {
   const n = page.pageNumber;
   if (!state.rects.has(n)) {
     const ops = await page.getOperatorList();
-    state.rects.set(n, { images: DPPdfDark.imageRects(ops, pdfjsLib.OPS), shadings: DPPdfDark.shadingRects(ops, pdfjsLib.OPS), fills: DPPdfDark.fillRects(ops, pdfjsLib.OPS) });
+    const text = await page.getTextContent().catch(() => ({ items: [] }));
+    state.rects.set(n, { images: DPPdfDark.imageRects(ops, pdfjsLib.OPS), shadings: DPPdfDark.shadingRects(ops, pdfjsLib.OPS), fills: DPPdfDark.fillRects(ops, pdfjsLib.OPS), text: text.items });
   }
   if (id !== state.renderId) return false; // a newer render took over the canvas
   const t = viewport.transform;
@@ -226,6 +227,7 @@ async function darken(page, viewport, ratio, id) {
     if (DPPdfDark.isFlatGraphic(img.data, canvas.width, canvas.height, r)) flat++;
     else skip.push(r);
   }
+  const photos = skip.slice();
   root.dataset.flatImages = flat;
   // Big gradient panels that are already dark stay as designed (7.9, JBL guide): like photos.
   const pageArea = canvas.width * canvas.height;
@@ -274,13 +276,24 @@ async function darken(page, viewport, ratio, id) {
   const backs = panels.map((r) => DPPdfDark.panelBackground(img.data, canvas.width, canvas.height, r));
   const twins = DPPdfDark.lightPanels(img.data, canvas.width, canvas.height, panels).filter((t) => backs[t.like]);
   if (deckBack) { backs.push(deckBack); twins.push({ rect: [0, 0, canvas.width, canvas.height], like: backs.length - 1 }); }
-  const before = twins.length ? img.data.slice() : null;
+  // Text runs (horizontal ones) in canvas pixels, for one ink color per run (7.25-7.27).
+  const textBoxes = [];
+  for (const it of state.rects.get(n).text || []) {
+    if (!it.str || !it.str.trim() || !it.transform) continue;
+    const m = pdfjsLib.Util.transform(t, it.transform);
+    if (Math.abs(m[1]) > 0.1 * Math.abs(m[0]) || m[0] <= 0) continue;
+    const fh = Math.hypot(m[2], m[3]);
+    const x = m[4]; const y = m[5];
+    textBoxes.push([x * ratio, (y - 0.8 * fh) * ratio, (x + it.width * viewport.scale) * ratio, (y + 0.2 * fh) * ratio]);
+  }
+  const before = twins.length || textBoxes.length ? img.data.slice() : null;
   DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip, paper);
   for (const t of twins) {
     DPPdfDark.paintPanel(before, img.data, canvas.width, t.rect, backs[t.like], skip);
     if (!deckBack) DPPdfDark.joinPanels(img.data, canvas.width, canvas.height, t.rect);
   }
   root.dataset.twinPanels = twins.length;
+  root.dataset.unifiedText = textBoxes.length ? DPPdfDark.unifyText(before, img.data, canvas.width, canvas.height, textBoxes, photos, paper) : 0;
   ctx.putImageData(img, 0, 0);
   root.dataset.images = skip.length;
   return true;

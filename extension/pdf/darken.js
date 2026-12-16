@@ -1036,7 +1036,142 @@
     }
   }
 
-  const api = { joinPanels, isPaper, panelBackground, lightPanels, paintPanel, PAGE_L, INK_L, TONE_MAX_L, darkLab, paperTone, mapColor, imageRects, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
+  // ---- one color per drawn text run (7.25-7.27) ----
+  // The per-pixel mapping can split one letter or word into black and white parts where the
+  // background under it changes treatment (kept colored fills, mixed edges). Each text run from the
+  // PDF's text layer (cut into pieces about TEXT_SEG heights wide) gets a single ink color instead.
+  const TEXT_SEG = 3;
+  const INK_STEP = 60; // RGB sum distance from the background that counts as ink
+  const MIXED_SHARE = 0.08; // of the ink on the minority side: one word drawn in two inks
+  const OFF_LINE = 45; // RGB distance from the background-ink line: another color (a line, a mark), left alone
+  const lum = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+  const contrast = (a, b) => { const x = lum(a); const y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  /** Pure: text boxes [x0, y0, x1, y1] (px, any order) -> integer pieces at most TEXT_SEG heights wide, clipped. */
+  function textPieces(boxes, w, h) {
+    const out = [];
+    for (const b of boxes) {
+      const x0 = Math.max(0, Math.floor(Math.min(b[0], b[2]))); const x1 = Math.min(w, Math.ceil(Math.max(b[0], b[2])));
+      const y0 = Math.max(0, Math.floor(Math.min(b[1], b[3]))); const y1 = Math.min(h, Math.ceil(Math.max(b[1], b[3])));
+      const bh = y1 - y0;
+      if (bh < 4 || x1 - x0 < 2) continue;
+      const step = Math.max(8, TEXT_SEG * bh);
+      const n = Math.max(1, Math.round((x1 - x0) / step));
+      for (let k = 0; k < n; k++) out.push([x0 + Math.round(((x1 - x0) * k) / n), y0, x0 + Math.round(((x1 - x0) * (k + 1)) / n), y1]);
+    }
+    return out;
+  }
+  // before: the page as drawn (light); data: after darkening (changed in place). Returns how many pieces were repainted.
+  function unifyText(before, data, w, h, boxes, skip = [], paper) {
+    let changed = 0;
+    for (const r of textPieces(boxes, w, h)) {
+      const cx = (r[0] + r[2]) / 2; const cy = (r[1] + r[3]) / 2;
+      if (skip.some((s) => cx >= s[0] && cx <= s[2] && cy >= s[1] && cy <= s[3])) continue;
+      const total = (r[2] - r[0]) * (r[3] - r[1]);
+      // 1. the background as drawn: the most common color (5 bits a channel) on a ring just around
+      // the run (inside it, bold letters can outnumber it).
+      const bins = new Map();
+      let ring = 0;
+      const R0 = Math.max(0, r[0] - 2); const R1 = Math.min(w - 1, r[2] + 1); const T0 = Math.max(0, r[1] - 2); const T1 = Math.min(h - 1, r[3] + 1);
+      for (let y = T0; y <= T1; y++) for (let x = R0; x <= R1; x++) {
+        if (y > T0 && y < T1 && x > R0 && x < R1) continue;
+        const i = (y * w + x) * 4;
+        const k = ((before[i] >> 3) << 10) | ((before[i + 1] >> 3) << 5) | (before[i + 2] >> 3);
+        bins.set(k, (bins.get(k) || 0) + 1);
+        ring++;
+      }
+      // ... that also lies under the run (a box edge just above it does not).
+      const inside = new Map();
+      for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) {
+        const i = (y * w + x) * 4;
+        const k = ((before[i] >> 3) << 10) | ((before[i + 1] >> 3) << 5) | (before[i + 2] >> 3);
+        if (bins.has(k)) inside.set(k, (inside.get(k) || 0) + 1);
+      }
+      let mode = -1; let top = 0;
+      for (const [k, c] of bins) if (c > top && c >= 0.15 * ring && (inside.get(k) || 0) >= 0.1 * total) { top = c; mode = k; }
+      if (mode < 0) continue;
+      const bg = [0, 0, 0]; let nb = 0;
+      for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) {
+        const i = (y * w + x) * 4;
+        if ((((before[i] >> 3) << 10) | ((before[i + 1] >> 3) << 5) | (before[i + 2] >> 3)) !== mode) continue;
+        bg[0] += before[i]; bg[1] += before[i + 1]; bg[2] += before[i + 2]; nb++;
+      }
+      if (nb < 0.1 * total) continue;
+      for (let c = 0; c < 3; c++) bg[c] /= nb;
+      // 2. the ink: the most common color clearly away from the background (not the farthest: a
+      // colored box edge inside the run is not the text).
+      const dist = (i) => Math.abs(before[i] - bg[0]) + Math.abs(before[i + 1] - bg[1]) + Math.abs(before[i + 2] - bg[2]);
+      const inkBins = new Map();
+      let inky = 0;
+      for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) {
+        const i = (y * w + x) * 4;
+        if (dist(i) <= 2 * INK_STEP) continue;
+        inky++;
+        const k = ((before[i] >> 3) << 10) | ((before[i + 1] >> 3) << 5) | (before[i + 2] >> 3);
+        inkBins.set(k, (inkBins.get(k) || 0) + 1);
+      }
+      if (inky < 0.02 * total || inky > 0.75 * total) continue;
+      let inkKey = -1; let inkTop = 0;
+      for (const [k, c] of inkBins) if (c > inkTop) { inkTop = c; inkKey = k; }
+      const ink = [0, 0, 0]; let ni = 0;
+      for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) {
+        const i = (y * w + x) * 4;
+        if ((((before[i] >> 3) << 10) | ((before[i + 1] >> 3) << 5) | (before[i + 2] >> 3)) !== inkKey) continue;
+        ink[0] += before[i]; ink[1] += before[i + 1]; ink[2] += before[i + 2]; ni++;
+      }
+      for (let c = 0; c < 3; c++) ink[c] /= ni;
+      const v = [ink[0] - bg[0], ink[1] - bg[1], ink[2] - bg[2]];
+      const vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+      // 3. every pixel as a mix of the two; what the background and the ink look like now.
+      const alpha = new Float32Array(total);
+      const bgA = [0, 0, 0]; let nA = 0; const inkA = [0, 0, 0]; let nI = 0;
+      let p = 0;
+      for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++, p++) {
+        const i = (y * w + x) * 4;
+        const d = [before[i] - bg[0], before[i + 1] - bg[1], before[i + 2] - bg[2]];
+        const a = (d[0] * v[0] + d[1] * v[1] + d[2] * v[2]) / vv;
+        const off = Math.hypot(d[0] - a * v[0], d[1] - a * v[1], d[2] - a * v[2]);
+        if (off > OFF_LINE || a < -0.15 || a > 1.3) { alpha[p] = -1; continue; }
+        alpha[p] = Math.min(1, Math.max(0, a));
+        if (a < 0.08) { bgA[0] += data[i]; bgA[1] += data[i + 1]; bgA[2] += data[i + 2]; nA++; } else if (a > 0.85) { inkA[0] += data[i]; inkA[1] += data[i + 1]; inkA[2] += data[i + 2]; nI++; }
+      }
+      if (!nA || !nI) continue;
+      for (let c = 0; c < 3; c++) { bgA[c] /= nA; inkA[c] /= nI; }
+      // A busy background now (a picture, a gradient): leave it. Text whose ink is all on one side
+      // of the background (all lighter or all darker) and readable is left exactly as mapped.
+      let spreadB = 0; let up = 0; let down = 0;
+      const lb = lum(bgA);
+      p = 0;
+      for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++, p++) {
+        if (alpha[p] < 0) continue;
+        const i = (y * w + x) * 4;
+        if (alpha[p] < 0.08) { spreadB += Math.abs(data[i] - bgA[0]) + Math.abs(data[i + 1] - bgA[1]) + Math.abs(data[i + 2] - bgA[2]); continue; }
+        if (alpha[p] <= 0.85) continue;
+        const px = [data[i], data[i + 1], data[i + 2]];
+        if (contrast(px, bgA) < 1.5) continue;
+        if (lum(px) > lb) up++; else down++;
+      }
+      spreadB /= nA;
+      if (spreadB > 30) continue;
+      const mixed = Math.min(up, down) >= Math.max(3, MIXED_SHARE * (up + down));
+      if (!mixed) continue; // low contrast alone is left to the mapping: thin anti-aliased text reads as gray here
+      // 4. one ink: as mapped, else as designed, else the plain light or dark ink.
+      const mappedInk = mapColor(Math.round(ink[0]), Math.round(ink[1]), Math.round(ink[2]), paper);
+      const plain = [mapColor(0, 0, 0, paper), [20, 20, 20]];
+      let use = [mappedInk, ink.map(Math.round)].find((c) => contrast(c, bgA) >= 4.5);
+      if (!use) use = contrast(plain[0], bgA) >= contrast(plain[1], bgA) ? plain[0] : plain[1];
+      p = 0;
+      for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++, p++) {
+        const a = alpha[p];
+        if (a < 0.04) continue;
+        const i = (y * w + x) * 4;
+        for (let c = 0; c < 3; c++) data[i + c] = Math.round(bgA[c] + a * (use[c] - bgA[c]));
+      }
+      changed++;
+    }
+    return changed;
+  }
+
+  const api = { textPieces, unifyText, contrast, joinPanels, isPaper, panelBackground, lightPanels, paintPanel, PAGE_L, INK_L, TONE_MAX_L, darkLab, paperTone, mapColor, imageRects, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPPdfDark = api;
 })(typeof self !== 'undefined' ? self : this);
