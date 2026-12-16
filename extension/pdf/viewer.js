@@ -286,13 +286,14 @@ async function darken(page, viewport, ratio, id) {
     const x = m[4]; const y = m[5];
     textBoxes.push([x * ratio, (y - 0.8 * fh) * ratio, (x + it.width * viewport.scale) * ratio, (y + 0.2 * fh) * ratio]);
   }
-  const before = twins.length || textBoxes.length ? img.data.slice() : null;
+  const before = img.data.slice();
   DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip, paper);
   for (const t of twins) {
     DPPdfDark.paintPanel(before, img.data, canvas.width, t.rect, backs[t.like], skip);
     if (!deckBack) DPPdfDark.joinPanels(img.data, canvas.width, canvas.height, t.rect);
   }
   root.dataset.twinPanels = twins.length;
+  root.dataset.whiteGlyphs = DPPdfDark.keepWhiteGlyphs(before, img.data, canvas.width, canvas.height, photos);
   root.dataset.unifiedText = textBoxes.length ? DPPdfDark.unifyText(before, img.data, canvas.width, canvas.height, textBoxes, photos, paper) : 0;
   ctx.putImageData(img, 0, 0);
   root.dataset.images = skip.length;

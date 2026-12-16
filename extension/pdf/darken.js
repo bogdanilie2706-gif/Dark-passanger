@@ -1171,7 +1171,92 @@
     return changed;
   }
 
-  const api = { textPieces, unifyText, contrast, joinPanels, isPaper, panelBackground, lightPanels, paintPanel, PAGE_L, INK_L, TONE_MAX_L, darkLab, paperTone, mapColor, imageRects, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
+  // ---- white letters on a kept colored fill (7.25, 7.26) ----
+  // Labels drawn white on colored chart slices (often inside pictures, so there is no text layer):
+  // thin strokes or a letter's inner parts could be mapped like the paper and turn dark. A small
+  // near-white shape enclosed by one colored fill that is still that color after darkening keeps
+  // its designed pixels, with its anti-aliased edge.
+  const GLYPH_MAX = 0.08; // of the longer page side
+  function keepWhiteGlyphs(before, data, w, h, skip = []) {
+    const side = Math.max(w, h);
+    const max = Math.max(8, Math.round(GLYPH_MAX * side));
+    const near = (i) => Math.min(before[i], before[i + 1], before[i + 2]) >= 160; // thin strokes never reach pure white
+    const seen = new Uint8Array(w * h);
+    let kept = 0;
+    const stack = [];
+    for (let start = 0; start < w * h; start++) {
+      if (seen[start] || !near(start * 4)) continue;
+      // one 4-connected near-white shape; give up on it once it grows past glyph size
+      let x0 = w; let y0 = h; let x1 = -1; let y1 = -1; let big = false;
+      const comp = [];
+      stack.length = 0; stack.push(start); seen[start] = 1;
+      while (stack.length) {
+        const p = stack.pop();
+        const x = p % w; const y = (p - x) / w;
+        if (x === 0 || y === 0 || x === w - 1 || y === h - 1) big = true;
+        if (!big) comp.push(p);
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x1 - x0 > max || y1 - y0 > max) big = true;
+        for (const q of [p - 1, p + 1, p - w, p + w, p - w - 1, p - w + 1, p + w - 1, p + w + 1]) if (q >= 0 && q < w * h && !seen[q] && Math.abs((q % w) - x) <= 1 && near(q * 4)) { seen[q] = 1; stack.push(q); }
+      }
+      if (big || comp.length < 4) continue;
+      const cx = (x0 + x1) / 2; const cy = (y0 + y1) / 2;
+      if (skip.some((r) => cx >= r[0] && cx <= r[2] && cy >= r[1] && cy <= r[3])) continue;
+      // the fill around it: one colored color (other white letters and soft edges between them
+      // and the fill aside), unchanged by the mapping
+      const win = [];
+      const bins = new Map();
+      for (let y = Math.max(0, y0 - 3); y <= Math.min(h - 1, y1 + 3); y++) for (let x = Math.max(0, x0 - 3); x <= Math.min(w - 1, x1 + 3); x++) {
+        const i = (y * w + x) * 4;
+        if (near(i)) continue;
+        win.push(i);
+        const k = ((before[i] >> 4) << 8) | ((before[i + 1] >> 4) << 4) | (before[i + 2] >> 4);
+        bins.set(k, (bins.get(k) || 0) + 1);
+      }
+      if (win.length < 8) continue;
+      let mk = -1; let top = 0;
+      for (const [k, c] of bins) if (c > top) { top = c; mk = k; }
+      const C = [0, 0, 0]; let nc = 0;
+      for (const i of win) if ((((before[i] >> 4) << 8) | ((before[i + 1] >> 4) << 4) | (before[i + 2] >> 4)) === mk) { for (let c = 0; c < 3; c++) C[c] += before[i + c]; nc++; }
+      for (let c = 0; c < 3; c++) C[c] /= nc;
+      const v = [255 - C[0], 255 - C[1], 255 - C[2]];
+      const vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] || 1;
+      const along = (i) => { // where the pixel lies between the fill (0) and white (1), or -1 off that line
+        const d = [before[i] - C[0], before[i + 1] - C[1], before[i + 2] - C[2]];
+        const t = (d[0] * v[0] + d[1] * v[1] + d[2] * v[2]) / vv;
+        return Math.hypot(d[0] - t * v[0], d[1] - t * v[1], d[2] - t * v[2]) > 40 || t < -0.15 ? -1 : Math.max(0, t);
+      };
+      let same = 0; let fill = 0; let stays = 0;
+      for (const i of win) {
+        const t = along(i);
+        if (t < 0) continue;
+        same++;
+        if (t > 0.1) continue;
+        fill++;
+        if (Math.abs(data[i] - before[i]) + Math.abs(data[i + 1] - before[i + 1]) + Math.abs(data[i + 2] - before[i + 2]) <= 30) stays++;
+      }
+      if (same < 0.85 * win.length || fill < 0.4 * win.length || stays < 0.85 * fill) continue;
+      if (Math.max(...C) - Math.min(...C) < 40 || contrast([255, 255, 255], C) < 1.5) continue; // gray or pale: not a colored fill
+      // something of the letter went dark: a core pixel, or an edge pixel darker than the fill now
+      const fillSum = C[0] + C[1] + C[2];
+      let dark = 0;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const i = (y * w + x) * 4;
+        if (along(i) >= 0.15 && data[i] + data[i + 1] + data[i + 2] < Math.min(3 * 160, fillSum - 60)) dark++;
+      }
+      if (dark < 2) continue;
+      // restore the shape and its edge (pixels between the fill and white)
+      for (let y = Math.max(0, y0 - 2); y <= Math.min(h - 1, y1 + 2); y++) for (let x = Math.max(0, x0 - 2); x <= Math.min(w - 1, x1 + 2); x++) {
+        const i = (y * w + x) * 4;
+        if (along(i) < 0.05) continue;
+        data[i] = before[i]; data[i + 1] = before[i + 1]; data[i + 2] = before[i + 2];
+      }
+      kept++;
+    }
+    return kept;
+  }
+
+  const api = { keepWhiteGlyphs, textPieces, unifyText, contrast, joinPanels, isPaper, panelBackground, lightPanels, paintPanel, PAGE_L, INK_L, TONE_MAX_L, darkLab, paperTone, mapColor, imageRects, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPPdfDark = api;
 })(typeof self !== 'undefined' ? self : this);

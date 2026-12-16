@@ -44,3 +44,19 @@ test('unifyText: text inside a kept picture is skipped', () => {
   const after = page(w, h, (x, y) => (ink(x, y) ? (x < 20 ? [0, 0, 0] : [232, 232, 232]) : [255, 150, 0]));
   assert.strictEqual(D.unifyText(before, after, w, h, [[0, 2, 40, 14]], [[0, 0, 40, 16]]), 0);
 });
+
+test('keepWhiteGlyphs: white letters on a kept colored fill keep their white; paper and gray fills are left alone', () => {
+  const w = 200, h = 60;
+  const glyph = (x, y) => y >= 14 && y < 26 && ((x >= 20 && x < 23) || (x >= 30 && x < 38 && (y < 16 || y >= 24 || x < 32 || x >= 36)));
+  const red = [230, 40, 40];
+  const before = page(w, h, (x, y) => (glyph(x, y) ? [255, 255, 255] : red));
+  const after = page(w, h, (x, y) => (glyph(x, y) ? (x < 25 ? [27, 27, 27] : [255, 255, 255]) : red)); // the thin stem went dark
+  assert.strictEqual(D.keepWhiteGlyphs(before, after, w, h), 1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (glyph(x, y)) { const i = (y * w + x) * 4; assert.deepStrictEqual([...after.slice(i, i + 3)], [255, 255, 255]); }
+  // the same on a gray fill, or where the fill itself was remapped: untouched
+  const grayB = page(w, h, (x, y) => (glyph(x, y) ? [255, 255, 255] : [120, 120, 120]));
+  const grayA = page(w, h, (x, y) => (glyph(x, y) ? [27, 27, 27] : [120, 120, 120]));
+  assert.strictEqual(D.keepWhiteGlyphs(grayB, grayA, w, h), 0);
+  const movedA = page(w, h, (x, y) => (glyph(x, y) ? [27, 27, 27] : [120, 20, 20]));
+  assert.strictEqual(D.keepWhiteGlyphs(before, movedA, w, h), 0);
+});
