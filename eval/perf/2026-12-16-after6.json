@@ -1,0 +1,215 @@
+[
+ {
+  "url": "https://www.ikea.com/gb/en/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 16082,
+  "load": 17327,
+  "cpuLoad": 20.5,
+  "winS": 23,
+  "writesLoad": 15594,
+  "writesLate": 13929,
+  "lastWrite": 21828,
+  "lateColorChanges": 0,
+  "firstScreenEls": 118,
+  "ourMsLoad": 12774,
+  "ourLong": 24,
+  "ourMax": 2324,
+  "imgReads": 66,
+  "imgMs": 1474,
+  "kinds": {
+   "event": 2084,
+   "observer": 485,
+   "timeout": 1003,
+   "raf": 9202
+  },
+  "scrollFps": 4.2,
+  "scrollP95": 759,
+  "scrollSlow": 45,
+  "cpuScrollPct": 93,
+  "writesScroll": 6595,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "a.hri-shoppable-image__dot",
+    651
+   ],
+   [
+    "div.hri-shoppable-image__tag-inner",
+    558
+   ],
+   [
+    "svg",
+    497
+   ],
+   [
+    "div.hri-skeleton",
+    369
+   ],
+   [
+    "div.hri-shoppable-image__tag",
+    279
+   ],
+   [
+    "path",
+    258
+   ],
+   [
+    "div",
+    208
+   ],
+   [
+    "div.pipf-shoppable",
+    144
+   ]
+  ],
+  "recScroll": [
+   [
+    "childList div",
+    566
+   ],
+   [
+    "class div.hnf-navbar",
+    89
+   ],
+   [
+    "childList div.hri-content-card__container",
+    51
+   ],
+   [
+    "childList ul.hri-carousel__track",
+    48
+   ],
+   [
+    "style div.hri-carousel__scroll-indicator",
+    32
+   ],
+   [
+    "childList div.hri-compact-card__text-wrapper",
+    28
+   ],
+   [
+    "childList head",
+    24
+   ],
+   [
+    "class div._imcItem_5ukdh_1",
+    16
+   ]
+  ],
+  "elsScroll": 3860,
+  "why": {
+   "sheetTargets": 77,
+   "rootDirty": 1
+  },
+  "ourMsScroll": 11113,
+  "ourLongScroll": 40
+ },
+ {
+  "url": "https://stripe.com/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 3193,
+  "load": 3956,
+  "cpuLoad": 19.7,
+  "winS": 21,
+  "writesLoad": 8793,
+  "writesLate": 6000,
+  "lastWrite": 21415,
+  "lateColorChanges": 0,
+  "firstScreenEls": 76,
+  "ourMsLoad": 3760,
+  "ourLong": 9,
+  "ourMax": 774,
+  "imgReads": 10,
+  "imgMs": 30,
+  "kinds": {
+   "canvas": 27,
+   "event": 22,
+   "timeout": 666,
+   "raf": 2667,
+   "observer": 378
+  },
+  "scrollFps": 3,
+  "scrollP95": 1438,
+  "scrollSlow": 30,
+  "cpuScrollPct": 88,
+  "writesScroll": 19801,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "path",
+    2918
+   ],
+   [
+    "div",
+    1135
+   ],
+   [
+    "div.billing-plan-graphic__bar",
+    1085
+   ],
+   [
+    "svg",
+    1060
+   ],
+   [
+    "stop",
+    610
+   ],
+   [
+    "circle",
+    352
+   ],
+   [
+    "dd",
+    341
+   ],
+   [
+    "span.tabular-nums--tight",
+    291
+   ]
+  ],
+  "recScroll": [
+   [
+    "childList span",
+    121
+   ],
+   [
+    "style ul.logo-carousel__marquee",
+    94
+   ],
+   [
+    "style div.platform-graphic-browser-card-item__gradient",
+    62
+   ],
+   [
+    "style path",
+    32
+   ],
+   [
+    "style button.modular-solutions-bento-card",
+    30
+   ],
+   [
+    "childList head",
+    26
+   ],
+   [
+    "childList span.radar-bento-graphic__field-typed",
+    20
+   ],
+   [
+    "style dd",
+    17
+   ]
+  ],
+  "elsScroll": 4490,
+  "why": {
+   "sheetTargets": 4,
+   "lateChurn": 4
+  },
+  "ourMsScroll": 3670,
+  "ourLongScroll": 18
+ }
+]

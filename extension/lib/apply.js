@@ -1177,15 +1177,13 @@
           if (ps.textContent !== text) ps.textContent = text; // a rewrite restyles the whole page
         }
       }
-      if (held.length) {
-        // Commit our colors before the page's transitions return.
-        for (const el of held) win.getComputedStyle(el, '::before').color;
-        for (const el of held) el.removeAttribute('data-dp-hold');
-      }
       if (html.getAttribute('data-dp-applied') !== currentLabel) html.setAttribute('data-dp-applied', currentLabel);
+      // Commit the new values (elements and pseudos) with transitions still off, in ONE style flush,
+      // then give the page its transitions back.
+      for (const el of held) win.getComputedStyle(el, '::before').color;
+      for (const el of frozen) win.getComputedStyle(el).backgroundColor;
+      for (const el of held) el.removeAttribute('data-dp-hold');
       if (frozen.length) {
-        // Commit the new values with transitions still off, then give the page its transitions back.
-        for (const el of frozen) win.getComputedStyle(el).backgroundColor;
         for (const el of frozen) {
           el.style.removeProperty('transition-property');
           if (el.getAttribute('style') !== null && el.getAttribute('style').trim() === '') el.removeAttribute('style');
