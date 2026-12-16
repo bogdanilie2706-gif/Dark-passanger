@@ -1,0 +1,108 @@
+[
+ {
+  "url": "https://www.ikea.com/gb/en/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 18299,
+  "load": 19222,
+  "cpuLoad": 25.1,
+  "winS": 29,
+  "writesLoad": 15546,
+  "writesLate": 12240,
+  "lastWrite": 27964,
+  "lateColorChanges": 0,
+  "firstScreenEls": 108,
+  "ourMsLoad": 19477,
+  "ourLong": 39,
+  "ourMax": 2196,
+  "imgReads": 66,
+  "imgMs": 1295,
+  "kinds": {
+   "event": 3323,
+   "observer": 1248,
+   "timeout": 65,
+   "raf": 14841
+  },
+  "scrollFps": 3.1,
+  "scrollP95": 1206,
+  "scrollSlow": 35,
+  "cpuScrollPct": 96,
+  "writesScroll": 1870,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "a.hri-shoppable-image__dot",
+    336
+   ],
+   [
+    "div.hri-shoppable-image__tag-inner",
+    288
+   ],
+   [
+    "div.hri-skeleton",
+    180
+   ],
+   [
+    "div.hri-shoppable-image__tag",
+    144
+   ],
+   [
+    "span.hri-carousel__scroll-thumb",
+    102
+   ],
+   [
+    "div.hri-carousel__scroll-indicator",
+    76
+   ],
+   [
+    "span.hnf-carousel__pagination-item",
+    74
+   ],
+   [
+    "button.hnf-carousel__pagination-button",
+    70
+   ]
+  ],
+  "recScroll": [
+   [
+    "childList div",
+    336
+   ],
+   [
+    "class div.hnf-navbar",
+    71
+   ],
+   [
+    "childList div.hri-content-card__container",
+    48
+   ],
+   [
+    "childList ul.hri-carousel__track",
+    24
+   ],
+   [
+    "style div.hri-carousel__scroll-indicator",
+    20
+   ],
+   [
+    "style span.hnf-carousel__pagination-item",
+    19
+   ],
+   [
+    "childList div.hri-compact-card__text-wrapper",
+    16
+   ],
+   [
+    "class span.hnf-carousel__pagination-item",
+    12
+   ]
+  ],
+  "elsScroll": 1680,
+  "why": {
+   "sheetTargets": 66,
+   "rootDirty": 1
+  },
+  "ourMsScroll": 19427,
+  "ourLongScroll": 40
+ }
+]

@@ -1,0 +1,33 @@
+// CPU profile of our observer while a page scrolls, in Chromium with 4x CPU throttling (4.104):
+// node scroll-profile.mjs <url> [seconds] -> our time, hottest functions and apply.js lines during the scroll.
+import { chromium } from 'playwright';
+import { readFile } from 'node:fs/promises';
+const url = process.argv[2], secs = Number(process.argv[3] || 10);
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1280, height: 800 } });
+await p.goto(url, { waitUntil: 'load', timeout: 60000 });
+await p.waitForTimeout(3000);
+for (const f of ['csscolor', 'color', 'baseline', 'detect', 'apply']) await p.addScriptTag({ content: await readFile(`../extension/lib/${f}.js`, 'utf8') + `\n//# sourceURL=${f}.js` });
+const first = await p.evaluate(() => { const t = performance.now(); DPApply.applyBaseline(document, window); DPApply.startObserver(document, window, { initialPass: false }); return Math.round(performance.now() - t); });
+await p.waitForTimeout(3000);
+const cdp = await p.context().newCDPSession(p);
+await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
+await cdp.send('Profiler.start');
+const steps = Math.round(secs * 4);
+for (let i = 0; i < steps; i++) { await p.mouse.wheel(0, 300); await p.waitForTimeout(250); }
+await p.waitForTimeout(1000);
+const { profile } = await cdp.send('Profiler.stop');
+const self = new Map(), byId = new Map(profile.nodes.map((n) => [n.id, n]));
+const parent = new Map(); for (const n of profile.nodes) for (const c of n.children || []) parent.set(c, n.id);
+const dt = profile.timeDeltas; const counts = new Map();
+profile.samples.forEach((id, i) => counts.set(id, (counts.get(id) || 0) + (dt[i] || 0)));
+let ours = 0;
+const inOurs = (id) => { for (let x = id; x; x = parent.get(x)) { const u = byId.get(x).callFrame.url; if (/(apply|color|csscolor|baseline|detect)\.js$/.test(u)) return true; } return false; };
+for (const [id, us] of counts) { const n = byId.get(id); const f = n.callFrame; if (inOurs(id)) ours += us; const k = `${f.functionName || '(anon)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`; self.set(k, (self.get(k) || 0) + us); }
+console.log(JSON.stringify({ firstPassMs: first, ourMsScroll: Math.round(ours / 1000) }));
+for (const [k, us] of [...self].sort((a, b) => b[1] - a[1]).slice(0, 20)) console.log(String(Math.round(us / 1000)).padStart(6), k);
+const lines = new Map();
+for (const n of profile.nodes) if (n.positionTicks && n.callFrame.url.endsWith('apply.js')) for (const t of n.positionTicks) lines.set(t.line, (lines.get(t.line) || 0) + t.ticks);
+console.log('top lines (ticks):', [...lines].sort((a, b) => b[1] - a[1]).slice(0, 25).map(([l, t]) => l + ':' + t).join(' '));
+await b.close();

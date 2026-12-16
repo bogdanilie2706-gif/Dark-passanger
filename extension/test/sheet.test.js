@@ -23,3 +23,27 @@ test('sheetColorSelectors: unreadable, @import or nested rules -> null', () => {
   assert.strictEqual(A.sheetColorSelectors({ cssRules: [{ href: 'x.css', styleSheet: {} }] }), null);
   assert.strictEqual(A.sheetColorSelectors({ cssRules: [{ ...rule('.n', 'color'), cssRules: [rule('&:hover', 'color')] }] }), null);
 });
+
+test('sheetColorSelectors: custom properties that hold numbers or sizes are not colors (4.104)', () => {
+  const decl = (o) => Object.assign(Object.keys(o), { getPropertyValue: (k) => o[k] });
+  const r = (sel, o) => ({ selectorText: sel, style: decl(o) });
+  const sheet = { cssRules: [
+    r('.a', { '--skapa-characterset-multiplier': '1' }),
+    r('.b', { '--skapa-font-size': 'calc(1rem * 1.2)', '--skapa-font-weight': 'var(--w)' }),
+    r('.c', { '--fg': '255 0 0' }),
+    r('.d', { '--brand': 'var(--blue)' }),
+    r('.e', { '--x': '#fff' }),
+    r('.f', { '--pad': '8px 16px' }),
+  ] };
+  assert.deepStrictEqual(A.sheetColorSelectors(sheet), ['.c', '.d', '.e']);
+});
+
+test('sameSheetLoaded: a second <link> to a file already applied', () => {
+  const mk = (href, extra = {}) => ({ href, media: '', sheet: {}, disabled: false, getAttribute: (n) => (n === 'rel' ? 'stylesheet' : null), ...extra });
+  const a = mk('https://x/a.css'), b = mk('https://x/a.css'), c = mk('https://x/c.css'), p = mk('https://x/c.css', { getAttribute: () => 'preload' });
+  const doc = (links) => ({ querySelectorAll: () => links });
+  assert.strictEqual(A.sameSheetLoaded(doc([a, b]), b), true);
+  assert.strictEqual(A.sameSheetLoaded(doc([a, c]), c), false);
+  assert.strictEqual(A.sameSheetLoaded(doc([p, c]), c), false);
+  assert.strictEqual(A.sameSheetLoaded(doc([mk('https://x/a.css', { media: 'print' }), b]), b), false);
+});

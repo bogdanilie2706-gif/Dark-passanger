@@ -1295,6 +1295,34 @@
   const MAX_SHEET_SELECTORS = 1500;
   const MAX_SHEET_TARGETS = 3000;
 
+  // A custom property that holds a number, a length or a time, or whose name says size/font/timing,
+  // cannot carry a color (ikea.com: '--skapa-characterset-multiplier' on every element made each of
+  // ~100 late sheets re-read ~4.6k elements, 4.104). Anything color-like or unknown still counts.
+  const NONCOLOR_VAR_NAME = /(font|size|weight|line-height|letter-spacing|word-spacing|spacing|multiplier|width|height|radius|duration|delay|easing|timing|gap|padding|margin|z-index|columns|rows|offset|inset|scale|ratio|family|transition|animation|opacity|aspect|thickness|indent|zoom|index)/;
+  const COLOR_VAR_NAME = /(colou?r|bg|background|foreground|fill|stroke|border-c|shadow|surface|ink|tint|hue|accent|theme)/;
+  const COLOR_VALUE = /#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark|[a-z-]*gradient)\(/i;
+  const UNIT = '(px|r?em|%|ms|s|deg|turn|vh|vw|vmin|vmax|ch|ex|lh|fr|pt|dvh|svh)?';
+  const NUMERIC_VALUE = new RegExp('^\\s*(calc\\(\\s*)?[-+]?[\\d.]+(e[-+]?\\d+)?' + UNIT + '(\\s*[-+*/,]?\\s*[-+]?[\\d.]+' + UNIT + ')*\\s*\\)?\\s*$', 'i');
+  const CHANNELS_VALUE = /^\s*[\d.]+(deg)?(\s*,?\s*[\d.]+%?){2}(\s*[,/]?\s*[\d.]+%?)?\s*$/;
+  function customPropMayColor(style, name) {
+    if (typeof style.getPropertyValue !== 'function') return true;
+    const v = style.getPropertyValue(name) || '';
+    if (COLOR_VALUE.test(v) || COLOR_VAR_NAME.test(name)) return true;
+    if (CHANNELS_VALUE.test(v)) return true; // '255 0 0' / '210, 40%, 50%' for rgb(var(--x))
+    if (NUMERIC_VALUE.test(v)) return false;
+    return !NONCOLOR_VAR_NAME.test(name);
+  }
+  /** Does `style` (a rule's declarations) set something that can change a color? `re` = the property list. */
+  function setsColorProp(style, re) {
+    for (let i = 0; i < style.length; i++) {
+      const n = style[i];
+      if (!re.test(n) || n.includes('radius')) continue;
+      if (n.startsWith('--') && !customPropMayColor(style, n)) continue;
+      return true;
+    }
+    return false;
+  }
+
   /**
    * Selectors (pseudo-elements stripped, so they match the host element) of the rules in `sheet`
    * that set a color-related property or a custom property; null when the sheet can't be read
@@ -1314,9 +1342,7 @@
         if (r.href !== undefined && r.styleSheet !== undefined) return false; // @import
         if (r.selectorText !== undefined && r.style) {
           if (r.cssRules && r.cssRules.length) return false; // CSS nesting: keep it simple
-          let hit = false;
-          for (let i = 0; i < r.style.length && !hit; i++) hit = COLOR_PROP.test(r.style[i]);
-          if (hit) {
+          if (setsColorProp(r.style, COLOR_PROP)) {
             const sel = r.selectorText.replace(/::?(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b(\([^)]*\))?/g, '').replace(/::[\w-]+(\([^)]*\))?/g, '');
             out.push(sel.trim() || '*');
           }
@@ -1333,6 +1359,18 @@
   /** A <link> that carries a stylesheet (rel=stylesheet, also 'alternate stylesheet'). */
   function isStylesheetLink(link) {
     return /(^|\s)stylesheet(\s|$)/i.test(link.getAttribute('rel') || '');
+  }
+
+  /** Another enabled, loaded <link> in `doc` with the same href and media as `link`. */
+  function sameSheetLoaded(doc, link) {
+    const href = link.href;
+    if (!href) return false;
+    const media = link.media || '';
+    for (const l of Array.from(doc.querySelectorAll('link[href]'))) {
+      if (l === link || l.href !== href || (l.media || '') !== media || !isStylesheetLink(l)) continue;
+      if (l.sheet && !l.sheet.disabled && !l.disabled) return true;
+    }
+    return false;
   }
 
   /** Elements a newly loaded sheet can recolor (roots: their subtrees get re-read), or null for "everything". */
@@ -1444,9 +1482,7 @@
         }
         if (r.selectorText !== undefined && r.style) {
           const sel = outer ? outer + ' ' + r.selectorText : r.selectorText; // CSS nesting: the outer classes count too
-          let hit = false;
-          for (let i = 0; i < r.style.length && !hit; i++) hit = CLASS_COLOR_PROP.test(r.style[i]) && !r.style[i].includes('radius');
-          if (hit) {
+          if (setsColorProp(r.style, CLASS_COLOR_PROP)) {
             for (const m of sel.matchAll(CLASS_ATTR)) {
               const t = { op: m[1] || '', v: m[2] ?? m[3] ?? m[4] ?? '', i: !!m[5] };
               if (!classAttr.some((x) => x.op === t.op && x.v === t.v && x.i === t.i)) classAttr.push(t);
@@ -1790,6 +1826,9 @@
       if (!isStylesheetLink(t)) return;
       if (e.type === 'error') a.failedLinks.add(t);
       else if (doc.body && getState(doc).htmlDone) {
+        // The same file already applies through another <link> (ikea.com loads several sheets twice):
+        // nothing can change color.
+        if (sameSheetLoaded(doc, t)) return;
         // Re-read only what the new sheet can recolor; whole body when we can't tell.
         const targets = sheetTargets(doc, t.sheet);
         if (targets === null) a.roots.add(doc.body);
@@ -3213,7 +3252,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    setMapFn, getMapFn, sheetColorSelectors, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, customPropMayColor, sameSheetLoaded, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
