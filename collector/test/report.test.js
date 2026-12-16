@@ -26,3 +26,19 @@ test('ownDark puts their own dark theme first', () => {
   assert.ok(FRAMES.ownDark[0].hl);
   assert.equal(FRAMES.noDark.length, 4);
 });
+
+test('speedSummary: off vs on per visit, red when on is clearly worse', async () => {
+  const { speedSummary } = await import('../report.js');
+  const u = 'https://x.test/';
+  const rows = [
+    { url: u, mode: 'off', visit: 'cached', load: 2000, cpuLoad: 5, scrollFps: 30, lateColorChanges: 0 },
+    { url: u, mode: 'on', visit: 'cached', load: 2100, lastWrite: 6000, cpuLoad: 5.5, scrollFps: 12, ourMsScroll: 900, ourLong: 3, ourLongScroll: 0, lateColorChanges: 4 },
+  ];
+  const sp = speedSummary(rows, u);
+  assert.strictEqual(sp.visits.length, 1);
+  const bad = Object.fromEntries(sp.visits[0].items.map((i) => [i.k.split(' ')[0], i.bad]));
+  assert.deepStrictEqual(bad, { Load: true, CPU: false, Scroll: true, Extension: false, 'First-screen': true });
+  assert.strictEqual(sp.visits[0].items[0].on, 6);
+  assert.strictEqual(speedSummary(rows, 'https://other.test/'), null);
+  assert.strictEqual(speedSummary(null, u), null);
+});
