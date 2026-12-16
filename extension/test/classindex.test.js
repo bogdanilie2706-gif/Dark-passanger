@@ -150,3 +150,18 @@ test('pseudoBoxIndex: nested rules resolve & to their parent (4.104)', () => {
   assert.deepStrictEqual(idx.keys.get('c:tag'), [':is(.card) .tag']);
   assert.deepStrictEqual(idx.anySels, [':is(.card)']);
 });
+
+test('colorRuleIndex / colorOnlyInherited: elements no color rule can reach only inherit (4.104)', () => {
+  const r = (sel, ...props) => ({ selectorText: sel, style: Object.assign(props, { getPropertyValue: () => '' }) });
+  const idx = A.colorRuleIndex([{ cssRules: [r('.nav a:hover, .x :focus', 'color'), r('p.lead', 'color', 'margin'), r('.box::before', 'color'), r('.m', 'margin')] }]);
+  assert.deepStrictEqual(idx.keys.get('t:a'), ['.nav a']);
+  assert.deepStrictEqual(idx.anySels, ['.x *']);
+  assert.ok(!idx.keys.has('c:box') && !idx.keys.has('c:m'));
+  const el = (tag, cls, matches, extra = {}) => ({ localName: tag, id: '', classList: cls, matches, namespaceURI: 'http://www.w3.org/1999/xhtml',
+    hasAttribute: () => false, getRootNode: () => ({}), style: { getPropertyValue: () => '' }, ...extra });
+  assert.strictEqual(A.colorOnlyInherited(idx, el('span', [], () => false)), true);
+  assert.strictEqual(A.colorOnlyInherited(idx, el('p', ['lead'], (s) => s === 'p.lead' || s === '.x *')), false);
+  assert.strictEqual(A.colorOnlyInherited(idx, el('a', [], () => false)), false); // browser link color
+  assert.strictEqual(A.colorOnlyInherited(idx, el('span', [], () => false, { style: { getPropertyValue: (p) => (p === 'color' ? 'red' : '') } })), false);
+  assert.strictEqual(A.colorOnlyInherited(null, el('span', [], () => false)), false);
+});

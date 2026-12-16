@@ -47,6 +47,7 @@
         after: new WeakMap(), // element -> its style attribute right after we wrote
         nextId: 0, // data-dp-id counter, continues across batches
         imgQueue: [], // loaded pictures waiting for the next batch check (4.104)
+        shownColor: new WeakMap(), // element -> the text color it shows with our theme (written or inherited)
         cache: new Map(),
         cacheMap: null,
         htmlDone: false,
@@ -692,6 +693,7 @@
         held.push(el);
       }
       const pIdx = pseudoIndexFor(doc); // 4.104: skip ::before/::after reads where no rule makes one
+      const cIdx = colorRuleIndexFor(doc); // 4.104: no color write on elements that only inherit it
       try {
         for (const el of elements) {
           if (!el.isConnected) continue;
@@ -892,6 +894,11 @@
             if (!c || c.a === 0) return;
             // Text on an inline highlight chip gets 7:1 even when colored (4.34: 'more readable').
             const m = mapCached('text', css, c, bgEff, prop === 'color' && (onHighlight ? 'hl' : isBody));
+            if (prop === 'color') {
+              st.shownColor.set(el, m.css);
+              // Inherited and the parent already shows this very color: no write (4.104).
+              if (pEl && inherits && st.shownColor.get(pEl) === m.css && colorOnlyInherited(cIdx, el)) return;
+            }
             if (!m.same) writes.push([prop, m.css]);
           };
           // Light text over a big photo/video (IKEA's white headline on a sofa photo): the media
@@ -1661,6 +1668,83 @@
   }
 
   // Per document, rebuilt when the sheets change; null when a sheet can't be read.
+  // ---- 4.104: text color that is only inherited needs no override of its own ----
+  // Wikipedia: 12.9k color overrides, 9.2k the same value as the parent's. When no rule that sets
+  // `color` can match an element (and no browser default or attribute colors it), its color is
+  // inherited: it shows the parent's mapped color without a write of its own, and the restyle of
+  // ~9k inline styles per pass is gone.
+  const COLOR_RULE_PROP = /^(color|all)$/;
+  const UA_COLOR_TAGS = new Set(['a', 'area', 'button', 'input', 'select', 'textarea', 'option', 'optgroup', 'mark', 'legend', 'font', 'basefont', 'table', 'dialog', 'meter', 'progress', 'hr', 'img', 'svg', 'math', 'iframe', 'video', 'canvas', 'summary', 'details', 'fieldset', 'html', 'body']);
+  const STATE_CLASS = /:(hover|focus|focus-visible|focus-within|active|visited|link|any-link|target|target-within|checked|disabled|enabled|invalid|valid|in-range|out-of-range|required|optional|placeholder-shown|open|closed|popover-open|modal|indeterminate|default|read-only|read-write|user-invalid|user-valid|autofill|-webkit-autofill|playing|paused|fullscreen|defined|current|past|future)\b/g;
+  const STATE_AFTER_BOUNDARY = new RegExp('(^|[\\s>+~(,])' + STATE_CLASS.source, 'g');
+  /** { keys: Map(subject key -> selectors), anySels } of the rules that set color; null when a sheet can't be read. */
+  function colorRuleIndex(sheets) {
+    const keys = new Map();
+    const anySels = [];
+    const resolve = (sel, outer) => (!outer ? sel : splitTop(sel, (ch) => ch === ',').map((p) => (p.includes('&') ? p.split('&').join(':is(' + outer + ')') : ':is(' + outer + ') ' + p.trim())).join(', '));
+    const walk = (list, outer) => {
+      for (const r of Array.from(list)) {
+        if (r.href !== undefined && r.styleSheet !== undefined) {
+          let inner;
+          try { inner = r.styleSheet && r.styleSheet.cssRules; } catch (e) { return false; }
+          if (inner && !walk(inner, outer)) return false;
+          continue;
+        }
+        if (r.selectorText !== undefined && r.style) {
+          const selText = resolve(r.selectorText, outer);
+          let hit = false;
+          for (let i = 0; i < r.style.length && !hit; i++) hit = COLOR_RULE_PROP.test(r.style[i]);
+          if (hit) {
+            for (const sel of splitTop(selText, (ch) => ch === ',')) {
+              if (/::|:(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b/i.test(sel)) continue; // colors a pseudo-element, not the element
+              if (/:has\(/i.test(sel)) { anySels.push('*'); continue; } // depends on descendants: always may match
+              // State pseudo-classes come and go without a re-read: match as if they held.
+              // '.x :hover' -> '.x *', 'a:hover' -> 'a'.
+              let base = sel.replace(STATE_AFTER_BOUNDARY, '$1*').replace(STATE_CLASS, '').trim();
+              if (!base || /[>+~]$/.test(base)) base += '*';
+              const k = subjectKey(base);
+              if (k) {
+                let l = keys.get(k);
+                if (!l) keys.set(k, (l = []));
+                l.push(base);
+              } else anySels.push(base);
+            }
+          }
+          if (r.cssRules && r.cssRules.length && !walk(r.cssRules, selText)) return false;
+        } else if (r.cssRules && !walk(r.cssRules, outer)) {
+          return false;
+        }
+      }
+      return true;
+    };
+    for (const sh of sheets) {
+      let rules;
+      try { rules = sh.cssRules; } catch (e) { return null; }
+      if (!rules || !walk(rules, '')) return null;
+    }
+    return { keys, anySels, any: false };
+  }
+  const COLOR_RULE_PARTS = new WeakMap();
+  function colorRuleIndexFor(doc) {
+    if (!doc.styleSheets) return null;
+    const st = getState(doc);
+    const sheets = sheetsOf(doc);
+    let sig;
+    try { sig = sheetSig(sheets); } catch (e) { return null; }
+    if (st.colorRuleIdx && st.colorRuleIdx.sig === sig) return st.colorRuleIdx.idx;
+    const now = Date.now();
+    if (st.colorRuleIdx && now - st.colorRuleIdx.t < PSEUDO_INDEX_MIN_MS) return null;
+    st.colorRuleIdx = { sig, t: now, idx: perSheetIndex(COLOR_RULE_PARTS, sheets, colorRuleIndex, mergePseudoIndex) };
+    return st.colorRuleIdx.idx;
+  }
+  /** Is el's color only inherited? (no index, a shadow tree, a browser default, an attribute or own inline color: no) */
+  function colorOnlyInherited(idx, el) {
+    if (!idx || !el.matches || UA_COLOR_TAGS.has(el.localName) || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') return false;
+    if (el.shadowRoot || (el.getRootNode && el.getRootNode().host) || el.hasAttribute('color') || el.hasAttribute('popover')) return false;
+    if (el.style && el.style.getPropertyValue('color')) return false;
+    return !mayHavePseudoBox(idx, el); // same lookup: selectors by subject, tested with matches()
+  }
+
   function pseudoIndexFor(doc) {
     if (!doc.styleSheets) return null; // not a browser document (tests)
     const st = getState(doc);
@@ -3371,7 +3455,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    setMapFn, getMapFn, sheetColorSelectors, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
