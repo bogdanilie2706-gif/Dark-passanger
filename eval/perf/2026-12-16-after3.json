@@ -1,0 +1,1637 @@
+[
+ {
+  "url": "https://stripe.com/",
+  "mode": "on",
+  "visit": "first",
+  "dcl": 3197,
+  "load": 3449,
+  "cpuLoad": 20.8,
+  "winS": 23,
+  "writesLoad": 18831,
+  "writesLate": 18831,
+  "lastWrite": 22662,
+  "lateColorChanges": 34,
+  "firstScreenEls": 72,
+  "ourMsLoad": 10838,
+  "ourLong": 21,
+  "ourMax": 1467,
+  "imgReads": 23,
+  "imgMs": 83,
+  "kinds": {
+   "timeout": 1469,
+   "canvas": 71,
+   "raf": 8767,
+   "observer": 438,
+   "event": 93
+  },
+  "scrollFps": 1.3,
+  "scrollP95": 2624,
+  "scrollSlow": 13,
+  "cpuScrollPct": 93,
+  "writesScroll": 2139,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "div.billing-plan-graphic__bar",
+    372
+   ],
+   [
+    "path",
+    194
+   ],
+   [
+    "dd",
+    184
+   ],
+   [
+    "span.radar-bento-graphic__badge",
+    120
+   ],
+   [
+    "span",
+    97
+   ],
+   [
+    "dt",
+    85
+   ],
+   [
+    "div",
+    79
+   ],
+   [
+    "span.radar-bento-graphic__status-message",
+    70
+   ]
+  ],
+  "recScroll": [
+   [
+    "childList span",
+    55
+   ],
+   [
+    "style ul.logo-carousel__marquee",
+    31
+   ],
+   [
+    "childList span.radar-bento-graphic__field-typed",
+    17
+   ],
+   [
+    "childList head",
+    14
+   ],
+   [
+    "style path",
+    8
+   ],
+   [
+    "childList dd",
+    6
+   ],
+   [
+    "style dd",
+    5
+   ],
+   [
+    "style div.radar-bento-graphic",
+    4
+   ]
+  ],
+  "elsScroll": 473,
+  "why": {
+   "sheetTargets": 2
+  },
+  "ourMsScroll": 9238,
+  "ourLongScroll": 15
+ },
+ {
+  "url": "https://stripe.com/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 2211,
+  "load": 4900,
+  "cpuLoad": 19.4,
+  "winS": 21,
+  "writesLoad": 16843,
+  "writesLate": 9011,
+  "lastWrite": 21394,
+  "lateColorChanges": 0,
+  "firstScreenEls": 72,
+  "ourMsLoad": 9294,
+  "ourLong": 20,
+  "ourMax": 974,
+  "imgReads": 15,
+  "imgMs": 50,
+  "kinds": {
+   "event": 469,
+   "timeout": 1805,
+   "observer": 563,
+   "raf": 6457
+  },
+  "scrollFps": 1.7,
+  "scrollP95": 1197,
+  "scrollSlow": 18,
+  "cpuScrollPct": 87,
+  "writesScroll": 12917,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "path",
+    1850
+   ],
+   [
+    "div.billing-plan-graphic__bar",
+    775
+   ],
+   [
+    "svg",
+    677
+   ],
+   [
+    "div",
+    633
+   ],
+   [
+    "stop",
+    397
+   ],
+   [
+    "span",
+    320
+   ],
+   [
+    "circle",
+    209
+   ],
+   [
+    "span.tabular-nums--tight",
+    183
+   ]
+  ],
+  "recScroll": [
+   [
+    "childList span",
+    88
+   ],
+   [
+    "style ul.logo-carousel__marquee",
+    31
+   ],
+   [
+    "childList head",
+    26
+   ],
+   [
+    "style button.modular-solutions-bento-card",
+    18
+   ],
+   [
+    "style path",
+    16
+   ],
+   [
+    "childList div.developer-systems-logo",
+    12
+   ],
+   [
+    "style div.platform-graphic__feature-card__container",
+    12
+   ],
+   [
+    "childList span.radar-bento-graphic__field-typed",
+    9
+   ]
+  ],
+  "elsScroll": 3422,
+  "why": {
+   "sheetBody": 4,
+   "sheetTargets": 41
+  },
+  "ourMsScroll": 9463,
+  "ourLongScroll": 20
+ },
+ {
+  "url": "https://www.ikea.com/gb/en/",
+  "mode": "on",
+  "visit": "first",
+  "dcl": 14673,
+  "load": 15265,
+  "cpuLoad": 22,
+  "winS": 29,
+  "writesLoad": 6708,
+  "writesLate": 4106,
+  "lastWrite": 23896,
+  "lateColorChanges": 0,
+  "firstScreenEls": 108,
+  "ourMsLoad": 11715,
+  "ourLong": 22,
+  "ourMax": 1179,
+  "imgReads": 68,
+  "imgMs": 937,
+  "kinds": {
+   "timeout": 2857,
+   "raf": 7533,
+   "event": 305,
+   "observer": 1020
+  },
+  "scrollFps": 2.2,
+  "scrollP95": 1637,
+  "scrollSlow": 23,
+  "cpuScrollPct": 95,
+  "writesScroll": 16518,
+  "changedAfterScroll": 103,
+  "whoScroll": [
+   [
+    "svg",
+    1143
+   ],
+   [
+    "path",
+    889
+   ],
+   [
+    "button.listing-btn",
+    463
+   ],
+   [
+    "div.listing-carousel-slide",
+    421
+   ],
+   [
+    "div",
+    398
+   ],
+   [
+    "span.listing-typography-label-s",
+    372
+   ],
+   [
+    "use",
+    357
+   ],
+   [
+    "span.notranslate",
+    255
+   ]
+  ],
+  "recScroll": [
+   [
+    "class div.hnf-navbar",
+    45
+   ],
+   [
+    "childList div.hri-compact-card__text-wrapper",
+    28
+   ],
+   [
+    "childList div",
+    20
+   ],
+   [
+    "style div.hri-carousel__scroll-indicator",
+    19
+   ],
+   [
+    "childList head",
+    18
+   ],
+   [
+    "childList span.listing-price-module__rating-label-count",
+    14
+   ],
+   [
+    "style span.hnf-carousel__pagination-item",
+    10
+   ],
+   [
+    "childList div.hri-content-card__container",
+    9
+   ]
+  ],
+  "elsScroll": 2703,
+  "why": {
+   "sheetTargets": 18
+  },
+  "ourMsScroll": 18686,
+  "ourLongScroll": 39
+ },
+ {
+  "url": "https://www.ikea.com/gb/en/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 17946,
+  "load": 22835,
+  "cpuLoad": 25.3,
+  "winS": 28,
+  "writesLoad": 15181,
+  "writesLate": 1221,
+  "lastWrite": 26845,
+  "lateColorChanges": 0,
+  "firstScreenEls": 118,
+  "ourMsLoad": 20066,
+  "ourLong": 35,
+  "ourMax": 2352,
+  "imgReads": 66,
+  "imgMs": 1416,
+  "kinds": {
+   "event": 2842,
+   "observer": 1054,
+   "raf": 16112,
+   "timeout": 58
+  },
+  "scrollFps": 1.6,
+  "scrollP95": 1377,
+  "scrollSlow": 18,
+  "cpuScrollPct": 96,
+  "writesScroll": 8794,
+  "changedAfterScroll": 14,
+  "whoScroll": [
+   [
+    "svg",
+    597
+   ],
+   [
+    "a.hri-shoppable-image__dot",
+    371
+   ],
+   [
+    "path",
+    333
+   ],
+   [
+    "div.hri-shoppable-image__tag-inner",
+    318
+   ],
+   [
+    "div",
+    259
+   ],
+   [
+    "div.hri-skeleton",
+    195
+   ],
+   [
+    "button.listing-btn",
+    189
+   ],
+   [
+    "div.listing-carousel-slide",
+    183
+   ]
+  ],
+  "recScroll": [
+   [
+    "childList div",
+    365
+   ],
+   [
+    "class div.hnf-navbar",
+    35
+   ],
+   [
+    "childList div.hri-content-card__container",
+    30
+   ],
+   [
+    "childList ul.hri-carousel__track",
+    24
+   ],
+   [
+    "childList div.hri-compact-card__text-wrapper",
+    16
+   ],
+   [
+    "style div.hri-carousel__scroll-indicator",
+    16
+   ],
+   [
+    "style span.hnf-carousel__pagination-item",
+    10
+   ],
+   [
+    "class span.hnf-carousel__pagination-item",
+    8
+   ]
+  ],
+  "elsScroll": 2101,
+  "why": {
+   "sheetBody": 1,
+   "sheetTargets": 99,
+   "rootDirty": 1
+  },
+  "ourMsScroll": 18943,
+  "ourLongScroll": 39
+ },
+ {
+  "url": "https://en.wikipedia.org/wiki/Firefox",
+  "mode": "on",
+  "visit": "first",
+  "dcl": 1641,
+  "load": 3642,
+  "cpuLoad": 19,
+  "winS": 21,
+  "writesLoad": 15058,
+  "writesLate": 15050,
+  "lastWrite": 19583,
+  "lateColorChanges": 175,
+  "firstScreenEls": 175,
+  "ourMsLoad": 12202,
+  "ourLong": 15,
+  "ourMax": 2112,
+  "imgReads": 14,
+  "imgMs": 16,
+  "kinds": {
+   "event": 0,
+   "timeout": 7483,
+   "canvas": 16,
+   "raf": 4703,
+   "observer": 0
+  },
+  "scrollFps": 1.3,
+  "scrollP95": 4929,
+  "scrollSlow": 9,
+  "cpuScrollPct": 96,
+  "writesScroll": 20461,
+  "changedAfterScroll": 3,
+  "whoScroll": [
+   [
+    "span.cite-bracket",
+    2740
+   ],
+   [
+    "a",
+    2090
+   ],
+   [
+    "span",
+    2086
+   ],
+   [
+    "a.mw-selflink-fragment",
+    1375
+   ],
+   [
+    "sup.mw-ref",
+    1370
+   ],
+   [
+    "span.mw-reflink-text",
+    1370
+   ],
+   [
+    "td",
+    980
+   ],
+   [
+    "li.interlanguage-link",
+    675
+   ]
+  ],
+  "recScroll": [
+   [
+    "class li.vector-toc-list-item",
+    4
+   ],
+   [
+    "class body.mediawiki",
+    2
+   ],
+   [
+    "class label.vector-dropdown-label",
+    2
+   ]
+  ],
+  "elsScroll": 8003,
+  "why": {
+   "rootDirty": 1
+  },
+  "ourMsScroll": 14416,
+  "ourLongScroll": 6
+ },
+ {
+  "url": "https://en.wikipedia.org/wiki/Firefox",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 1149,
+  "load": 4283,
+  "cpuLoad": 22.6,
+  "winS": 29,
+  "writesLoad": 30785,
+  "writesLate": 21604,
+  "lastWrite": 29406,
+  "lateColorChanges": 2,
+  "firstScreenEls": 148,
+  "ourMsLoad": 22517,
+  "ourLong": 25,
+  "ourMax": 3600,
+  "imgReads": 14,
+  "imgMs": 10,
+  "kinds": {
+   "canvas": 10,
+   "raf": 17093,
+   "event": 21,
+   "timeout": 5150,
+   "observer": 243
+  },
+  "scrollFps": 0.4,
+  "scrollP95": 2992,
+  "scrollSlow": 4,
+  "cpuScrollPct": 95,
+  "writesScroll": 93275,
+  "changedAfterScroll": 4,
+  "whoScroll": [
+   [
+    "a",
+    9830
+   ],
+   [
+    "span.cite-bracket",
+    7950
+   ],
+   [
+    "li",
+    6583
+   ],
+   [
+    "a.mw-selflink-fragment",
+    6155
+   ],
+   [
+    "span",
+    5095
+   ],
+   [
+    "a.external",
+    4430
+   ],
+   [
+    "td",
+    4326
+   ],
+   [
+    "sup.mw-ref",
+    3975
+   ]
+  ],
+  "recScroll": [
+   [
+    "class li.vector-toc-list-item",
+    4
+   ],
+   [
+    "class body.mediawiki",
+    2
+   ],
+   [
+    "class label.vector-dropdown-label",
+    2
+   ]
+  ],
+  "elsScroll": 22617,
+  "why": {
+   "rootDirty": 3
+  },
+  "ourMsScroll": 53331,
+  "ourLongScroll": 21
+ },
+ {
+  "url": "https://www.allrecipes.com/",
+  "mode": "on",
+  "visit": "first",
+  "dcl": 2326,
+  "load": 3734,
+  "cpuLoad": 9.1,
+  "winS": 21,
+  "writesLoad": 3377,
+  "writesLate": 3362,
+  "lastWrite": 9271,
+  "lateColorChanges": 20,
+  "firstScreenEls": 109,
+  "ourMsLoad": 3825,
+  "ourLong": 6,
+  "ourMax": 1022,
+  "imgReads": 8,
+  "imgMs": 50,
+  "kinds": {
+   "event": 1,
+   "timeout": 1057,
+   "canvas": 50,
+   "raf": 2561,
+   "observer": 156
+  },
+  "scrollFps": 17.2,
+  "scrollP95": 127,
+  "scrollSlow": 46,
+  "cpuScrollPct": 92,
+  "writesScroll": 10090,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "a",
+    2285
+   ],
+   [
+    "li.mntl-header-nav__sublist-item",
+    1160
+   ],
+   [
+    "svg",
+    1041
+   ],
+   [
+    "use",
+    1011
+   ],
+   [
+    "li.mntl-fullscreen-nav__sublist-item",
+    870
+   ],
+   [
+    "ul.mntl-header-nav__sublist",
+    224
+   ],
+   [
+    "div.comp",
+    186
+   ],
+   [
+    "li.mntl-header-nav__list-item",
+    180
+   ]
+  ],
+  "recScroll": [
+   [
+    "class img.card__img",
+    137
+   ],
+   [
+    "class img.homepage-overview__member-img",
+    36
+   ],
+   [
+    "class div.comp",
+    9
+   ],
+   [
+    "class div.wrapper",
+    5
+   ],
+   [
+    "childList header.comp",
+    4
+   ],
+   [
+    "childList div.mntl-header__menu-top",
+    4
+   ],
+   [
+    "class header.comp",
+    4
+   ],
+   [
+    "style ul.mntl-header-nav__list",
+    1
+   ]
+  ],
+  "elsScroll": 1931,
+  "why": {},
+  "ourMsScroll": 5160,
+  "ourLongScroll": 6
+ },
+ {
+  "url": "https://www.allrecipes.com/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 3889,
+  "load": 4314,
+  "cpuLoad": 14.4,
+  "winS": 21,
+  "writesLoad": 14899,
+  "writesLate": 13527,
+  "lastWrite": 12315,
+  "lateColorChanges": 0,
+  "firstScreenEls": 113,
+  "ourMsLoad": 7743,
+  "ourLong": 14,
+  "ourMax": 1675,
+  "imgReads": 12,
+  "imgMs": 16,
+  "kinds": {
+   "event": 112,
+   "observer": 520,
+   "raf": 7010,
+   "canvas": 2,
+   "timeout": 99
+  },
+  "scrollFps": 25.6,
+  "scrollP95": 81,
+  "scrollSlow": 21,
+  "cpuScrollPct": 55,
+  "writesScroll": 6306,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "a",
+    1300
+   ],
+   [
+    "svg",
+    694
+   ],
+   [
+    "use",
+    674
+   ],
+   [
+    "li.mntl-fullscreen-nav__sublist-item",
+    580
+   ],
+   [
+    "li.mntl-header-nav__sublist-item",
+    580
+   ],
+   [
+    "div.comp",
+    124
+   ],
+   [
+    "a.mntl-fullscreen-nav__title",
+    112
+   ],
+   [
+    "div.mntl-fullscreen-nav__sublist-container",
+    112
+   ]
+  ],
+  "recScroll": [
+   [
+    "class img.card__img",
+    149
+   ],
+   [
+    "class img.homepage-overview__member-img",
+    41
+   ],
+   [
+    "class li.comp",
+    10
+   ],
+   [
+    "class div.comp",
+    9
+   ],
+   [
+    "class div.wrapper",
+    5
+   ],
+   [
+    "childList header.comp",
+    2
+   ],
+   [
+    "childList div.mntl-header__menu-top",
+    2
+   ],
+   [
+    "class header.comp",
+    2
+   ]
+  ],
+  "elsScroll": 1217,
+  "why": {
+   "rootDirty": 1
+  },
+  "ourMsScroll": 2062,
+  "ourLongScroll": 3
+ },
+ {
+  "url": "https://www.python.org/",
+  "mode": "on",
+  "visit": "first",
+  "dcl": 2156,
+  "load": 2879,
+  "cpuLoad": 7.6,
+  "winS": 22,
+  "writesLoad": 1998,
+  "writesLate": 757,
+  "lastWrite": 18794,
+  "lateColorChanges": 2,
+  "firstScreenEls": 95,
+  "ourMsLoad": 1175,
+  "ourLong": 3,
+  "ourMax": 649,
+  "imgReads": 1,
+  "imgMs": 19,
+  "kinds": {
+   "event": 0,
+   "timeout": 351,
+   "canvas": 19,
+   "raf": 746,
+   "observer": 59
+  },
+  "scrollFps": 42.8,
+  "scrollP95": 58,
+  "scrollSlow": 27,
+  "cpuScrollPct": 52,
+  "writesScroll": 550,
+  "changedAfterScroll": 2,
+  "whoScroll": [
+   [
+    "li.flex-active-slide",
+    63
+   ],
+   [
+    "li",
+    55
+   ],
+   [
+    "span.go",
+    55
+   ],
+   [
+    "a",
+    48
+   ],
+   [
+    "span.mi",
+    40
+   ],
+   [
+    "code",
+    35
+   ],
+   [
+    "span.gp",
+    35
+   ],
+   [
+    "a.flex-active",
+    34
+   ]
+  ],
+  "recScroll": [
+   [
+    "style li",
+    55
+   ],
+   [
+    "style li.flex-active-slide",
+    55
+   ],
+   [
+    "class a",
+    2
+   ],
+   [
+    "class a.flex-active",
+    2
+   ],
+   [
+    "class li",
+    2
+   ],
+   [
+    "class li.flex-active-slide",
+    2
+   ]
+  ],
+  "elsScroll": 78,
+  "why": {},
+  "ourMsScroll": 42,
+  "ourLongScroll": 0
+ },
+ {
+  "url": "https://www.python.org/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 1565,
+  "load": 2172,
+  "cpuLoad": 9.3,
+  "winS": 21,
+  "writesLoad": 8288,
+  "writesLate": 653,
+  "lastWrite": 18230,
+  "lateColorChanges": 2,
+  "firstScreenEls": 95,
+  "ourMsLoad": 2055,
+  "ourLong": 10,
+  "ourMax": 439,
+  "imgReads": 2,
+  "imgMs": 2,
+  "kinds": {
+   "event": 57,
+   "observer": 489,
+   "timeout": 221,
+   "raf": 1288
+  },
+  "scrollFps": 47.5,
+  "scrollP95": 30,
+  "scrollSlow": 9,
+  "cpuScrollPct": 30,
+  "writesScroll": 572,
+  "changedAfterScroll": 2,
+  "whoScroll": [
+   [
+    "li.flex-active-slide",
+    74
+   ],
+   [
+    "li",
+    66
+   ],
+   [
+    "span.go",
+    55
+   ],
+   [
+    "a",
+    48
+   ],
+   [
+    "span.mi",
+    40
+   ],
+   [
+    "code",
+    35
+   ],
+   [
+    "span.gp",
+    35
+   ],
+   [
+    "a.flex-active",
+    34
+   ]
+  ],
+  "recScroll": [
+   [
+    "style li.flex-active-slide",
+    66
+   ],
+   [
+    "style li",
+    66
+   ],
+   [
+    "class li.flex-active-slide",
+    2
+   ],
+   [
+    "class a.flex-active",
+    2
+   ],
+   [
+    "class a",
+    2
+   ],
+   [
+    "class li",
+    2
+   ]
+  ],
+  "elsScroll": 78,
+  "why": {
+   "rootDirty": 1
+  },
+  "ourMsScroll": 44,
+  "ourLongScroll": 0
+ },
+ {
+  "url": "https://mailchimp.com/",
+  "mode": "on",
+  "visit": "first",
+  "dcl": 2639,
+  "load": 6008,
+  "cpuLoad": 14.9,
+  "winS": 21,
+  "writesLoad": 3500,
+  "writesLate": 2458,
+  "lastWrite": 12873,
+  "lateColorChanges": 0,
+  "firstScreenEls": 51,
+  "ourMsLoad": 2848,
+  "ourLong": 7,
+  "ourMax": 849,
+  "imgReads": 53,
+  "imgMs": 67,
+  "kinds": {
+   "event": 58,
+   "timeout": 656,
+   "canvas": 19,
+   "raf": 2086,
+   "observer": 29
+  },
+  "scrollFps": 12.1,
+  "scrollP95": 363,
+  "scrollSlow": 36,
+  "cpuScrollPct": 81,
+  "writesScroll": 13066,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "li.iaNav__link",
+    1220
+   ],
+   [
+    "a.copy-info",
+    750
+   ],
+   [
+    "div.marqueeCarousel__tileLogo",
+    714
+   ],
+   [
+    "a.marqueeCarousel__tile",
+    510
+   ],
+   [
+    "div.marqueeCarousel__tileMeta",
+    510
+   ],
+   [
+    "span.marqueeCarousel__tileName",
+    510
+   ],
+   [
+    "span.marqueeCarousel__tileDescriptor",
+    510
+   ],
+   [
+    "a.flex",
+    500
+   ]
+  ],
+  "recScroll": [
+   [
+    "class div.marqueeCarousel__row",
+    3
+   ],
+   [
+    "class header.iaGlobalNav",
+    2
+   ],
+   [
+    "childList script",
+    2
+   ],
+   [
+    "class div.p23Carousel",
+    2
+   ],
+   [
+    "class section.module",
+    2
+   ],
+   [
+    "childList div.verticalStatCarousel__host",
+    1
+   ],
+   [
+    "childList div.homepageCaseStudyCarousel__carouselHost",
+    1
+   ],
+   [
+    "class div.marqueeCarousel__header",
+    1
+   ]
+  ],
+  "elsScroll": 3038,
+  "why": {},
+  "ourMsScroll": 4816,
+  "ourLongScroll": 14
+ },
+ {
+  "url": "https://mailchimp.com/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 3653,
+  "load": 11209,
+  "cpuLoad": 16.3,
+  "winS": 21,
+  "writesLoad": 17594,
+  "writesLate": 743,
+  "lastWrite": 15813,
+  "lateColorChanges": 0,
+  "firstScreenEls": 51,
+  "ourMsLoad": 8281,
+  "ourLong": 19,
+  "ourMax": 1523,
+  "imgReads": 98,
+  "imgMs": 17,
+  "kinds": {
+   "event": 233,
+   "timeout": 315,
+   "observer": 502,
+   "raf": 7231
+  },
+  "scrollFps": 20.5,
+  "scrollP95": 109,
+  "scrollSlow": 54,
+  "cpuScrollPct": 68,
+  "writesScroll": 6577,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "a.copy-info",
+    750
+   ],
+   [
+    "div.marqueeCarousel__tileLogo",
+    510
+   ],
+   [
+    "a.flex",
+    500
+   ],
+   [
+    "p.flex",
+    500
+   ],
+   [
+    "span.iaNav__link__label",
+    500
+   ],
+   [
+    "button.iaNav__cta",
+    286
+   ],
+   [
+    "span",
+    182
+   ],
+   [
+    "span.screen-reader-only",
+    178
+   ]
+  ],
+  "recScroll": [
+   [
+    "class div.marqueeCarousel__row",
+    3
+   ],
+   [
+    "childList script",
+    2
+   ],
+   [
+    "class section.module",
+    2
+   ],
+   [
+    "class header.iaGlobalNav",
+    2
+   ],
+   [
+    "class div.p23Carousel",
+    2
+   ],
+   [
+    "childList div.verticalStatCarousel__host",
+    1
+   ],
+   [
+    "childList div.homepageCaseStudyCarousel__carouselHost",
+    1
+   ],
+   [
+    "class div.marqueeCarousel__header",
+    1
+   ]
+  ],
+  "elsScroll": 3042,
+  "why": {
+   "sheetTargets": 1,
+   "sheetBody": 1,
+   "rootDirty": 1
+  },
+  "ourMsScroll": 2281,
+  "ourLongScroll": 10
+ },
+ {
+  "url": "https://www.duolingo.com/",
+  "mode": "on",
+  "visit": "first",
+  "dcl": 2539,
+  "load": 11060,
+  "cpuLoad": 20.7,
+  "winS": 22,
+  "writesLoad": 52485,
+  "writesLate": 37563,
+  "lastWrite": 21825,
+  "lateColorChanges": 0,
+  "firstScreenEls": 133,
+  "ourMsLoad": 12558,
+  "ourLong": 20,
+  "ourMax": 2026,
+  "imgReads": 66,
+  "imgMs": 104,
+  "kinds": {
+   "event": 2,
+   "timeout": 465,
+   "canvas": 97,
+   "raf": 11820,
+   "observer": 174
+  },
+  "scrollFps": 1.2,
+  "scrollP95": 2022,
+  "scrollSlow": 12,
+  "cpuScrollPct": 96,
+  "writesScroll": 12339,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "g",
+    7759
+   ],
+   [
+    "path",
+    3908
+   ],
+   [
+    "stop",
+    130
+   ],
+   [
+    "div._3L2FE",
+    61
+   ],
+   [
+    "html",
+    35
+   ],
+   [
+    "body._2j8ko",
+    35
+   ],
+   [
+    "div.fs-unmask",
+    35
+   ],
+   [
+    "div.qO_UG",
+    35
+   ]
+  ],
+  "recScroll": [
+   [
+    "childList defs",
+    747
+   ],
+   [
+    "style g",
+    483
+   ],
+   [
+    "childList g",
+    322
+   ],
+   [
+    "childList span.u_TP-",
+    6
+   ],
+   [
+    "class div._3L2FE",
+    6
+   ],
+   [
+    "childList div._1RIBh",
+    3
+   ],
+   [
+    "style img._127Ia",
+    3
+   ],
+   [
+    "childList nav._3xnN3",
+    2
+   ]
+  ],
+  "elsScroll": 10637,
+  "why": {
+   "sheetBody": 1,
+   "rootDirty": 1
+  },
+  "ourMsScroll": 9339,
+  "ourLongScroll": 12
+ },
+ {
+  "url": "https://www.duolingo.com/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 1405,
+  "load": 7426,
+  "cpuLoad": 20.3,
+  "winS": 25,
+  "writesLoad": 60842,
+  "writesLate": 52882,
+  "lastWrite": 24813,
+  "lateColorChanges": 0,
+  "firstScreenEls": 133,
+  "ourMsLoad": 16645,
+  "ourLong": 25,
+  "ourMax": 1803,
+  "imgReads": 62,
+  "imgMs": 192,
+  "kinds": {
+   "event": 546,
+   "observer": 391,
+   "timeout": 1245,
+   "raf": 14463
+  },
+  "scrollFps": 1.7,
+  "scrollP95": 3001,
+  "scrollSlow": 14,
+  "cpuScrollPct": 94,
+  "writesScroll": 12274,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "g",
+    8500
+   ],
+   [
+    "path",
+    3230
+   ],
+   [
+    "stop",
+    112
+   ],
+   [
+    "div._3L2FE",
+    41
+   ],
+   [
+    "html",
+    30
+   ],
+   [
+    "div.fs-unmask",
+    30
+   ],
+   [
+    "div.qO_UG",
+    30
+   ],
+   [
+    "body._2j8ko",
+    30
+   ]
+  ],
+  "recScroll": [
+   [
+    "childList defs",
+    2103
+   ],
+   [
+    "style g",
+    821
+   ],
+   [
+    "childList g",
+    636
+   ],
+   [
+    "childList span.u_TP-",
+    6
+   ],
+   [
+    "class div._3L2FE",
+    4
+   ],
+   [
+    "childList div._1RIBh",
+    4
+   ],
+   [
+    "style img._127Ia",
+    4
+   ],
+   [
+    "childList nav.lZqWH",
+    2
+   ]
+  ],
+  "elsScroll": 17037,
+  "why": {
+   "sheetBody": 7,
+   "rootDirty": 2
+  },
+  "ourMsScroll": 10181,
+  "ourLongScroll": 18
+ },
+ {
+  "url": "https://www.airbnb.com/rooms/1046214949587965882",
+  "mode": "on",
+  "visit": "first",
+  "dcl": 3089,
+  "load": 3503,
+  "cpuLoad": 16,
+  "winS": 21,
+  "writesLoad": 7068,
+  "writesLate": 7067,
+  "lastWrite": 17170,
+  "lateColorChanges": 0,
+  "firstScreenEls": 91,
+  "ourMsLoad": 5107,
+  "ourLong": 19,
+  "ourMax": 841,
+  "imgReads": 31,
+  "imgMs": 385,
+  "kinds": {
+   "event": 128,
+   "timeout": 1353,
+   "canvas": 289,
+   "observer": 319,
+   "raf": 3018
+  },
+  "scrollFps": 7.5,
+  "scrollP95": 628,
+  "scrollSlow": 46,
+  "cpuScrollPct": 93,
+  "writesScroll": 692,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "div",
+    234
+   ],
+   [
+    "span",
+    201
+   ],
+   [
+    "path",
+    51
+   ],
+   [
+    "svg",
+    21
+   ],
+   [
+    "button.r1lx1n3h",
+    18
+   ],
+   [
+    "g",
+    18
+   ],
+   [
+    "div.gm-style-moc",
+    17
+   ],
+   [
+    "slot",
+    13
+   ]
+  ],
+  "recScroll": [
+   [
+    "style span",
+    123
+   ],
+   [
+    "style div",
+    42
+   ],
+   [
+    "childList div",
+    26
+   ],
+   [
+    "childList head",
+    14
+   ],
+   [
+    "childList div.i140pdlx",
+    12
+   ],
+   [
+    "style div.gm-style-moc",
+    12
+   ],
+   [
+    "style button.r1lx1n3h",
+    4
+   ],
+   [
+    "childList div.m1iqba6h",
+    4
+   ]
+  ],
+  "elsScroll": 304,
+  "why": {
+   "rootDirty": 1
+  },
+  "ourMsScroll": 4288,
+  "ourLongScroll": 10
+ },
+ {
+  "url": "https://www.airbnb.com/rooms/1046214949587965882",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 2862,
+  "load": 11007,
+  "cpuLoad": 19.7,
+  "winS": 22,
+  "writesLoad": 8831,
+  "writesLate": 4880,
+  "lastWrite": 21440,
+  "lateColorChanges": 0,
+  "firstScreenEls": 160,
+  "ourMsLoad": 10082,
+  "ourLong": 32,
+  "ourMax": 936,
+  "imgReads": 44,
+  "imgMs": 535,
+  "kinds": {
+   "event": 996,
+   "observer": 1846,
+   "raf": 6760,
+   "timeout": 480
+  },
+  "scrollFps": 11.6,
+  "scrollP95": 309,
+  "scrollSlow": 48,
+  "cpuScrollPct": 86,
+  "writesScroll": 6520,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "div",
+    1181
+   ],
+   [
+    "span",
+    662
+   ],
+   [
+    "path",
+    449
+   ],
+   [
+    "span.f1awddmh",
+    310
+   ],
+   [
+    "svg",
+    245
+   ],
+   [
+    "button.r1lx1n3h",
+    196
+   ],
+   [
+    "a.r1lx1n3h",
+    189
+   ],
+   [
+    "button.d1j0q1s5",
+    145
+   ]
+  ],
+  "recScroll": [
+   [
+    "style span",
+    161
+   ],
+   [
+    "style div",
+    49
+   ],
+   [
+    "childList div.gm-style",
+    42
+   ],
+   [
+    "childList div",
+    34
+   ],
+   [
+    "childList html.scrollbar-gutter",
+    29
+   ],
+   [
+    "style span.t1gpcl1t",
+    27
+   ],
+   [
+    "childList head",
+    20
+   ],
+   [
+    "style button.r1lx1n3h",
+    16
+   ]
+  ],
+  "elsScroll": 2180,
+  "why": {
+   "rootDirty": 3,
+   "sheetBody": 4
+  },
+  "ourMsScroll": 4606,
+  "ourLongScroll": 14
+ }
+]

@@ -65,18 +65,6 @@
   const MAX_BATCH = 1000;
 
   /** De-duplicate (keeping first-seen order) and split into {batch, rest} with batch.length <= max. */
-  // 4.104: a batch of 1000 took 1.5 s on a slow CPU (one frame); size batches to about one frame
-  // from the cost per element of the previous batch.
-  const FRAME_BUDGET_MS = 25;
-  const MIN_BATCH = 50;
-  const FIRST_BATCH = 200;
-  /** Pure: next batch size after `n` elements took `ms`. */
-  function nextBatchSize(n, ms) {
-    if (!(n > 0) || !(ms >= 0)) return FIRST_BATCH;
-    const per = Math.max(ms, 1) / n;
-    return Math.max(MIN_BATCH, Math.min(MAX_BATCH, Math.round(FRAME_BUDGET_MS / per)));
-  }
-
   function splitBatch(items, max = MAX_BATCH) {
     const seen = new Set();
     const uniq = [];
@@ -200,7 +188,9 @@
       if (r.type === 'attributes' && t && (t === a.doc.documentElement || t === a.doc.body)) {
         if (r.attributeName === 'class') {
           const esc = a.win.CSS && a.win.CSS.escape ? (c) => a.win.CSS.escape(c) : null;
-          const targets = esc ? rootClassTargets(a.doc, getIdx(), changedClasses(r.oldValue, t.getAttribute('class')), esc) : null;
+          const now = t.getAttribute('class');
+          const idx = esc ? getIdx() : null;
+          const targets = idx && !classAttrFlips(idx, r.oldValue, now) ? rootClassTargets(a.doc, idx, changedClasses(r.oldValue, now), esc) : null;
           if (targets) for (const el of targets) a.roots.add(el);
           else markRootDirty(a);
         } else if (r.attributeName !== 'style' || typeof r.oldValue !== 'string' || !isMotionOnly(r.oldValue, t.getAttribute('style'))) markRootDirty(a);
@@ -1383,7 +1373,7 @@
    * null = re-read the whole page (no index, a rule for html/body itself, a bad selector, too many).
    */
   function rootClassTargets(doc, idx, changed, escape) {
-    if (!idx || idx.classAttr) return null;
+    if (!idx) return null;
     const found = new Set();
     for (const c of changed) {
       const sels = idx.color.get(c);
@@ -1394,11 +1384,15 @@
       for (const sel of sels) {
         const parts = [];
         for (const part of splitTop(sel, (ch) => ch === ',')) {
+          drop.lastIndex = 0;
+          if (!drop.test(part)) continue; // another selector of the list: the change does not touch it
+          drop.lastIndex = 0;
           // A leading combinator left behind (`.c > .bar`): any element there, a superset.
           const p = part.replace(drop, '').replace(/\s*([>+~])\s*/g, '$1').replace(/\s+/g, ' ').trim();
           if (!p || /[>+~]$|[>+~][>+~]|\(\)/.test(p)) return null; // the root itself was the subject
           parts.push(/^[>+~]/.test(p) ? '*' + p : p);
         }
+        if (!parts.length) continue;
         const rest = parts.join(',');
         let list;
         try { list = doc.querySelectorAll(rest); } catch (e) { return null; }
@@ -1416,10 +1410,30 @@
     return s.replace(/\\([0-9a-fA-F]{1,6}) ?/g, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/\\(.)/g, '$1');
   }
 
-  /** Class names in the selectors of color rules: { color: Set, classAttr }, or null when a sheet can't be read. */
+  const CLASS_ATTR = /\[\s*class\s*(?:([~|^$*]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]+)))?\s*([iIsS])?\s*\]/g;
+  /** Does the class attribute `s` pass the attribute test `t` ({op, v, i})? Pure, per the selector spec. */
+  function classAttrTest(t, s) {
+    let v = t.v;
+    s = String(s || '');
+    if (t.i) { v = v.toLowerCase(); s = s.toLowerCase(); }
+    switch (t.op) {
+      case '': return true; // [class]: presence only
+      case '=': return s === v;
+      case '~=': return !!v && !/\s/.test(v) && s.split(/\s+/).includes(v);
+      case '|=': return s === v || s.startsWith(v + '-');
+      case '^=': return !!v && s.startsWith(v);
+      case '$=': return !!v && s.endsWith(v);
+      default: return !!v && s.includes(v);
+    }
+  }
+  /** Would a [class...] color rule match differently after the class attribute went from `before` to `after`? */
+  function classAttrFlips(idx, before, after) {
+    return idx.classAttr.some((t) => t.op !== '' && classAttrTest(t, before) !== classAttrTest(t, after));
+  }
+  /** Class names in the selectors of color rules: { color: Map, classAttr: [tests] }, or null when a sheet can't be read. */
   function colorClassIndex(sheets) {
     const color = new Map(); // class -> selectors of the color rules naming it (dynamic pseudo-classes stripped)
-    let classAttr = false;
+    const classAttr = []; // [class...] attribute tests of color rules: {op, v, i}
     const walk = (list, outer) => {
       for (const r of Array.from(list)) {
         if (r.href !== undefined && r.styleSheet !== undefined) { // @import
@@ -1433,7 +1447,10 @@
           let hit = false;
           for (let i = 0; i < r.style.length && !hit; i++) hit = CLASS_COLOR_PROP.test(r.style[i]) && !r.style[i].includes('radius');
           if (hit) {
-            if (/\[\s*class\b/i.test(sel)) classAttr = true;
+            for (const m of sel.matchAll(CLASS_ATTR)) {
+              const t = { op: m[1] || '', v: m[2] ?? m[3] ?? m[4] ?? '', i: !!m[5] };
+              if (!classAttr.some((x) => x.op === t.op && x.v === t.v && x.i === t.i)) classAttr.push(t);
+            }
             const plain = sel.replace(STATE_PSEUDO, '');
             for (const m of sel.matchAll(CLASS_SEL)) {
               const c = unescapeIdent(m[1]);
@@ -1476,7 +1493,7 @@
     const changed = changedClasses(r.oldValue, t.getAttribute('class'));
     if (!changed.length) return true; // rewritten with the same tokens (frameworks do this)
     const idx = getIdx();
-    if (!idx || idx.classAttr) return false;
+    if (!idx || classAttrFlips(idx, r.oldValue, t.getAttribute('class'))) return false;
     return !changed.some((c) => idx.color.has(c));
   }
 
@@ -1486,6 +1503,7 @@
   // (a class, id or tag of its rightmost compound). No key (`*::before`, `:is(...)::after`, nesting
   // with &) or an unreadable sheet: every element is checked, as before.
   const PSEUDO_BOX = /::?(before|after)\b/i;
+  const PSEUDO_INDEX_MIN_MS = 1000;
 
   function splitTop(sel, isSep) {
     const out = [];
@@ -1583,7 +1601,12 @@
     const sheets = sheetsOf(doc);
     let sig;
     try { sig = sheetSig(sheets); } catch (e) { return null; }
-    if (!st.pseudoIdx || st.pseudoIdx.sig !== sig) st.pseudoIdx = { sig, idx: pseudoBoxIndex(sheets) };
+    if (st.pseudoIdx && st.pseudoIdx.sig === sig) return st.pseudoIdx.idx;
+    // Sheets that keep changing (CSS-in-JS inserting rules) would rebuild it for every batch: at
+    // most once a second, every element checked meanwhile.
+    const now = Date.now();
+    if (st.pseudoIdx && now - st.pseudoIdx.t < PSEUDO_INDEX_MIN_MS) return null;
+    st.pseudoIdx = { sig, t: now, idx: pseudoBoxIndex(sheets) };
     return st.pseudoIdx.idx;
   }
 
@@ -1685,19 +1708,14 @@
       st.htmlDone = true;
     }
     if (list.length > 1) list = splitBatch(list, Infinity).batch.sort(docOrder);
-    // Until the page is settled it sits under the blanket: finish fast (a page that keeps mutating,
-    // duolingo.com, never drained with small batches). After that, about a frame per batch, but
-    // enough to clear any backlog within ~20 frames.
-    const queued = list.length + carry.length;
-    const size = !html.hasAttribute(SETTLED_ATTR) ? MAX_BATCH : Math.max(a.batchSize || FIRST_BATCH, Math.ceil(queued / 20));
-    const split = splitBatch(list.concat(carry), size);
+    // Always full batches: per-batch overhead (sheet scans, commit restyle) made small batches far
+    // costlier in total (4.104 measurement: allrecipes scroll 1 fps with ~50-element batches).
+    const split = splitBatch(list.concat(carry), MAX_BATCH);
     a.carry = split.rest;
     let stats = null;
     if (split.batch.length) {
       try {
-        const t0 = Date.now();
         stats = applyToElements(a.doc, a.win, split.batch);
-        if (split.batch.length >= MIN_BATCH) a.batchSize = nextBatchSize(split.batch.length, Date.now() - t0);
         withPaused(() => watchImages(a, st, split.batch));
       } catch (e) {
         // Never break the page because of theming.
@@ -3195,8 +3213,8 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    setMapFn, getMapFn, sheetColorSelectors, isStylesheetLink, rootClassTargets, colorClassIndex, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, nextBatchSize, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    setMapFn, getMapFn, sheetColorSelectors, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

@@ -18,14 +18,15 @@ test('colorClassIndex: classes of color rules only, escapes, @media and nesting 
     rule('.theme', '--accent'),
   ] }]);
   assert.deepStrictEqual([...idx.color.keys()].sort(), ['card', 'header', 'hover:bg-red-500', 'is-dark', 'm', 'theme', 'title']);
-  assert.strictEqual(idx.classAttr, false);
+  assert.deepStrictEqual(idx.classAttr, []);
 });
 
 test('colorClassIndex: unreadable sheet -> null; [class] selector flagged', () => {
   const cross = {};
   Object.defineProperty(cross, 'cssRules', { get() { throw new Error('SecurityError'); } });
   assert.strictEqual(A.colorClassIndex([{ cssRules: [] }, cross]), null);
-  assert.strictEqual(A.colorClassIndex([{ cssRules: [rule('[class*="btn-"]', 'color')] }]).classAttr, true);
+  assert.deepStrictEqual(A.colorClassIndex([{ cssRules: [rule('[class*="btn-"] a, [class^=icon i]', 'color')] }]).classAttr,
+    [{ op: '*=', v: 'btn-', i: false }, { op: '^=', v: 'icon', i: true }]);
 });
 
 test('changedClasses: symmetric difference of tokens', () => {
@@ -35,13 +36,29 @@ test('changedClasses: symmetric difference of tokens', () => {
 });
 
 test('classChangeInert: only changes that no color rule names are dropped', () => {
-  const idx = { color: new Set(['is-dark']), classAttr: false };
+  const idx = { color: new Set(['is-dark']), classAttr: [] };
   const get = () => idx;
   assert.strictEqual(A.classChangeInert(rec('header', 'header sticky'), get), true);
   assert.strictEqual(A.classChangeInert(rec('header', 'header is-dark'), get), false);
   assert.strictEqual(A.classChangeInert(rec('a b', 'b a'), () => null), true); // same tokens, no index needed
   assert.strictEqual(A.classChangeInert(rec('header', 'header sticky'), () => null), false); // no index: re-read
-  assert.strictEqual(A.classChangeInert(rec('header', 'header sticky'), () => ({ color: new Set(), classAttr: true })), false);
+  const attr = { color: new Set(), classAttr: [{ op: '*=', v: 'btn-', i: false }] };
+  assert.strictEqual(A.classChangeInert(rec('header', 'header btn-big'), () => attr), false); // [class*="btn-"] now matches
+  assert.strictEqual(A.classChangeInert(rec('btn-a', 'btn-a sticky'), () => attr), true); // matched before and after
+  assert.strictEqual(A.classChangeInert(rec('header', 'header sticky'), () => attr), true);
+});
+
+test('classAttrTest: the selector spec operators', () => {
+  const T = (op, v, s, i = false) => A.classAttrTest({ op, v, i }, s);
+  assert.strictEqual(T('=', 'cta', 'cta'), true);
+  assert.strictEqual(T('=', 'cta', 'cta x'), false);
+  assert.strictEqual(T('~=', 'x', 'cta x'), true);
+  assert.strictEqual(T('|=', 'icon', 'icon-big a'), true);
+  assert.strictEqual(T('^=', 'background', 'x background'), false);
+  assert.strictEqual(T('*=', ' background', 'x background'), true);
+  assert.strictEqual(T('$=', 'Dark', 'a is-dark', true), true);
+  assert.strictEqual(T('*=', '', 'a'), false);
+  assert.strictEqual(T('', '', 'a'), true);
 });
 
 test('isStylesheetLink: only stylesheet links re-read the page when they load', () => {
@@ -72,13 +89,6 @@ test('pseudoBoxIndex: only rules that set content; universal ones disable the in
   assert.strictEqual(A.mayHavePseudoBox(null, el([])), true);
 });
 
-test('nextBatchSize: about one frame of work, within bounds', () => {
-  assert.strictEqual(A.nextBatchSize(1000, 1500), 50); // slow CPU: 1.5 ms per element -> minimum
-  assert.strictEqual(A.nextBatchSize(200, 20), 250);
-  assert.strictEqual(A.nextBatchSize(500, 0), 1000); // too fast to measure -> maximum
-  assert.strictEqual(A.nextBatchSize(0, 10), 200);
-});
-
 test('rootClassTargets: only elements the rules for the changed class reach', () => {
   const idx = A.colorClassIndex([{ cssRules: [
     rule('.below-title .sticky-header, .below-title > .bar:hover', 'box-shadow'),
@@ -93,4 +103,9 @@ test('rootClassTargets: only elements the rules for the changed class reach', ()
   assert.strictEqual(A.rootClassTargets(doc, idx, ['night'], esc), null); // body itself: whole page
   assert.deepStrictEqual(A.rootClassTargets(doc, idx, ['unrelated'], esc), []);
   assert.strictEqual(A.rootClassTargets(doc, null, ['below-title'], esc), null);
+  // Other selectors of the same list are not touched by the change (one naming body is no reason to re-read all).
+  const idx2 = A.colorClassIndex([{ cssRules: [rule('body, .below-title .sticky-header', 'color')] }]);
+  asked.length = 0;
+  assert.deepStrictEqual(A.rootClassTargets(doc, idx2, ['below-title'], esc), ['h1', 'h2']);
+  assert.deepStrictEqual(asked, ['.sticky-header']);
 });

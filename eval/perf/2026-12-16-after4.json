@@ -1,0 +1,202 @@
+[
+ {
+  "url": "https://en.wikipedia.org/wiki/Firefox",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 998,
+  "load": 2722,
+  "cpuLoad": 23,
+  "winS": 29,
+  "writesLoad": 30052,
+  "writesLate": 25203,
+  "lastWrite": 28970,
+  "lateColorChanges": 2,
+  "firstScreenEls": 148,
+  "ourMsLoad": 22536,
+  "ourLong": 21,
+  "ourMax": 3454,
+  "imgReads": 14,
+  "imgMs": 20,
+  "kinds": {
+   "canvas": 15,
+   "raf": 12377,
+   "event": 24,
+   "observer": 348,
+   "timeout": 9772
+  },
+  "scrollFps": 52.7,
+  "scrollP95": 36,
+  "scrollSlow": 12,
+  "cpuScrollPct": 66,
+  "writesScroll": 5625,
+  "changedAfterScroll": 1,
+  "whoScroll": [
+   [
+    "span",
+    985
+   ],
+   [
+    "li.vector-toc-list-item",
+    875
+   ],
+   [
+    "a.vector-toc-link",
+    875
+   ],
+   [
+    "div.vector-toc-text",
+    875
+   ],
+   [
+    "span.vector-toc-numb",
+    865
+   ],
+   [
+    "ul.vector-toc-list",
+    865
+   ],
+   [
+    "span.vector-icon",
+    130
+   ],
+   [
+    "button.cdx-button",
+    115
+   ]
+  ],
+  "recScroll": [
+   [
+    "class li.vector-toc-list-item",
+    104
+   ],
+   [
+    "childList head",
+    3
+   ],
+   [
+    "class body.mediawiki",
+    2
+   ],
+   [
+    "class label.vector-dropdown-label",
+    2
+   ],
+   [
+    "class li.mw-list-item",
+    1
+   ]
+  ],
+  "elsScroll": 1126,
+  "why": {
+   "lateChurn": 4
+  },
+  "ourMsScroll": 748,
+  "ourLongScroll": 1
+ },
+ {
+  "url": "https://www.ikea.com/gb/en/",
+  "mode": "on",
+  "visit": "cached",
+  "dcl": 17161,
+  "load": 19831,
+  "cpuLoad": 23.9,
+  "winS": 34,
+  "writesLoad": 15451,
+  "writesLate": 15094,
+  "lastWrite": 27289,
+  "lateColorChanges": 0,
+  "firstScreenEls": 118,
+  "ourMsLoad": 18895,
+  "ourLong": 37,
+  "ourMax": 2188,
+  "imgReads": 63,
+  "imgMs": 1698,
+  "kinds": {
+   "event": 2568,
+   "raf": 15073,
+   "timeout": 28,
+   "observer": 1226
+  },
+  "scrollFps": 2.1,
+  "scrollP95": 1205,
+  "scrollSlow": 23,
+  "cpuScrollPct": 94,
+  "writesScroll": 19386,
+  "changedAfterScroll": 0,
+  "whoScroll": [
+   [
+    "svg",
+    996
+   ],
+   [
+    "path",
+    574
+   ],
+   [
+    "button.listing-btn",
+    573
+   ],
+   [
+    "div.listing-carousel-slide",
+    561
+   ],
+   [
+    "span.notranslate",
+    472
+   ],
+   [
+    "use",
+    455
+   ],
+   [
+    "span.listing-typography-label-s",
+    440
+   ],
+   [
+    "a.hri-shoppable-image__dot",
+    399
+   ]
+  ],
+  "recScroll": [
+   [
+    "childList div",
+    399
+   ],
+   [
+    "childList div.hri-content-card__container",
+    48
+   ],
+   [
+    "class div.hnf-navbar",
+    45
+   ],
+   [
+    "style div.hri-carousel__scroll-indicator",
+    28
+   ],
+   [
+    "childList ul.hri-carousel__track",
+    24
+   ],
+   [
+    "childList div.hri-compact-card__text-wrapper",
+    22
+   ],
+   [
+    "style span.hnf-carousel__pagination-item",
+    17
+   ],
+   [
+    "childList span.listing-price-module__rating-label-count",
+    14
+   ]
+  ],
+  "elsScroll": 2077,
+  "why": {
+   "sheetTargets": 77,
+   "rootDirty": 1
+  },
+  "ourMsScroll": 24399,
+  "ourLongScroll": 48
+ }
+]
