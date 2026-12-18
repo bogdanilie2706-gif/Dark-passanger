@@ -61,6 +61,8 @@
         bodyText: new WeakMap(), // element -> is (or inherits) paragraph text
         pseudoRules: new Map(), // style container (html or shadow root) -> Map('id::before' -> rule)
         faces: new WeakMap(), // box that paints a button from under its label -> its mapped color (4.113)
+        stateColors: null,
+        stateBig: new Map(), // state rule selector -> its element is bigger than a button (4.118)
         keptCta: new WeakSet(), // bright accent buttons kept as they are, with their content (4.44)
       };
       states.set(doc, st);
@@ -781,9 +783,16 @@
       // write, also starts those movements with the page's own timing.
       const frozen = [];
       const motion = new Map();
-      for (const el of elements) if (st.written.has(el)) motion.set(el, motionOnly(win.getComputedStyle(el).transitionProperty));
       for (const el of elements) {
-        if (!st.written.has(el)) continue;
+        // Read before but never written (mailchimp.com's see-through bar): a class that gives it a
+        // background fades that in, and the read would get the first, still see-through value (4.116).
+        if (!st.written.has(el) && !(st.origBg.has(el) && hasTransition(win.getComputedStyle(el)))) continue;
+        const list = win.getComputedStyle(el).transitionProperty;
+        const keep = motionOnly(list);
+        if (st.written.has(el) || keep !== list) motion.set(el, keep);
+      }
+      for (const el of elements) {
+        if (!motion.has(el)) continue;
         restoreOwn(st, el);
         if (el.style && !el.style.getPropertyValue('transition-property')) {
           // Record the page's own style first, so a later revert never keeps our freeze. A recolored
@@ -797,7 +806,9 @@
       // Pass 1: read computed styles and decide the new values (no DOM writes).
       // Until the page is settled the anti-flash style also blankets body and every box under it
       // (4.29): read the original look with it switched off (one synchronous task, never painted).
-      const blanket = html.hasAttribute(SETTLED_ATTR) ? null : doc.getElementById(EARLY_STYLE_ID);
+      // Afterwards it still sets color-scheme: dark on <html>; a page that leaves its text color to the
+      // browser would then be read as having light text (4.116), so <html> itself is always read without.
+      const blanket = html.hasAttribute(SETTLED_ATTR) && !elements.includes(html) ? null : doc.getElementById(EARLY_STYLE_ID);
       const blanketMedia = blanket ? blanket.media : '';
       if (blanket) blanket.media = 'not all';
       // Our own ::before/::after rules would be read back as the page's colors and mapped again
@@ -832,7 +843,14 @@
             bgCss = readWithoutEarly(doc, () => win.getComputedStyle(body).backgroundColor);
             st.origBg.set(el, Detect.opaqueLum(bgCss));
           } else {
-            st.origBg.set(el, Detect.opaqueLum(cs.backgroundColor));
+            // Re-read while the mouse is on it (scrolling with the pointer on mailchimp.com's bar): that
+            // color may be our own hover rule's. The mark turns the rule off for this one read (4.118).
+            if (st.stateColors && st.stateColors.has(bgCss) && !el.hasAttribute(KEEP_ATTR)) {
+              el.setAttribute(KEEP_ATTR, '');
+              bgCss = cs.backgroundColor;
+              el.removeAttribute(KEEP_ATTR);
+            }
+            st.origBg.set(el, Detect.opaqueLum(bgCss));
           }
           st.origBgCss.set(el, bgCss);
           // Inside a kept bright button: keep everything (label, icon, ripple) as the site made it.
@@ -856,7 +874,7 @@
               for (const pseudo of ['::before', '::after']) {
                 const ps = win.getComputedStyle(el, pseudo);
                 const pb = ps.content && ps.content !== 'none' && ps.content !== 'normal' &&
-                  pseudoPaintsButton(ps, el.getBoundingClientRect().height) ? Color.parse(ps.backgroundColor) : null;
+                  pseudoPaintsButton(ps, el.getBoundingClientRect()) ? Color.parse(ps.backgroundColor) : null;
                 if (pb && pb.a > 0) { ctaBg = pb; break; }
               }
             }
@@ -2533,13 +2551,14 @@
    * Pure (4.62): whether a ::before/::after paints the button under the label, not a thin hover
    * underline (rspb.org.uk nav links: an 8px green bar at opacity 0, scaleX(0), which made dark
    * nav text count as a label on a bright button and stay dark). Visible, and at least half as tall
-   * as the element (auto heights cover the content box).
+   * and half as wide as the element (auto sizes cover the content box): mailchimp.com's "See ..." links
+   * have a yellow circle with an arrow after the text, and their dark text stayed dark (4.117).
    */
-  function pseudoPaintsButton(ps, elHeight) {
+  function pseudoPaintsButton(ps, box) {
     if (ps.display === 'none' || ps.visibility === 'hidden' || Number(ps.opacity) === 0) return false;
     if (/^matrix\(\s*0\s*,|^matrix\([^,]+,[^,]+,[^,]+,\s*0\s*,/.test(String(ps.transform || ''))) return false; // scaled to 0
-    const h = parseFloat(ps.height);
-    return !(Number.isFinite(h) && elHeight > 0 && h < 0.5 * elHeight);
+    const small = (size, full) => Number.isFinite(size) && full > 0 && size < 0.5 * full;
+    return !small(parseFloat(ps.height), box.height) && !small(parseFloat(ps.width), box.width);
   }
 
   function keepsBrightCta(light, label) {
@@ -3519,6 +3538,7 @@
   const STATE_RULES_MS = 1000;
   const STATE_MIN_L = 0.3; // a hovered button stays visible on the dark page
   const STATE_VAR_MAX_L = 0.38;
+  const STATE_SIZE_CHECKS = 400; // selectors looked up in the page per sheet of ours
   const STATE_PARTS = new WeakMap(); // sheet -> { n, part: [{ sel, value, media }] }
 
   /** The state rules of these sheets that set a background color: [{ sel, value, media }]. */
@@ -3574,24 +3594,24 @@
   /**
    * Pure: the background a state rule gets on the dark page. `c`: the page's color, `mapped`: its dark
    * version, `text`: our usual light text. Colors light text reads on stay; others are mapped, a bit
-   * lifted so the state shows, and dark enough for 4.5:1.
+   * lifted so the state shows, and dark enough for 4.5:1. `lift` false (a bar, a card): just the mapped color.
    */
-  function stateBg(c, mapped, text) {
+  function stateBg(c, mapped, text, lift = true) {
     if (c.a < 0.5) return c;
     const o = Color.rgbToOklch(c);
     if (Color.contrast(c, text) >= (o.c > 0.1 ? 3 : 4.5)) return c;
     const m = Color.rgbToOklch(mapped);
-    let l = Math.max(STATE_MIN_L, m.l);
+    let l = lift ? Math.max(STATE_MIN_L, m.l) : m.l;
     let rgb = Color.oklchToRgb({ l, c: m.c, h: m.h });
     while (l > 0.1 && Color.contrast(rgb, text) < 4.5) { l -= 0.02; rgb = Color.oklchToRgb({ l, c: m.c, h: m.h }); }
     return { r: Math.round(rgb.r), g: Math.round(rgb.g), b: Math.round(rgb.b), a: c.a };
   }
 
-  /** The CSS of our sheet. `colorOf(value)`: the CSS color to use, or null to skip the rule. */
+  /** The CSS of our sheet. `colorOf(value, sel)`: the CSS color to use, or null to skip the rule. */
   function stateCss(rules, colorOf) {
     const out = [];
     for (const { sel, value, media } of rules) {
-      const css = colorOf(value);
+      const css = colorOf(value, sel);
       if (!css) continue;
       const m = PSEUDO_BOX.exec(sel);
       if (!m && sel.includes('::')) continue; // a placeholder, a scrollbar, ...
@@ -3602,6 +3622,12 @@
       out.push(media.reduceRight((t, x) => `@media ${x}{${t}}`, rule));
     }
     return out.join('\n');
+  }
+
+  /** Pure: a state rule's selector at rest ('.bar:hover .x' -> '.bar .x'), or '' when that says nothing. */
+  function restSelector(sel) {
+    const s = sel.replace(/::?(before|after)\b.*$/i, '').replace(/:(hover|focus-visible|focus-within|focus|active)\b(?!-)/g, '');
+    return /^[>+~]|:(is|not|where|has)\(\s*[,)]|(^|[\s>+~,(])([,)]|$)/.test(s.trim()) ? '' : s.trim();
   }
 
   // Once the page is settled, when the browser is idle; again only when the page's sheets changed.
@@ -3639,17 +3665,44 @@
     const root = win.getComputedStyle(doc.documentElement);
     const get = (name) => root.getPropertyValue(name);
     const text = map('text', { r: 0, g: 0, b: 0, a: 1 }, { bg: map('bg', { r: 255, g: 255, b: 255, a: 1 }, {}) });
+    const st = getState(doc);
+    const vw = win.innerWidth || 0, vh = win.innerHeight || 0;
+    let checks = 0;
+    // A whole bar or card that gets the page's white on hover (mailchimp.com's top bar, 4.118) must
+    // not stand out as a gray block: only button-sized things are lifted. Unknown size: a button.
+    const isBig = (sel) => {
+      if (st.stateBig.has(sel)) return st.stateBig.get(sel);
+      const rest = restSelector(sel);
+      if (!rest || checks >= STATE_SIZE_CHECKS) return false;
+      checks++;
+      let r = null;
+      try { const el = doc.querySelector(rest); r = el && el.getBoundingClientRect(); } catch (e) { /* not a selector */ }
+      if (!r || !r.width || !r.height) return false; // not there yet: asked again next time
+      const big = r.width * r.height > BTN_MAX_AREA * vw * vh;
+      st.stateBig.set(sel, big);
+      return big;
+    };
     const seen = new Map();
-    const colorOf = (value) => {
-      if (seen.has(value)) return seen.get(value);
+    st.stateColors = new Set(); // colors only our rules paint, see the read in applyToElements
+    const colorOf = (value, sel) => {
+      const c0 = seen.get(value);
+      if (c0 && c0.big && isBig(sel)) return c0.big;
+      if (c0) return c0.css;
       let css = null;
       const full = fillVars(value, get);
       const c = full === null ? null : Color.parse(full);
-      if (c) css = Color.toCss(stateBg(c, map('bg', c, {}), text));
+      let big = null;
+      if (c) {
+        const m = map('bg', c, {});
+        css = Color.toCss(stateBg(c, m, text));
+        const flat = Color.toCss(stateBg(c, m, text, false));
+        if (flat !== css) big = flat;
+        for (const x of [css, flat]) if (x !== Color.toCss(c)) st.stateColors.add(x);
+      }
       // Set on the button itself (Bootstrap's --bs-btn-hover-bg): darkened by the browser.
       else if (full === null && /^var\(--[\w-]+\)$/.test(value)) css = `oklch(from ${value} min(l, ${STATE_VAR_MAX_L}) min(c, 0.13) h / alpha)`;
-      seen.set(value, css);
-      return css;
+      seen.set(value, { css, big });
+      return big && isBig(sel) ? big : css;
     };
     const textCss = stateCss(rules, colorOf);
     let el = doc.getElementById(STATE_STYLE_ID);
@@ -3838,7 +3891,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, hiderOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

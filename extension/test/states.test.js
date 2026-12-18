@@ -45,6 +45,15 @@ test('stateBg: light hover turns dark and visible, readable colors and faint tin
   assert.strictEqual(A.stateBg(tint, bg(25), text), tint);
 });
 
+test('a bar or card gets the mapped color itself on hover; selectors at rest (4.118)', () => {
+  const m = bg(19);
+  assert.deepStrictEqual(A.stateBg(bg(255), m, text, false), m);
+  assert.strictEqual(A.restSelector('.bar:hover .x'), '.bar .x');
+  assert.strictEqual(A.restSelector('.b:focus-visible::before'), '.b');
+  assert.strictEqual(A.restSelector('.b:not(:hover)'), '');
+  assert.strictEqual(A.restSelector(':hover > a'), '');
+});
+
 test('stateCss: kept buttons left out, pseudo-elements after the guard, odd selectors skipped', () => {
   const r = (sel, media = []) => ({ sel, value: 'x', media });
   const css = A.stateCss([r('.a:hover'), r('.a:hover::before', ['print']), r('.a:hover > ::after'), r('i:focus::placeholder'), r('.a}b:hover')], () => 'red').split('\n');

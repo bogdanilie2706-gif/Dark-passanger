@@ -122,14 +122,15 @@ test('bgLogoUrl: one no-repeat url() background is a logo candidate; tiles, grad
 test('pseudoPaintsButton: a full-size pseudo paints the button; a hidden or thin underline does not (4.62)', () => {
   const { pseudoPaintsButton } = require('../lib/apply.js');
   const base = { display: 'block', visibility: 'visible', opacity: '1', transform: 'none', height: '40px' };
-  assert.strictEqual(pseudoPaintsButton(base, 40), true); // duolingo-like button face
-  assert.strictEqual(pseudoPaintsButton({ ...base, height: 'auto' }, 40), true);
-  assert.strictEqual(pseudoPaintsButton({ ...base, height: '8px' }, 88), false); // rspb underline bar
-  assert.strictEqual(pseudoPaintsButton({ ...base, opacity: '0' }, 40), false);
-  assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(0, 0, 0, 1, 0, 0)' }, 40), false);
-  assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(1, 0, 0, 0, 0, 0)' }, 40), false);
-  assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(1, 0, 0, 1, 0, 0)' }, 40), true);
-  assert.strictEqual(pseudoPaintsButton({ ...base, display: 'none' }, 40), false);
+  assert.strictEqual(pseudoPaintsButton(base, { width: 200, height: 40 }), true); // duolingo-like button face
+  assert.strictEqual(pseudoPaintsButton({ ...base, height: 'auto' }, { width: 200, height: 40 }), true);
+  assert.strictEqual(pseudoPaintsButton({ ...base, height: '8px' }, { width: 200, height: 88 }), false); // rspb underline bar
+  assert.strictEqual(pseudoPaintsButton({ ...base, width: '32px', height: '32px' }, { width: 204, height: 32 }), false); // mailchimp arrow circle (4.117)
+  assert.strictEqual(pseudoPaintsButton({ ...base, opacity: '0' }, { width: 200, height: 40 }), false);
+  assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(0, 0, 0, 1, 0, 0)' }, { width: 200, height: 40 }), false);
+  assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(1, 0, 0, 0, 0, 0)' }, { width: 200, height: 40 }), false);
+  assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(1, 0, 0, 1, 0, 0)' }, { width: 200, height: 40 }), true);
+  assert.strictEqual(pseudoPaintsButton({ ...base, display: 'none' }, { width: 200, height: 40 }), false);
 });
 
 test('4.63: a flat wordmark on opaque white is a flat white logo', () => {
