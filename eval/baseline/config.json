@@ -238,6 +238,12 @@
       "type": "pdf",
       "page": 1,
       "approved": "2026-12-18"
+    },
+    {
+      "id": "www.nps.gov_index.htm",
+      "type": "page",
+      "url": "https://www.nps.gov/index.htm",
+      "approved": "2026-12-18"
     }
   ]
 }
