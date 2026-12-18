@@ -215,6 +215,25 @@ test('darkenPixels: an arrow from a colored shape onto the paper has one color (
   assert.ok(Math.min(...at(210, 150)) > 180, String(at(210, 150)));
 });
 
+test('darkenPixels: a thin white 6 on a slice stays white around its hole (7.28, 7.29)', () => {
+  const blue = [51, 102, 204];
+  const box = (x, y, d) => x >= 100 + d && x < 112 - d && y >= 95 + d && y < 109 - d;
+  // As rendered: a soft outer edge, so the white core of the stroke is closest to its hole.
+  const ink = (x, y) => (!box(x, y, 0) || box(x, y, 3) ? blue : box(x, y, 2) ? WHITE : [170, 190, 230]);
+  const at = darkPage(240, 200, (x, y) => (x < 20 || x >= 220 || y < 20 || y >= 180 ? WHITE : ink(x, y)));
+  for (const [x, y] of [[102, 101], [109, 101], [105, 97], [105, 106]]) assert.ok(Math.min(...at(x, y)) > 200, `${x},${y}: ${at(x, y)}`);
+});
+
+test('darkenPixels: arrows drawn on colored shapes only go light with the others of the drawing (7.30)', () => {
+  const blue = [51, 102, 204];
+  const page = (out) => darkPage(240, 200, (x, y) => ((out && y === 150 && x >= 100 && x < 230) || (y === 60 && x >= 60 && x < 150) ? [0, 0, 0]
+    : x < 20 || x >= 180 || y < 20 || y >= 180 ? WHITE : x >= 40 && x < 70 && y >= 95 && y < 105 && x % 6 < 2 ? WHITE : blue));
+  const both = page(true);
+  assert.ok(Math.min(...both(100, 60)) > 180, String(both(100, 60)));
+  const alone = page(false); // nothing leaves the shape: the design is kept
+  assert.ok(Math.max(...alone(100, 60)) < 60, String(alone(100, 60)));
+});
+
 test('light panels between dark gradient ones get the same background and white ink (7.24)', () => {
   const w = 200;
   const h = 300; // dark, light, dark: 100 px each

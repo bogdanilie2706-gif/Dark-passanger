@@ -397,6 +397,8 @@
   const FLAT_STEP = 24; // RGB steps between neighbors inside a fill
   const THIN_SHARE = 0.0075; // of the longer page side: flat spots up to twice this wide can be letter stems
   const LABEL_SHARE = 0.12; // of the longer page side: white drawings bigger than this are dividers, not letters
+  const HOLE_SHARE = 0.8; // of a white drawing beside small colored areas: the hole of a bold letter
+  const HOLE_REACH = 6; // times thin: how far outside a letter its hole's color is looked for
   const LETTER_PX = 12; // white pixels that make a label
   const NEAR = 3; // px: how far an edge pixel looks for the fills beside it
   // The part of the page with colored pixels, with room around it: [x0, y0, x1, y1] or null.
@@ -546,6 +548,22 @@
       for (let p = 0; p < size; p++) if (kind[p] === 2 && gap.has(area[p])) seed(p);
       spread();
     }
+    // The hole of a white 6 or e on a slice is as small as a bold colored letter, but the slice goes on
+    // just outside the stroke: it is a part of the slice, and the stroke a label on it (7.28, 7.29).
+    const goesOn = (a) => {
+      const s = first[a];
+      const x = s % w;
+      const c = means[a];
+      for (const [d, room] of [[-1, x], [1, w - 1 - x], [-w, (s - x) / w], [w, h - 1 - (s - x) / w]]) {
+        for (let k = 1, p = s + d; k <= Math.min(room, HOLE_REACH * thin); k++, p += d) {
+          const b = area[p];
+          if (b === a || kind[p] !== 2 || tiny[b]) continue;
+          if (Math.abs(means[b][0] - c[0]) + Math.abs(means[b][1] - c[1]) + Math.abs(means[b][2] - c[2]) <= 2 * FLAT_STEP) return true;
+        }
+      }
+      return false;
+    };
+    for (let a = 1; a <= areas; a++) if (tiny[a] && kind[first[a]] === 2 && goesOn(a)) { tiny[a] = false; slim[a] = false; }
     // 4. thin neutral spots: letters when they lie on a colored fill, else ordinary fills.
     for (const list of spots) {
       let on = 0;
@@ -589,7 +607,10 @@
           }
         }
       }
-      if (paper || (near[s] >= 0 && (slim[area[near[s]]] || tiny[area[near[s]]])) || x1 - x0 > label || y1 - y0 > label) for (let k = 0; k < n; k++) white[stack[k]] = 2;
+      // All of a letter's hole is next to that letter; a white stroke only passes small flat spots.
+      let inLetter = 0;
+      for (let k = 0; k < n; k++) { const q = near[stack[k]]; if (q >= 0 && (slim[area[q]] || tiny[area[q]])) inLetter++; }
+      if (paper || inLetter > HOLE_SHARE * n || x1 - x0 > label || y1 - y0 > label) for (let k = 0; k < n; k++) white[stack[k]] = 2;
     }
     // 6. a fill that carries white letters keeps its designed color: raised, it would drown them.
     const letters = new Int32Array(areas + 1);
@@ -811,6 +832,30 @@
   // does so along its whole length on shapes that keep their dark design (7.23).
   const LINE_INK = 0.3;
   const LINE_PX = 5; // on the paper and on the shape
+  /** A straight stroke (an arrow, a dash) or a few thin joined lines, not a word. */
+  const STROKE_SPREAD = 2; // px, standard deviation across the stroke
+  const THIN_INK = 2.5; // ink pixels per pixel of length; words have more
+  function isStroke(list, w) {
+    const n = list.length;
+    let mx = 0, my = 0, xx = 0, yy = 0, xy = 0;
+    let x0 = w, x1 = 0, y0 = Infinity, y1 = 0;
+    for (const p of list) {
+      const x = p % w;
+      const y = Math.floor(p / w);
+      mx += x; my += y;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    const long = Math.max(x1 - x0, y1 - y0);
+    if (long >= 30 && n <= THIN_INK * long) return true;
+    mx /= n; my /= n;
+    for (const p of list) { const x = p % w - mx; const y = Math.floor(p / w) - my; xx += x * x; yy += y * y; xy += x * y; }
+    const mid = (xx + yy) / (2 * n);
+    const off = Math.hypot((xx - yy) / (2 * n), xy / n);
+    return Math.sqrt(Math.max(0, mid - off)) <= STROKE_SPREAD;
+  }
   function lightLines(map, src, w, h, mapped) {
     const { dist, kind, near } = map;
     const size = w * h;
@@ -827,6 +872,15 @@
     }
     const seen = new Uint8Array(size);
     const stack = [];
+    const inside = []; // lines that never leave the kept shapes
+    let lit = false;
+    const light = (list) => {
+      for (const p of list) { // with its soft edge
+        if (ink[p] === 3) continue; // e.g. the outline of a yellow box the arrow starts from
+        const x = p % w;
+        for (let dy = -2 * w; dy <= 2 * w; dy += w) for (let dx = -2; dx <= 2; dx++) if (x + dx >= 0 && x + dx < w && p + dy + dx >= 0 && p + dy + dx < size) map.line[p + dy + dx] = 1;
+      }
+    };
     for (let s = 0; s < size; s++) {
       if (!ink[s] || seen[s]) continue;
       stack.length = 0;
@@ -847,13 +901,11 @@
           }
         }
       }
-      if (count[1] < LINE_PX || count[2] < LINE_PX) continue;
-      for (const p of stack) { // with its soft edge
-        if (ink[p] === 3) continue; // e.g. the outline of a yellow box the arrow starts from
-        const x = p % w;
-        for (let dy = -2 * w; dy <= 2 * w; dy += w) for (let dx = -2; dx <= 2; dx++) if (x + dx >= 0 && x + dx < w && p + dy + dx >= 0 && p + dy + dx < size) map.line[p + dy + dx] = 1;
-      }
+      if (count[1] >= LINE_PX && count[2] >= LINE_PX) { light(stack); lit = true; } else if (count[2] >= 3 && count[2] > count[1] && isStroke(stack, w)) inside.push(stack.slice());
     }
+    // Arrows of one drawing look alike: once one of them went light, so do those drawn on the kept
+    // shapes only (7.30). Light ink is readable there: these shapes carry white letters.
+    if (lit) for (const list of inside) light(list);
   }
   const isDarkNow = (c) => rgbToOklab(c[0], c[1], c[2])[0] < 0.5;
 
