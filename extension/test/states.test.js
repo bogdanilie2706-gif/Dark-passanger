@@ -1,0 +1,77 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const Color = require('../lib/color.js');
+const A = require('../lib/apply.js');
+
+const style = (o) => ({ getPropertyValue: (p) => o[p] || '' });
+const rule = (selectorText, o, cssRules = []) => ({ selectorText, style: style(o), cssRules });
+const text = { r: 229, g: 233, b: 240, a: 1 };
+const bg = (v) => ({ r: v, g: v, b: v, a: 1 });
+
+test('state rules: only those that set a background, with media and nesting (4.106)', () => {
+  const sheet = {
+    cssRules: [
+      rule('.a', { 'background-color': '#fff' }),
+      rule('.a:hover, .b', { 'background-color': '#fff' }),
+      rule('.c:hover', { color: 'red' }),
+      { media: { mediaText: '(hover: hover)' }, cssRules: [rule('.g:hover .x', { background: 'var(--s)' })] },
+      rule('.n', {}, [rule('&:focus', { 'background-color': '#eee' })]),
+    ],
+  };
+  assert.deepStrictEqual(A.stateBgRules([sheet]), [
+    { sel: '.a:hover', value: '#fff', media: [] },
+    { sel: '.g:hover .x', value: 'var(--s)', media: ['(hover: hover)'] },
+    { sel: ':is(.n):focus', value: '#eee', media: [] },
+  ]);
+  const closed = { get cssRules() { throw new Error('SecurityError'); } };
+  assert.deepStrictEqual(A.stateBgRules([closed]), []);
+});
+
+test('fillVars: nested variables, fallbacks, unknown ones and loops', () => {
+  const vars = { '--a': 'hsl(var(--b))', '--b': '0 0% 95%', '--l': 'var(--l)' };
+  const get = (n) => vars[n];
+  assert.strictEqual(A.fillVars('var(--a)', get), 'hsl(0 0% 95%)');
+  assert.strictEqual(A.fillVars('var(--x, rgb(1, 2, 3))', get), 'rgb(1, 2, 3)');
+  assert.strictEqual(A.fillVars('var(--x)', get), null);
+  assert.strictEqual(A.fillVars('var(--l)', get), null);
+});
+
+test('stateBg: light hover turns dark and visible, readable colors and faint tints stay', () => {
+  const out = A.stateBg(bg(241), bg(25), text);
+  assert.ok(Color.contrast(out, text) >= 4.5 && Color.rgbToOklch(out).l >= 0.28);
+  const blue = { r: 0, g: 70, b: 180, a: 1 };
+  assert.strictEqual(A.stateBg(blue, bg(25), text), blue);
+  const tint = { r: 0, g: 0, b: 0, a: 0.05 };
+  assert.strictEqual(A.stateBg(tint, bg(25), text), tint);
+});
+
+test('stateCss: kept buttons left out, pseudo-elements after the guard, odd selectors skipped', () => {
+  const r = (sel, media = []) => ({ sel, value: 'x', media });
+  const css = A.stateCss([r('.a:hover'), r('.a:hover::before', ['print']), r('.a:hover > ::after'), r('i:focus::placeholder'), r('.a}b:hover')], () => 'red').split('\n');
+  assert.deepStrictEqual(css, [
+    ':is(.a:hover):not([data-dp-keep],[data-dp-keep] *){background-color:red !important}',
+    '@media print{:is(.a:hover):not([data-dp-keep],[data-dp-keep] *)::before{background-color:red !important}}',
+  ]);
+});
+
+test('a strong plain button that would melt into the page is raised, others stay (4.113)', () => {
+  const out = A.liftPlainButton(bg(11), bg(255), bg(14), bg(14));
+  assert.ok(Color.contrast(out, bg(14)) > 1.4 && Color.contrast(out, bg(255)) >= 4.5);
+  const m = bg(14);
+  assert.strictEqual(A.liftPlainButton(bg(240), bg(255), m, bg(14)), m); // faint on the light page too
+  const other = bg(60);
+  assert.strictEqual(A.liftPlainButton(bg(11), bg(255), other, bg(14)), other);
+});
+
+test('hiderOf: a picture hidden alone, with its slide, or not at all (4.112)', () => {
+  const win = { getComputedStyle: (e) => ({ opacity: String(e.op), visibility: e.vis }) };
+  const node = (op, vis, parentElement) => ({ op, vis, parentElement, checkVisibility() { for (let e = this; e; e = e.parentElement) if (e.op === 0 || e.vis !== 'visible') return false; return true; } });
+  const page = node(1, 'visible', null);
+  const slide = node(0, 'visible', page);
+  assert.equal(A.hiderOf(node(1, 'visible', page), win), null);
+  const alone = node(0, 'visible', page);
+  assert.equal(A.hiderOf(alone, win), alone);
+  assert.equal(A.hiderOf(node(1, 'visible', node(1, 'visible', slide)), win), slide);
+  const off = node(1, 'hidden', page);
+  assert.equal(A.hiderOf(node(1, 'hidden', off), win), off);
+});

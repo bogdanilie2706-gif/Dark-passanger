@@ -49,7 +49,7 @@ const LOOK = (i) => {
       if (q.content !== 'none' && q.content !== 'normal' && (parse(q.backgroundColor)?.[3] || q.backgroundImage !== 'none')) layers.push(`${p} ${q.backgroundColor} ${q.backgroundImage.slice(0, 60)} ${q.width}x${q.height} tf=${q.transform.slice(0, 50)} op=${q.opacity} z=${q.zIndex}`);
     }
     const b = parse(s.backgroundColor);
-    if (k < 4 || layers.length || (b && b[3] > 0) || s.backgroundImage !== 'none') chain.push(`${e.localName}.${String(e.className.baseVal ?? e.className).trim().split(/\s+/).slice(0, 3).join('.')} bg=${s.backgroundColor} img=${s.backgroundImage.slice(0, 70)} tr=${s.transitionProperty.slice(0, 40)}/${s.transitionDuration.slice(0, 12)}${layers.length ? ' [' + layers.join(' | ') + ']' : ''}`);
+    if (k < 3 || s.mixBlendMode !== 'normal' || layers.length || (b && b[3] > 0) || s.backgroundImage !== 'none') chain.push(`${s.mixBlendMode !== 'normal' ? `BLEND ${s.mixBlendMode} ` : ''}${e.localName}.${String(e.className.baseVal ?? e.className).trim().split(/\s+/).slice(0, 3).join('.')} bg=${s.backgroundColor} img=${s.backgroundImage.slice(0, 70)} tr=${s.transitionProperty.slice(0, 40)}/${s.transitionDuration.slice(0, 12)}${layers.length ? ' [' + layers.join(' | ') + ']' : ''}`);
     if (!bg && b && b[3] > 0.5) { bg = b; if (k > 3) break; }
   }
   const c = parse(cs.color);
@@ -67,7 +67,8 @@ for (const mode of opt('mode', 'both') === 'both' ? ['off', 'on'] : [opt('mode')
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 800 });
     await page.goto(url, { waitUntil: 'load', timeout: 60000 }).catch((e) => console.log(`load warning: ${e.message}`));
-    await sleep(4000);
+    // Fonts in, and with the extension on: its theme settled (or the page left alone); 15 s at most.
+    await page.waitForFunction((on) => document.fonts.status === 'loaded' && (!on || document.documentElement.hasAttribute('data-dp-settled')), { timeout: 15000, polling: 200 }, mode === 'on').catch(() => console.log('not settled after 15 s'));
     await hideConsent(page).catch(() => {});
     // Walk the page once so lazy sections exist.
     await page.evaluate(async () => { for (let y = 0; y < Math.min(document.documentElement.scrollHeight, 16000); y += 600) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 250)); } });
@@ -78,14 +79,15 @@ for (const mode of opt('mode', 'both') === 'both' ? ['off', 'on'] : [opt('mode')
       await page.mouse.move(2, 2);
       await page.evaluate((k) => document.querySelector(`[data-hover-check="${k}"]`)?.scrollIntoView({ block: 'center' }), i);
       await sleep(1200);
-      const r = await page.evaluate((k) => { const e = document.querySelector(`[data-hover-check="${k}"]`); if (!e) return null; const b = (e.closest('a,button') || e).getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; }, i);
+      const r = await page.evaluate((k) => { const e = document.querySelector(`[data-hover-check="${k}"]`); if (!e) return null; const b = (e.closest('a,button') || e).getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, sx: scrollX, sy: scrollY }; }, i);
       if (!r) continue;
-      const clip = { x: Math.max(0, r.x - 60), y: Math.max(0, r.y - 60), width: Math.min(1280, r.w + 120), height: Math.min(800, r.h + 120) };
+      const clip = { x: r.sx + Math.max(0, r.x - 60), y: r.sy + Math.max(0, r.y - 60), // document coordinates
+        width: Math.min(1280, r.w + 120), height: Math.min(800, r.h + 120) };
       const snap = async (name, full) => {
         const l = await page.evaluate(LOOK, i);
-        await page.screenshot({ path: path.join(out, `${mode}-${i}-${name}.png`), clip });
+        await page.screenshot({ path: path.join(out, `${mode}-${i}-${name}.png`), clip, captureBeyondViewport: false });
         console.log(`  #${i} ${name}: ${l ? `"${l.text}" ${l.color} op=${l.opacity} contrast=${l.contrast}` : 'gone'}`);
-        if (full && l) { for (const c of l.chain) console.log(`      ${c}`); if (args.includes('--html')) console.log(`      ${l.html}`); }
+        if (full && name === 'rest' && l) { for (const c of l.chain) console.log(`      ${c}`); if (args.includes('--html')) console.log(`      ${l.html}`); }
       };
       await snap('rest', true);
       if (args.includes('--no-hover')) continue;

@@ -60,6 +60,7 @@
         textColor: new WeakMap(), // element -> original computed text color (to see what children inherit)
         bodyText: new WeakMap(), // element -> is (or inherits) paragraph text
         pseudoRules: new Map(), // style container (html or shadow root) -> Map('id::before' -> rule)
+        faces: new WeakMap(), // box that paints a button from under its label -> its mapped color (4.113)
         keptCta: new WeakSet(), // bright accent buttons kept as they are, with their content (4.44)
       };
       states.set(doc, st);
@@ -621,6 +622,7 @@
     const jobOf = new Map(); // element -> its writes array in jobs
     const stacks = []; // text drawn with a contrast blend over a copy of itself (4.47)
     const pseudoJobs = [];
+    const keeps = []; // kept buttons, marked for the state rules below (4.106)
     let bgImagesRemoved = 0;
     let gradientsMapped = 0;
     // Size rules use the tab's viewport: a widget in a small same-origin iframe (who.int's donate
@@ -631,8 +633,16 @@
       if (win.top && win.top !== win) { vw = Math.max(vw, win.top.innerWidth || 0); vh = Math.max(vh, win.top.innerHeight || 0); }
     } catch (e) { /* cross-origin frame: keep its own size */ }
     // A small labeled accent button keeps more of its own color than the shared mapping (4.36).
-    const liftIfButton = (el, light, lightCss, m, labelCss) => {
-      if (!vw || !vh || Color.rgbToOklch(light).c < BTN_MIN_C) return m;
+    const liftIfButton = (el, light, lightCss, m, labelCss, around) => {
+      if (!vw || !vh) return m;
+      if (Color.rgbToOklch(light).c < BTN_MIN_C) {
+        // A strong black or white button that would melt into the page now (4.113, sanity.io).
+        if (!around || light.a < 1 || !(isButtonEl(el) || (el.parentElement && isButtonEl(el.parentElement)))) return m;
+        const mp = Color.parse(m.css);
+        if (!mp || Color.contrast(mp, around) >= PLAIN_BTN_MIN_CONTRAST || !isSmallLabeled(el, vw, vh)) return m;
+        const out = liftPlainButton(light, originalParentBg(st, win, el), mp, around);
+        return out === mp ? m : { same: false, css: Color.toCss(out) };
+      }
       const mp = Color.parse(m.css);
       const label = Color.parse(labelCss);
       if (!mp || !label || !isSmallLabeled(el, vw, vh)) return m;
@@ -649,20 +659,20 @@
         const minArea = HALO_MEDIA_AREA * (vw || 1280) * (vh || 800);
         for (const m of Array.from(doc.querySelectorAll('canvas, video, img')).slice(0, 300)) {
           const r = m.getBoundingClientRect();
-          if (r.width * r.height >= minArea) media.push([m, r]);
+          if (r.width * r.height >= minArea) media.push([m, r, hiderOf(m, win)]);
         }
       }
       if (!media.length) return false;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return false;
-      return media.some(([m, b]) => !el.contains(m) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
+      return media.some(([m, b, hider]) => !el.contains(m) && (!hider || hider.contains(el)) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
     };
     // Same, but only media that can show behind the text: an opaque panel between them (stripe.com's
     // checkout mock-up on a photo) hides it, and a halo there costs paint time for nothing (4.80).
     const bareOverMedia = (el) => {
       if (!overMedia(el)) return false;
       const r = el.getBoundingClientRect();
-      const under = media.filter(([m, b]) => !el.contains(m) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top).map(([m]) => m);
+      const under = media.filter(([m, b, hider]) => !el.contains(m) && (!hider || hider.contains(el)) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top).map(([m]) => m);
       for (let p = el; p && p !== body && under.length; p = p.parentElement) {
         for (let i = under.length - 1; i >= 0; i--) if (p.contains(under[i])) return true; // nothing opaque up to here
         const pb = Color.parse(win.getComputedStyle(p).backgroundColor);
@@ -684,13 +694,13 @@
         const minArea = CARD_MEDIA_AREA * (vw || 1280) * (vh || 800);
         for (const m of Array.from(doc.querySelectorAll('video, img')).slice(0, 300)) {
           const b = m.getBoundingClientRect();
-          if (b.width >= CARD_MEDIA_MIN && b.height >= CARD_MEDIA_MIN && b.width * b.height >= minArea) cardMedia.push([m, b]);
+          if (b.width >= CARD_MEDIA_MIN && b.height >= CARD_MEDIA_MIN && b.width * b.height >= minArea) cardMedia.push([m, b, hiderOf(m, win)]);
         }
       }
       if (!cardMedia.length) return false;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return false;
-      const hit = cardMedia.find(([m, b]) => (m.localName === 'img' || m.localName === 'video') && !el.contains(m) &&
+      const hit = cardMedia.find(([m, b, hider]) => (m.localName === 'img' || m.localName === 'video') && !el.contains(m) && (!hider || hider.contains(el)) &&
         r.left >= b.left - 2 && r.right <= b.right + 2 && r.top >= b.top - 2 && r.bottom <= b.bottom + 2);
       if (!hit) return false;
       const [m, b] = hit;
@@ -800,6 +810,7 @@
           let iconBar = false; // this box is a stroke of an icon: not a surface for what is in it (4.92)
 
           const bg = Color.parse(bgCss);
+          let faceOf = null; // the box that paints this button, when it is not its own background
           if (el !== html && el !== body && vw && vh) {
             // The button color may be painted by a ::before/::after under the label (duolingo, 4.54).
             let ctaBg = bg && bg.a > 0 ? bg : null;
@@ -811,16 +822,27 @@
                 if (pb && pb.a > 0) { ctaBg = pb; break; }
               }
             }
+            // ... or by an empty box under the label (sanity.io, 4.113).
+            const face = isButtonEl(el) && el.firstElementChild ? buttonFace(el, win) : null;
+            if (face) ctaBg = face.bg;
             const label = ctaBg && Color.parse(cs.color);
             if (label && keepsBrightCta(ctaBg, label) && isSmallLabeled(el, vw, vh)) {
               st.keptCta.add(el);
+              if (!el.hasAttribute(KEEP_ATTR)) keeps.push(el);
               st.effBg.set(el, ctaBg);
+              if (face && bg && bg.a > 0) { // seen through the cut corners of that box
+                const own = mapCached('bg', bgCss, bg, null);
+                if (!own.same) jobs.push([el, [['background-color', own.css]]]);
+              }
               continue;
             }
+            if (face) faceOf = face;
           }
           if (bg && bg.a > 0) {
             let m = mapCached('bg', bgCss, bg, null);
-            if (el !== html && el !== body && /^inline/.test(cs.display) && isTextHighlight({
+            // A strong face on a span inside a button (ikea.com's "Accept all") is the button, not a highlight.
+            const btnFace = !!el.parentElement && isButtonEl(el.parentElement) && Color.contrast(bg, originalParentBg(st, win, el)) >= PLAIN_BTN_LIGHT_CONTRAST;
+            if (el !== html && el !== body && !btnFace && /^inline/.test(cs.display) && isTextHighlight({
               tag: el.localName, display: cs.display, textLength: (el.textContent || '').trim().length,
               ownBg: bg, parentBg: originalParentBg(st, win, el),
             })) {
@@ -849,7 +871,10 @@
                 }
               }
             }
-            if (el !== html && el !== body && !onHighlight) m = liftIfButton(el, bg, bgCss, m, cs.color);
+            if (el !== html && el !== body && !onHighlight) {
+              const f = st.faces.get(el);
+              m = f && f.from === bgCss ? f.m : liftIfButton(el, bg, bgCss, m, cs.color, faceOf ? null : bgEff);
+            }
             if (el !== html && el !== body && !onHighlight && Color.rgbToOklch(bg).l >= 0.8) {
               const mp0 = Color.parse(m.css);
               const fs = mp0 && fieldSurface(mp0, bgEff);
@@ -872,6 +897,12 @@
             }
             const mp = Color.parse(m.css);
             if (mp && mp.a > 0.5 && !iconBar) bgEff = mp;
+          }
+          if (faceOf) {
+            // The label stands on that box: same color for the text check and for the box itself.
+            const m = liftIfButton(el, faceOf.bg, faceOf.css, mapCached('bg', faceOf.css, faceOf.bg, null), cs.color, bgEff);
+            st.faces.set(faceOf.el, { from: faceOf.css, m });
+            bgEff = Color.parse(m.css) || bgEff;
           }
           let bgWritten = false;
           const img = cs.backgroundImage;
@@ -1273,7 +1304,9 @@
         }
       }
       for (const [el] of jobs) st.after.set(el, el.getAttribute('style'));
+      for (const el of keeps) el.setAttribute(KEEP_ATTR, '');
       try { applyMaps(doc); } catch (e) { /* ignore */ }
+      queueStateRules(doc, win, map);
       stats.overrides = overrides;
       stats.pseudoOverrides = pseudoOverrides;
       stats.uniqueColors = cache.size;
@@ -1319,7 +1352,9 @@
     }
     const ps = root.getElementById(PSEUDO_STYLE_ID);
     if (ps) ps.remove();
-    for (const a of ['data-dp-id', 'data-dp-hold']) for (const el of Array.from(root.querySelectorAll(`[${a}]`))) el.removeAttribute(a);
+    const ss = root.getElementById(STATE_STYLE_ID);
+    if (ss) ss.remove();
+    for (const a of ['data-dp-id', 'data-dp-hold', KEEP_ATTR]) for (const el of Array.from(root.querySelectorAll(`[${a}]`))) el.removeAttribute(a);
   }
 
   function revertBaseline(doc) {
@@ -2560,6 +2595,20 @@
     // copies, 4.51) and keeps going through the mapping.
     return o.l >= KEEP_OVER_MEDIA_L && o.c <= KEEP_OVER_MEDIA_C;
   }
+  /**
+   * What hides a picture: the closest box at opacity 0 (or visibility: hidden) around it, or null when
+   * it shows. Such a picture is not behind a text outside that box (ikea.com's gift cards show theirs
+   * on hover, 4.112), but it is behind the text hidden with it (mailchimp.com's waiting slides).
+   */
+  function hiderOf(m, win) {
+    if (typeof m.checkVisibility !== 'function' || m.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return null;
+    const unseen = (e) => win.getComputedStyle(e).visibility !== 'visible';
+    for (let e = m; e; e = e.parentElement) {
+      if (parseFloat(win.getComputedStyle(e).opacity) === 0) return e;
+      if (unseen(e) && !(e.parentElement && unseen(e.parentElement))) return e; // visibility is inherited
+    }
+    return m;
+  }
   const HALO_MEDIA_AREA = 0.05; // of the viewport
   const CARD_MEDIA_AREA = 0.02; // of the viewport: pictures a label may be drawn on (4.85)
   const CARD_MEDIA_MIN = 96; // px, both sides
@@ -2605,6 +2654,43 @@
     }
     if (l <= m.l + 0.01) return mapped;
     return { r: Math.round(rgb.r), g: Math.round(rgb.g), b: Math.round(rgb.b), a: mapped.a === undefined ? 1 : mapped.a };
+  }
+
+  const PLAIN_BTN_MIN_CONTRAST = 1.25;
+  const PLAIN_BTN_LIGHT_CONTRAST = 7;
+  const PLAIN_BTN_L = 0.36;
+  /**
+   * Pure (4.113): a gray, black or white button that stood out strongly on the light page (7:1) but
+   * would get the color of the dark surface around it becomes a raised gray, so its shape stays.
+   */
+  function liftPlainButton(light, lightAround, mapped, around) {
+    if (!lightAround || Color.contrast(light, lightAround) < PLAIN_BTN_LIGHT_CONTRAST) return mapped;
+    if (Color.contrast(mapped, around) >= PLAIN_BTN_MIN_CONTRAST || Color.rgbToOklch(around).l > 0.35) return mapped;
+    const m = Color.rgbToOklch(mapped);
+    const rgb = Color.oklchToRgb({ l: PLAIN_BTN_L, c: Math.min(m.c, 0.03), h: m.h });
+    return { r: Math.round(rgb.r), g: Math.round(rgb.g), b: Math.round(rgb.b), a: 1 };
+  }
+
+  const isButtonEl = (el) => el.localName === 'a' || el.localName === 'button' || (!!el.getAttribute && el.getAttribute('role') === 'button');
+
+  /**
+   * The empty, absolutely placed child that paints a button's whole face under its label
+   * (sanity.io: <a><span fill/><span label/></a>): { el, bg, css } or null.
+   */
+  function buttonFace(el, win) {
+    let r = null;
+    let n = 0;
+    for (let c = el.firstElementChild; c && n < 3; c = c.nextElementSibling, n++) {
+      if (c.firstElementChild || (c.textContent || '').trim() || /^(svg|img|canvas|video|input)$/.test(c.localName)) continue;
+      const cs = win.getComputedStyle(c);
+      if (cs.position !== 'absolute' || cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) < 0.9) continue;
+      const bg = Color.parse(cs.backgroundColor);
+      if (!bg || bg.a < 0.9) continue;
+      r = r || el.getBoundingClientRect();
+      const b = c.getBoundingClientRect();
+      if (r.width > 0 && b.width >= 0.9 * r.width && b.height >= 0.9 * r.height) return { el: c, bg, css: cs.backgroundColor };
+    }
+    return null;
   }
 
   /** Pure: the dark output for a highlight: mapped hue, lightness just above the dark parent, little chroma. */
@@ -3372,6 +3458,161 @@
       ownBg.add(el);
     });
   }
+  // ---- :hover / :focus / :active backgrounds (4.106, lonelyplanet.com) ----
+  // Colors are read at rest, so a page rule like `.btn:hover { background: #f1f1f1 }` still painted its
+  // light background under our light text. Every such rule of the page is repeated in a sheet of ours
+  // with the mapped color: the page's own transition then runs between dark colors. Boxes with a color
+  // of their own at rest have it inline, which wins; kept bright buttons are left to the page.
+  const STATE_STYLE_ID = 'dark-passenger-states';
+  const KEEP_ATTR = 'data-dp-keep';
+  const STATE_RULE = /:(hover|focus|focus-visible|focus-within|active)\b/;
+  const STATE_RULES_MAX = 4000;
+  const STATE_RULES_MS = 1000;
+  const STATE_MIN_L = 0.3; // a hovered button stays visible on the dark page
+  const STATE_VAR_MAX_L = 0.38;
+  const STATE_PARTS = new WeakMap(); // sheet -> { n, part: [{ sel, value, media }] }
+
+  /** The state rules of these sheets that set a background color: [{ sel, value, media }]. */
+  function stateBgRules(sheets) {
+    const out = [];
+    const resolve = (sel, outer) => (!outer ? sel : splitTop(sel, (ch) => ch === ',').map((p) => (p.includes('&') ? p.split('&').join(':is(' + outer + ')') : ':is(' + outer + ') ' + p.trim())).join(', '));
+    const walk = (list, outer, media) => {
+      for (const r of Array.from(list)) {
+        if (out.length >= STATE_RULES_MAX) return;
+        if (r.href !== undefined && r.styleSheet !== undefined) {
+          let inner = null;
+          try { inner = r.styleSheet && r.styleSheet.cssRules; } catch (e) { /* another site's file */ }
+          if (inner) walk(inner, outer, media);
+          continue;
+        }
+        let sel = outer;
+        if (r.selectorText !== undefined && r.style) sel = resolve(r.selectorText, outer);
+        if (r.style && sel && STATE_RULE.test(sel)) {
+          const value = String(r.style.getPropertyValue('background-color') || r.style.getPropertyValue('background') || '').trim();
+          if (value) for (const one of splitTop(sel, (ch) => ch === ',')) if (STATE_RULE.test(one)) out.push({ sel: one.trim(), value, media });
+        }
+        if (r.cssRules && r.cssRules.length) walk(r.cssRules, sel, r.media && r.media.mediaText ? media.concat(r.media.mediaText) : media);
+      }
+    };
+    for (const s of sheets) {
+      let rules = null;
+      try { rules = s.disabled ? null : s.cssRules; } catch (e) { /* another site's file */ }
+      if (rules) walk(rules, '', s.media && s.media.mediaText ? [s.media.mediaText] : []);
+    }
+    return out;
+  }
+
+  /** Pure: a declared color with its variables filled in by `get(name)`; null when one is not known there. */
+  function fillVars(value, get, depth = 0) {
+    if (depth > 8) return null;
+    const at = value.indexOf('var(');
+    if (at < 0) return value.trim();
+    let open = 0;
+    let end = -1;
+    for (let i = at + 3; i < value.length; i++) {
+      if (value[i] === '(') open++;
+      else if (value[i] === ')' && --open === 0) { end = i; break; }
+    }
+    if (end < 0) return null;
+    const inner = value.slice(at + 4, end);
+    const comma = inner.indexOf(',');
+    const own = String(get((comma < 0 ? inner : inner.slice(0, comma)).trim()) || '').trim();
+    const use = own || (comma < 0 ? '' : inner.slice(comma + 1).trim());
+    if (!use) return null;
+    return fillVars(value.slice(0, at) + use + value.slice(end + 1), get, depth + 1);
+  }
+
+  /**
+   * Pure: the background a state rule gets on the dark page. `c`: the page's color, `mapped`: its dark
+   * version, `text`: our usual light text. Colors light text reads on stay; others are mapped, a bit
+   * lifted so the state shows, and dark enough for 4.5:1.
+   */
+  function stateBg(c, mapped, text) {
+    if (c.a < 0.5) return c;
+    const o = Color.rgbToOklch(c);
+    if (Color.contrast(c, text) >= (o.c > 0.1 ? 3 : 4.5)) return c;
+    const m = Color.rgbToOklch(mapped);
+    let l = Math.max(STATE_MIN_L, m.l);
+    let rgb = Color.oklchToRgb({ l, c: m.c, h: m.h });
+    while (l > 0.1 && Color.contrast(rgb, text) < 4.5) { l -= 0.02; rgb = Color.oklchToRgb({ l, c: m.c, h: m.h }); }
+    return { r: Math.round(rgb.r), g: Math.round(rgb.g), b: Math.round(rgb.b), a: c.a };
+  }
+
+  /** The CSS of our sheet. `colorOf(value)`: the CSS color to use, or null to skip the rule. */
+  function stateCss(rules, colorOf) {
+    const out = [];
+    for (const { sel, value, media } of rules) {
+      const css = colorOf(value);
+      if (!css) continue;
+      const m = PSEUDO_BOX.exec(sel);
+      if (!m && sel.includes('::')) continue; // a placeholder, a scrollbar, ...
+      const base = (m ? sel.slice(0, m.index) : sel).trim();
+      if (!base || /[>+~]$/.test(base) || (m && /\s$/.test(sel.slice(0, m.index)))) continue;
+      if (/[{}]/.test(sel) || media.some((x) => /[{}]/.test(x))) continue;
+      const rule = `:is(${base}):not([${KEEP_ATTR}],[${KEEP_ATTR}] *)${m ? sel.slice(m.index).trim() : ''}{background-color:${css} !important}`;
+      out.push(media.reduceRight((t, x) => `@media ${x}{${t}}`, rule));
+    }
+    return out.join('\n');
+  }
+
+  // Once the page is settled, when the browser is idle; again only when the page's sheets changed.
+  function queueStateRules(doc, win, map) {
+    const st = getState(doc);
+    if (st.statesQueued || !doc.styleSheets || typeof win.setTimeout !== 'function') return;
+    let sig;
+    const sheets = sheetsOf(doc).filter((s) => !(s.ownerNode && s.ownerNode.getRootNode && s.ownerNode.getRootNode() !== doc));
+    sig = String(sheets.length);
+    for (const s of sheets) { try { sig += ',' + s.cssRules.length; } catch (e) { sig += ',x'; } }
+    if (st.stateSig === sig && st.stateMap === map) return;
+    st.statesQueued = true;
+    const run = () => {
+      st.statesQueued = false;
+      const html = doc.documentElement;
+      if (states.get(doc) !== st || !html || !html.hasAttribute('data-dp-applied')) return;
+      st.stateSig = sig;
+      st.stateMap = map;
+      st.statesAt = Date.now();
+      try { writeStateRules(doc, win, map, sheets); } catch (e) { /* the page keeps its own states */ }
+    };
+    const idle = () => (win.requestIdleCallback ? win.requestIdleCallback(run, { timeout: 2000 }) : run());
+    win.setTimeout(idle, Math.max(0, STATE_RULES_MS - (Date.now() - (st.statesAt || 0))));
+  }
+
+  function writeStateRules(doc, win, map, sheets) {
+    const rules = [];
+    for (const s of sheets) {
+      let n = -1;
+      try { n = s.cssRules.length; } catch (e) { continue; }
+      let c = STATE_PARTS.get(s);
+      if (!c || c.n !== n) STATE_PARTS.set(s, (c = { n, part: stateBgRules([s]) }));
+      rules.push(...c.part);
+    }
+    const root = win.getComputedStyle(doc.documentElement);
+    const get = (name) => root.getPropertyValue(name);
+    const text = map('text', { r: 0, g: 0, b: 0, a: 1 }, { bg: map('bg', { r: 255, g: 255, b: 255, a: 1 }, {}) });
+    const seen = new Map();
+    const colorOf = (value) => {
+      if (seen.has(value)) return seen.get(value);
+      let css = null;
+      const full = fillVars(value, get);
+      const c = full === null ? null : Color.parse(full);
+      if (c) css = Color.toCss(stateBg(c, map('bg', c, {}), text));
+      // Set on the button itself (Bootstrap's --bs-btn-hover-bg): darkened by the browser.
+      else if (full === null && /^var\(--[\w-]+\)$/.test(value)) css = `oklch(from ${value} min(l, ${STATE_VAR_MAX_L}) min(c, 0.13) h / alpha)`;
+      seen.set(value, css);
+      return css;
+    };
+    const textCss = stateCss(rules, colorOf);
+    let el = doc.getElementById(STATE_STYLE_ID);
+    if (!textCss) { if (el) el.remove(); return; }
+    if (!el) {
+      el = doc.createElement('style');
+      el.id = STATE_STYLE_ID;
+      el.textContent = textCss;
+      withPaused(() => doc.documentElement.appendChild(el));
+    } else if (el.textContent !== textCss) withPaused(() => { el.textContent = textCss; });
+  }
+
   // ---- embedded maps (4.81, airbnb.com) ----
   // Google Maps, Leaflet, Mapbox and MapLibre paint the map on a canvas or as tiles we can't recolor
   // one by one, and only the page itself could ask them for their own dark style. Their surface gets
@@ -3548,7 +3789,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, hiderOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
