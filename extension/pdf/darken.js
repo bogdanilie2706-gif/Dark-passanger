@@ -1010,6 +1010,9 @@
         const size = like.r[3] - like.r[1];
         if (end - top < 0.5 * size) continue;
         const parts = Math.max(1, Math.round((end - top) / size));
+        // The body under a dark page header is not a row of panels: its gradient would repeat down
+        // the page (7.31). Such pages only take the paper tone.
+        if (parts > 1 && parts > column.length) continue;
         for (let k = 0; k < parts; k++) {
           const rect = [Math.max(0, Math.round(like.r[0])), Math.round(top + (k * (end - top)) / parts), Math.min(w, Math.round(like.r[2])), Math.round(top + ((k + 1) * (end - top)) / parts)];
           let paper = 0;

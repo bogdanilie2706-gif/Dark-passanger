@@ -256,3 +256,17 @@ test('light panels between dark gradient ones get the same background and white 
   assert.ok(Math.min(...at(32, 140)) >= 240, String(at(32, 140))); // the gray heading is white now
   assert.deepEqual(at(10, 50), back(10)); // the dark panel itself is untouched
 });
+
+test('lightPanels: panels of the same size only, not the body under a dark header (7.31)', () => {
+  const w = 400;
+  const h = 560;
+  const find = (...dark) => {
+    const data = new Uint8ClampedArray(w * h * 4).fill(255);
+    for (const [x0, y0, x1, y1] of dark) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data.set([30, 38, 40], (y * w + x) * 4);
+    return D.lightPanels(data, w, h, dark).map((t) => t.rect);
+  };
+  assert.deepEqual(find([0, 0, w, 140], [0, 280, w, 420]), [[0, 140, w, 280], [0, 420, w, 560]]); // a folded guide
+  assert.deepEqual(find([0, 0, w, 180], [0, 370, w, 560]), [[0, 180, w, 370]]); // a brochure
+  assert.deepEqual(find([0, 0, w, 112]), []); // a report with a dark header
+  assert.deepEqual(find([0, 0, w, 90], [0, 480, w, 560]), []); // header and footer bands
+});
