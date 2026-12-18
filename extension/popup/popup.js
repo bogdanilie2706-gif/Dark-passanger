@@ -81,7 +81,9 @@
     statusEl.textContent = 'This site has its own dark theme — Dark Passenger stays off.';
   } else {
     const kind = entry.mapping ? 'Learned theme' : 'Basic theme (learning on next visit)';
-    statusEl.textContent = forced ? kind + ' (forced)' : kind;
+    statusEl.textContent = !forced ? kind
+      : entry.lightStuck ? kind + ' (forced). This site\'s own dark mode can\'t be turned off, so the theme is made from its dark version.'
+        : kind + ' (forced, made from the site\'s light version)';
     slider.disabled = false;
     resetBtn.disabled = false;
     regen.disabled = false;
@@ -118,7 +120,10 @@
     const tweaks = { ...(cur.manualTweaks || {}) };
     if (forceBox.checked) tweaks.force = true;
     else delete tweaks.force;
-    await save({ ...cur, manualTweaks: tweaks });
+    // Learned from the other version of the page: learn again (4.114).
+    const next = { ...cur, manualTweaks: tweaks, mapping: null, modelVersion: null };
+    for (const k of ['native', 'nativeReason', 'lightStuck', 'pageBg']) delete next[k];
+    await save(next);
     await browser.tabs.reload(tab.id);
     window.close();
   });

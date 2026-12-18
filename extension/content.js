@@ -478,16 +478,38 @@
       } catch (e) {
         hasMapping = false;
       }
+      if (forced && entry.enabled) turnLight(entry);
       // First visit: theme optimistically until detection decides.
       if (forced || entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
       if (entry.enabled) {
         tintBlanket(entry);
         applyStyle();
       } else dropEarlyStyle();
-      if (entry.native === undefined) scheduleDetect(entry.enabled);
+      if (forced) decided = true; // the switch decides; the page is being turned light, nothing to detect
+      else if (entry.native === undefined) scheduleDetect(entry.enabled);
       else decided = true;
       if ((forced || entry.native === false) && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);
     }).catch(giveUp);
+
+    // 4.114: a forced site with its own dark theme is themed from its light version. When the page
+    // stays dark anyway (sheets we can't read, a script that insists) the popup says so.
+    function turnLight(entry) {
+      DPLightSide.start(document, window);
+      if (!isTop) return;
+      scheduleAfterSheets(() => {
+        let stuck = false;
+        try {
+          DPApply.flushObserver();
+          stuck = DPApply.originalLook(document, window).dark;
+        } catch (e) { return; }
+        if (stuck === !!entry.lightStuck) return;
+        DPStorage.updateSite(area, host, Date.now(), (e) => {
+          const next = { ...e, lightStuck: true };
+          if (!stuck) delete next.lightStuck;
+          return next;
+        }).catch(() => {});
+      });
+    }
 
     // Re-theme in place with the current entry + settings (tweak changes need no regeneration).
     function reapply(entry) {

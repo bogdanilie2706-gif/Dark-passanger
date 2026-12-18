@@ -49,6 +49,9 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | Split by site, train, export | `cd model && .venv/Scripts/python.exe split.py && .venv/Scripts/python.exe train.py && .venv/Scripts/python.exe export.py` |
 | Evaluate | `node eval/predict.js && model/.venv/Scripts/python.exe eval/metrics.py` |
 | Dark Reader comparison | `cd collector && node darkreader-pairs.js`, then `node eval/predict.js --pairs eval/data/darkreader-pairs.jsonl --out eval/data/predictions-dr.jsonl` and `eval/metrics.py --in … --append` |
+| Review report (sites, PDFs, speed, extension zip) in one command | `cd collector && node make-report.mjs` |
+| Colors of a button or link at rest and while hovered | `cd collector && node hover-check.mjs <url> --text "<label>"` |
+| "Force dark theme" on sites with their own dark theme | `cd collector && node force-check.mjs <url>...` (same look from a light and a dark browser preference) |
 | End-to-end check in Firefox | `cd collector && node ext-check.js <url>` |
 | Text contrast on the themed page (4.19) | `cd collector && node text-contrast.js <url> [--full]` |
 | Computed colors of elements (debug) | `cd collector && node style-peek.js <url> "<selector>"` |
