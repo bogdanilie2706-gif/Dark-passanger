@@ -534,6 +534,16 @@
   const ARTWORK_MIN_NODES = 400;
   const ARTWORK_SAMPLE = 200;
   const bigArtworks = new WeakMap(); // svg -> boolean, decided once it has ARTWORK_MIN_NODES nodes
+  // Animated drawings made by the Lottie player count from this size: its shapes get their colors only
+  // when their part of the animation starts, so judging them one by one gave one character several
+  // treatments, changing on scroll (duolingo.com, 4.110).
+  const ANIMATED_MIN_NODES = 40;
+  const ANIMATED_MAX_TRIES = 10; // "not multicolor" looks with the same colored parts; more of them start over
+  const animatedTries = new WeakMap(); // svg -> { n: colored parts, tries }
+
+  function isAnimatedDrawing(svg) {
+    return !!svg.querySelector && !!svg.querySelector(':scope > defs > clipPath[id^="__lottie_element"]');
+  }
 
   /** True when `svg` is a huge multicolor drawing: its inside is not themed node by node. */
   function isBigArtwork(svg, win) {
@@ -542,13 +552,23 @@
     // Still small: not decided yet. Lottie builds an animation over several tasks, and the first
     // records arrive while the svg has only a few nodes (a cached 'no' kept 11k nodes in passes).
     const all = svg.getElementsByTagName ? svg.getElementsByTagName('*') : null;
-    if (!all || all.length < ARTWORK_MIN_NODES) return false;
+    const size = all ? all.length : 0;
+    if (size < ANIMATED_MIN_NODES) return false;
+    const animated = isAnimatedDrawing(svg);
+    let shapes = null;
+    if (animated) {
+      shapes = svg.querySelectorAll('[fill], [stroke]'); // parts not played yet have no color
+      const count = shapes.length;
+      const t = animatedTries.get(svg);
+      if (t && t.n === count && t.tries >= ANIMATED_MAX_TRIES) return false;
+      animatedTries.set(svg, { n: count, tries: t && t.n === count ? t.tries + 1 : 1 });
+    } else if (size < ARTWORK_MIN_NODES) return false;
     {
       const fills = [];
       const strokes = [];
       // Spread over the whole drawing, outside clip paths and masks: Lottie puts hundreds of
       // black clip shapes first, which read as a black-only drawing.
-      const shapes = svg.querySelectorAll('path, rect, circle, ellipse, polygon');
+      if (!shapes) shapes = svg.querySelectorAll('path, rect, circle, ellipse, polygon');
       const step = Math.max(1, Math.floor(shapes.length / (2 * ARTWORK_SAMPLE)));
       let n = 0;
       for (let i = 0; i < shapes.length && n < ARTWORK_SAMPLE; i += step) {
@@ -556,20 +576,22 @@
         if (s.closest('defs, mask, clipPath')) continue;
         n++;
         const look = win.getComputedStyle(s);
-        const f = Color.parse(look.fill);
+        // The page's own value where there is one: a part seen too early may carry ours (4.110).
+        const f = Color.parse((animated && s.getAttribute('fill')) || look.fill);
         if (f && f.a > 0) {
           const o = Color.rgbToOklch(f);
           fills.push({ L: o.l, C: o.c, h: o.h });
         }
-        const line = Color.parse(look.stroke);
+        const line = Color.parse((animated && s.getAttribute('stroke')) || look.stroke);
         if (line && line.a > 0) {
           const o = Color.rgbToOklch(line);
           strokes.push({ L: o.l, C: o.c });
+          if (animated) fills.push({ L: o.l, C: o.c, h: o.h }); // characters drawn with thick lines
         }
       }
       v = isMulticolorArtwork(fills) && !isBlackAndWhite(fills, strokes);
     }
-    bigArtworks.set(svg, v);
+    if (v || !animated) bigArtworks.set(svg, v);
     return v;
   }
 
@@ -588,13 +610,24 @@
     return big ? svg : null;
   }
 
-  function withoutBigArtworks(list, win) {
+  const cleanedArtworks = new WeakSet();
+
+  // `st`: parts themed while the drawing was still being built get their own colors back (4.110).
+  function withoutBigArtworks(list, win, st) {
     const memo = new Map();
-    return list.filter((el) => !insideBigArtwork(el, win, memo));
+    const rest = list.filter((el) => !insideBigArtwork(el, win, memo));
+    for (const [svg, big] of memo) {
+      if (!big || cleanedArtworks.has(svg)) continue;
+      cleanedArtworks.add(svg);
+      withPaused(() => {
+        for (const el of svg.getElementsByTagName('*')) if (st.written.has(el)) restoreOwn(st, el);
+      });
+    }
+    return rest;
   }
 
   function applyToElements(doc, win, elements, mapFn) {
-    elements = withoutBigArtworks(elements, win);
+    elements = withoutBigArtworks(elements, win, getState(doc));
     const map = mapFn || currentMapFn || Baseline.mapColor;
     const t0 = Date.now();
     const html = doc.documentElement;
@@ -743,7 +776,12 @@
       // CSS transitions (e.g. Bootstrap buttons) would make the computed color report our previous
       // *mapped* value right after removal, which then gets mapped again (colors drift on every
       // re-theme, task 4.12). Freeze transitions on these elements until our new values are in.
+      // Only color transitions stop: a slide that has just been told to move must still glide there
+      // (mailchimp.com carousel jumped to its last frame, 4.109). Reading the list here, before any
+      // write, also starts those movements with the page's own timing.
       const frozen = [];
+      const motion = new Map();
+      for (const el of elements) if (st.written.has(el)) motion.set(el, motionOnly(win.getComputedStyle(el).transitionProperty));
       for (const el of elements) {
         if (!st.written.has(el)) continue;
         restoreOwn(st, el);
@@ -751,7 +789,7 @@
           // Record the page's own style first, so a later revert never keeps our freeze. A recolored
           // background copy still in place is ours, not the page's: its saved style stays (4.87).
           if (!keepsOwnBg(el)) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
-          el.style.setProperty('transition-property', 'none', 'important');
+          el.style.setProperty('transition-property', motion.get(el), 'important');
           frozen.push(el);
         }
       }
@@ -1102,7 +1140,7 @@
             }
             writes.push(['color-scheme', 'dark']);
           }
-          if (writes.length) { jobs.push([el, writes, hasTransition(cs)]); jobOf.set(el, writes); }
+          if (writes.length) { jobs.push([el, writes, hasTransition(cs) ? motionOnly(cs.transitionProperty) : ""]); jobOf.set(el, writes); }
           if (STACK_BLENDS.has(cs.mixBlendMode) && el.parentElement && (el.textContent || '').trim()) stacks.push([el, cs.mixBlendMode]);
 
           // SVG elements have no ::before/::after boxes (4.104: duolingo's thousands of SVG nodes).
@@ -1238,7 +1276,7 @@
         // Pass 1 just computed its original (light) colors: with a transition, writing ours would
         // animate light -> dark in front of the reader (vuejs.org buttons). Freeze it like re-themes.
         if (animated && !el.style.getPropertyValue('transition-property')) {
-          el.style.setProperty('transition-property', 'none', 'important');
+          el.style.setProperty('transition-property', animated, 'important');
           frozen.push(el);
         }
         let w = st.written.get(el);
@@ -1968,7 +2006,7 @@
     }
     // Nodes of a huge drawing never reach a pass: thousands of them filled whole passes (4.104).
     const win = doc.defaultView;
-    return withShadows(doc, win ? withoutBigArtworks(out, win) : out);
+    return withShadows(doc, win ? withoutBigArtworks(out, win, getState(doc)) : out);
   }
 
   // Ancestor chain through shadow hosts, outermost first.
@@ -2164,6 +2202,17 @@
   /** Elements and roots still queued for the observer (0 when idle or not observing). */
   function pendingWork() {
     return active ? active.carry.length + active.roots.size : 0;
+  }
+
+  const COLOR_TRANSITION = /color$|shadow$|^--|^(background|background-image|border|border-(top|right|bottom|left|block|inline)|outline|fill|stroke|filter|text-decoration)$/;
+  const MOTION_PROPS = 'transform, translate, rotate, scale, opacity, visibility, left, top, right, bottom, width, height, min-width, max-width, ' +
+    'min-height, max-height, margin-left, margin-top, margin-right, margin-bottom, padding-left, padding-top, padding-right, padding-bottom, ' +
+    'flex-basis, flex-grow, grid-template-rows, grid-template-columns, row-gap, column-gap, clip-path, background-position-x, background-position-y, background-size, stroke-dashoffset';
+  /** Pure: a computed transition-property list without its color properties ('none' when nothing is left). */
+  function motionOnly(list) {
+    const props = String(list || '').split(',').map((p) => p.trim()).filter(Boolean);
+    if (props.includes('all')) return MOTION_PROPS;
+    return props.filter((p) => p !== 'none' && !COLOR_TRANSITION.test(p)).join(', ') || 'none';
   }
 
   const FREEZE_STYLE_ID = 'dark-passenger-freeze';
@@ -3789,7 +3838,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, hiderOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, hiderOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

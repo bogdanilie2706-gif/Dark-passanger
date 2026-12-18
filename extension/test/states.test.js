@@ -75,3 +75,11 @@ test('hiderOf: a picture hidden alone, with its slide, or not at all (4.112)', (
   const off = node(1, 'hidden', page);
   assert.equal(A.hiderOf(node(1, 'hidden', off), win), off);
 });
+
+test('motionOnly: a re-theme stops color fades, never movements (4.109)', () => {
+  assert.equal(A.motionOnly('transform, background-color, opacity'), 'transform, opacity');
+  assert.equal(A.motionOnly('color, box-shadow, fill, --brand'), 'none');
+  assert.equal(A.motionOnly('none'), 'none');
+  assert.match(A.motionOnly('all'), /transform.*opacity/);
+  assert.doesNotMatch(A.motionOnly('all'), /color|shadow|all/);
+});

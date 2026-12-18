@@ -179,7 +179,7 @@
   // 4.86: the first build can catch the page half laid out (mailchimp: 22 screens tall instead of
   // 9, extra light text rows), and that theme is cached for the site. The page height at learning
   // time is kept; if it moved a lot by the load event, the theme is learned once more.
-  const RELEARN_HEIGHT_CHANGE = 0.3;
+  const RELEARN_HEIGHT_CHANGE = 0.1; // 0.3 missed developer.mozilla.org: 12-25%, one of three themes at random (4.115)
   const RELEARN_DELAY_MS = 500;
   let learnedHeight = 0;
   let relearnWatched = false;

@@ -111,3 +111,23 @@ test('insideBigArtwork: nodes of a huge multicolor drawing are skipped; small, b
   for (const n of grow.nodes) n.closest = (sel) => (sel === 'svg' ? grow : null);
   assert.strictEqual(A.insideBigArtwork(grow.nodes[0], win), grow);
 });
+
+test('insideBigArtwork: a small animated drawing counts once its parts have colors (4.110)', () => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = { namespaceURI: NS, localName: 'svg', parentElement: null, nodes: [], lottie: true };
+  for (let i = 0; i < 120; i++) {
+    svg.nodes.push({ namespaceURI: NS, localName: 'path', own: null, parentElement: svg,
+      closest: (sel) => (sel === 'svg' ? svg : null), getAttribute: (a) => (a === 'fill' ? svg.nodes[i].own : null) });
+  }
+  svg.getElementsByTagName = () => svg.nodes;
+  svg.querySelectorAll = (sel) => (sel.startsWith('[fill]') ? svg.nodes.filter((n) => n.own) : svg.nodes);
+  svg.querySelector = () => (svg.lottie ? {} : null);
+  const win = { getComputedStyle: () => ({ fill: 'rgb(228, 228, 228)', stroke: 'none' }) }; // our color on it
+  const node = svg.nodes[0];
+  for (let i = 0; i < 20; i++) assert.strictEqual(A.insideBigArtwork(node, win), null, 'no part has a color yet');
+  svg.nodes.forEach((n, i) => { n.own = ['rgb(88,204,2)', 'rgb(255,150,0)', 'rgb(255,255,255)'][i % 3]; });
+  svg.lottie = false;
+  assert.strictEqual(A.insideBigArtwork(node, win), null, 'an ordinary small svg is judged part by part');
+  svg.lottie = true;
+  assert.strictEqual(A.insideBigArtwork(node, win), svg);
+});
