@@ -51,6 +51,8 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | Dark Reader comparison | `cd collector && node darkreader-pairs.js`, then `node eval/predict.js --pairs eval/data/darkreader-pairs.jsonl --out eval/data/predictions-dr.jsonl` and `eval/metrics.py --in … --append` |
 | Review report (sites, PDFs, speed, extension zip) in one command | `cd collector && node make-report.mjs` |
 | Colors of a button or link at rest and while hovered | `cd collector && node hover-check.mjs <url> --text "<label>"` |
+| Do slides and cards still move smoothly with the extension on? | `cd collector && node motion-check.mjs <url> --find "<text in the section>" [--hover "<selector>"] [--click "<selector>"]` |
+| When are the pictures loaded, extension off and on | `cd collector && node image-times.mjs <url>... [--runs 3]` |
 | "Force dark theme" on sites with their own dark theme | `cd collector && node force-check.mjs <url>...` (same look from a light and a dark browser preference) |
 | End-to-end check in Firefox | `cd collector && node ext-check.js <url>` |
 | Text contrast on the themed page (4.19) | `cd collector && node text-contrast.js <url> [--full]` |
