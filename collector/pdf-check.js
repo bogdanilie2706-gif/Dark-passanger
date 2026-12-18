@@ -21,6 +21,18 @@ const PDF_DIR = path.join(__dirname, 'out', 'pdfs');
 const OWNER_DIR = path.join(__dirname, '..', 'test_pages', 'pdfs');
 const DL_DIR = path.join(os.tmpdir(), 'dp-pdf-downloads');
 
+/** PDF pages shown in the report: the generated slides, one owner PDF, the public review set. */
+export async function reviewPdfList() {
+  const own = (await readdir(OWNER_DIR).catch(() => [])).filter((n) => n.toLowerCase().endsWith('.pdf')).sort();
+  const list = [
+    { id: 'slides-p2', file: 'slides.pdf', page: 2, label: 'Designed slides, page 2: light slide that now takes the navy of the deck (changed from the approved look)' },
+  ];
+  if (own[1]) list.push({ id: 'own02', file: 'owner/' + own[1], page: 1, label: `Your PDF: ${own[1].replace(/\.pdf$/i, '')} (page 1)` });
+  const review = JSON.parse(await readFile(path.join(__dirname, 'review-pdfs.json'), 'utf8')).pdfs;
+  for (const p of review) for (const pg of p.pages) list.push({ id: `${p.id}-p${pg}`, file: `review/${p.id}.pdf`, page: pg, label: `${p.label}, page ${pg} (${p.license})` });
+  return list;
+}
+
 function parseArgs(argv) {
   const o = { ext: path.join(__dirname, '..', 'extension'), out: path.join(__dirname, 'out', 'pdf-viewer') };
   for (let i = 0; i < argv.length; i++) {
@@ -211,14 +223,7 @@ async function main() {
     // Report shots (7.6, 0.4i): test PDFs and the owner's PDFs, original vs dark viewer.
     const reportShots = async () => {
       console.log('report shots');
-      // The generated slides and one owner PDF that are still under review, then the public ones (review-pdfs.json).
-      const own = (await readdir(OWNER_DIR).catch(() => [])).filter((n) => n.toLowerCase().endsWith('.pdf')).sort();
-      const list = [
-        { id: 'slides-p2', file: 'slides.pdf', page: 2, label: 'Designed slides, page 2: light slide that now takes the navy of the deck (changed from the approved look)' },
-      ];
-      if (own[1]) list.push({ id: 'own02', file: 'owner/' + own[1], page: 1, label: `Your PDF: ${own[1].replace(/\.pdf$/i, '')} (page 1)` });
-      const review = JSON.parse(await readFile(path.join(__dirname, 'review-pdfs.json'), 'utf8')).pdfs;
-      for (const p of review) for (const pg of p.pages) list.push({ id: `${p.id}-p${pg}`, file: `review/${p.id}.pdf`, page: pg, label: `${p.label}, page ${pg} (${p.license})` });
+      const list = await reviewPdfList();
       for (const it of list.filter((x) => !opts.only || opts.only.includes(x.id))) {
         const dir = path.join(opts.report, `pdf-${it.id}`);
         await rm(dir, { recursive: true, force: true });

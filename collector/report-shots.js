@@ -1,5 +1,5 @@
 // Screenshots for the morning report (Firefox only, 1280x800 viewport shots).
-// Usage: node report-shots.js [--only host,host] [--out out/report] [--sites other-sites.json] [--dp-only]
+// Usage: node report-shots.js [--only host,host] [--url exact-address] [--out out/report] [--sites other-sites.json] [--dp-only]
 // (--sites: same shape as report-sites.json, e.g. a quality-sweep batch; --dp-only: only the
 // extension shots, e.g. to redo them after a failed launch; meta.json then lists only dp.png)
 // Per site (out/report/<hostDir>/): light.png, dp.png (with the real extension, 2nd visit),
@@ -95,6 +95,7 @@ export function parseArgs(argv) {
   const o = { only: null, out: path.join(here, 'out', 'report'), sites: path.join(here, 'report-sites.json') };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--only') o.only = argv[++i].split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    else if (argv[i] === '--url') o.url = argv[++i];
     else if (argv[i] === '--out') o.out = path.resolve(argv[++i]);
     else if (argv[i] === '--sites') o.sites = path.resolve(argv[++i]);
     else if (argv[i] === '--dp-only') o.dpOnly = true;
@@ -116,7 +117,7 @@ async function shotsWithPlainBrowser(scheme, sites, run) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const cfg = JSON.parse(await readFile(opts.sites, 'utf8'));
-  let sites = selectSites(cfg, opts.only);
+  let sites = selectSites(cfg, opts.only).filter((s) => !opts.url || s.url === opts.url);
     for (const s of sites) {
     s.dir = path.join(opts.out, hostDir(s.url));
     s.meta = { url: s.url, label: s.label || '', host: s.host, group: s.group, applied: null, shots: [], failed: {}, at: new Date().toISOString() };

@@ -69,7 +69,7 @@
       "id": "www.duolingo.com",
       "type": "page",
       "url": "https://www.duolingo.com/",
-      "approved": "2026-12-13"
+      "approved": "2026-12-18"
     },
     {
       "id": "pdf-chart",
@@ -214,6 +214,30 @@
       "type": "pdf",
       "page": 1,
       "approved": "2026-12-15"
+    },
+    {
+      "id": "pdf-bob-deck-p2",
+      "type": "pdf",
+      "page": 2,
+      "approved": "2026-12-18"
+    },
+    {
+      "id": "pdf-bob-deck-p9",
+      "type": "pdf",
+      "page": 9,
+      "approved": "2026-12-18"
+    },
+    {
+      "id": "pdf-emotions-deck-p1",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-18"
+    },
+    {
+      "id": "pdf-own02",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-18"
     }
   ]
 }

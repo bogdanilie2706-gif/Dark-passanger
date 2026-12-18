@@ -37,8 +37,11 @@ test('speedSummary: off vs on per visit, red when on is clearly worse', async ()
   const sp = speedSummary(rows, u);
   assert.strictEqual(sp.visits.length, 1);
   const bad = Object.fromEntries(sp.visits[0].items.map((i) => [i.k.split(' ')[0], i.bad]));
-  assert.deepStrictEqual(bad, { Load: true, CPU: false, Scroll: true, Extension: false, 'First-screen': true });
-  assert.strictEqual(sp.visits[0].items[0].on, 6);
+  assert.deepStrictEqual(bad, { Load: false, Last: true, CPU: false, Scroll: true, Extension: false, 'First-screen': true });
+  assert.strictEqual(sp.visits[0].items[1].on, 6);
+  // The site itself keeps changing styles (stripe's carousel): not our delay.
+  const busy = speedSummary([{ ...rows[0], lastWrite: 21400 }, { ...rows[1], lastWrite: 21700 }], u);
+  assert.strictEqual(busy.visits[0].items[1].bad, false);
   assert.strictEqual(speedSummary(rows, 'https://other.test/'), null);
   assert.strictEqual(speedSummary(null, u), null);
 });

@@ -1,0 +1,171 @@
+// One command for the whole morning report (0.9): screenshots, PDF pages, speed numbers, baseline check, HTML, package.
+// Usage: node make-report.mjs [--date YYYY-MM-DD[x]] [--resume] [--only text,text] [--skip shots,pdf,perf,baseline,zip]
+// Sites: report-sites.json; PDFs: review-pdfs.json; approved (baseline) pages are left out. Every site runs in its own
+// process with a time limit and one retry, one at a time (the speed numbers need a quiet machine). Never stops on a
+// failed site: failures are listed. Output: reports/<date>/ (index.html + img/ to publish, summary.json, summary.txt).
+// --resume keeps the finished sites of an interrupted run. Exit code 0 unless the page itself could not be built.
+import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { baselineItems } from './approved.mjs';
+import { buildReport, collectSites, localDate, speedSummary } from './report.js';
+import { hostDir } from './render.js';
+import { reviewPdfList } from './pdf-check.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, '..');
+const WORK = path.join(here, 'out', 'report-run');
+const MIN = 60000;
+
+/** First free report name for a day: 2026-12-18, then 2026-12-18b, c, ... (old votes stay on the old name). */
+export function freeDate(day, taken) {
+  if (!taken.includes(day)) return day;
+  for (const c of 'bcdefghijklmnopqrstuvwxyz') if (!taken.includes(day + c)) return day + c;
+  throw new Error(`no free report name for ${day}`);
+}
+
+/** Did the screenshots of one site work? '' = yes, 'skip: ...' = don't retry, else the reason to retry. */
+export function shotsProblem(meta) {
+  if (!meta) return 'no result written';
+  if (meta.skipped) return `skip: ${meta.skipped}`;
+  const failed = Object.entries(meta.failed || {});
+  return failed.length ? failed.map(([f, r]) => `${f}: ${r}`).join('; ') : '';
+}
+
+/** At most 20 lines, each at most 200 characters. */
+export function summaryText(s) {
+  const cut = (l) => (l.length > 200 ? l.slice(0, 197) + '...' : l);
+  const some = (list, f, n) => [...list.slice(0, n).map(f), ...(list.length > n ? [`  ... and ${list.length - n} more`] : [])];
+  return [
+    `report ${s.date}: ${s.sites.ok} sites ok, ${s.sites.failed.length} failed; ${s.pdfs.ok} PDF pages ok, ${s.pdfs.failed.length} failed; ${s.minutes} min`,
+    ...some([...s.sites.failed, ...s.pdfs.failed], (f) => `  failed ${f.id}: ${f.reason}`, 4),
+    `baseline: ${s.baseline.problem || `${s.baseline.items} items, ${s.baseline.regressions.length} regression(s)`}`,
+    ...some(s.baseline.regressions, (r) => `  ${r.id}: ${r.reasons.join('; ')}`, 4),
+    `speed: ${s.speed.measured} sites measured, ${s.speed.flags.length} with red flags${s.speed.failed.length ? `, not measured: ${s.speed.failed.join(', ')}` : ''}`,
+    ...some(s.speed.flags, (f) => `  ${f.id}: ${f.what.join("; ")}`, 4),
+    `package: ${s.zip}`,
+    `publish: ${s.folder} (${s.files} files)`,
+  ].map(cut).join('\n');
+}
+
+// Runs a script; kills its whole process tree (browsers included) at the time limit.
+function run(cmd, args, { cwd = here, limit, log }) {
+  return new Promise((resolve) => {
+    const out = fs.openSync(log, 'a');
+    const child = spawn(cmd, args, { cwd, stdio: ['ignore', out, out], windowsHide: true });
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; killTree(child.pid); }, limit);
+    const end = (code) => { clearTimeout(timer); fs.closeSync(out); resolve({ code, timedOut }); };
+    child.once('error', () => end(-1));
+    child.once('exit', end);
+  });
+}
+function killTree(pid) {
+  if (process.platform === 'win32') { try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }); } catch {} }
+  else { try { process.kill(pid, 'SIGKILL'); } catch {} }
+}
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const node = process.execPath;
+
+async function main() {
+  const args = process.argv.slice(2);
+  const opt = (n) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : null; };
+  const resume = args.includes('--resume');
+  const skip = new Set((opt('skip') || '').split(',').filter(Boolean));
+  const only = opt('only') ? opt('only').split(',') : null;
+  const wanted = (id) => !only || only.some((o) => id.includes(o));
+  const reports = path.join(repo, 'reports');
+  fs.mkdirSync(reports, { recursive: true });
+  const prev = resume ? readJson(path.join(WORK, 'run.json')) : null;
+  const date = opt('date') || (prev && prev.date) || freeDate(localDate(), fs.readdirSync(reports));
+  if (!/^\d{4}-\d\d-\d\d[a-z]?$/.test(date)) throw new Error(`bad --date ${date}`);
+  if (!resume) fs.rmSync(WORK, { recursive: true, force: true });
+  const shots = path.join(WORK, 'shots'), perfDir = path.join(WORK, 'perf'), logs = path.join(WORK, 'logs');
+  for (const d of [shots, perfDir, logs]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(WORK, 'run.json'), JSON.stringify({ date }));
+  const t0 = Date.now();
+  const say = (m) => console.log(`[${Math.round((Date.now() - t0) / 1000)} s] ${m}`);
+  const approved = new Set(baselineItems().map((i) => i.id));
+  const cfg = readJson(path.join(here, 'report-sites.json'));
+  const sites = [...cfg.noDark, ...cfg.ownDark].map((s) => ({ ...s, id: hostDir(s.url) })).filter((s) => !approved.has(s.id) && wanted(s.id));
+  const pdfs = (await reviewPdfList()).map((p) => ({ ...p, short: p.id, id: `pdf-${p.id}` })).filter((p) => !approved.has(p.id) && wanted(p.id));
+  const S = { date, sites: { ok: 0, failed: [] }, pdfs: { ok: 0, failed: [] }, baseline: { items: 0, regressions: [] }, speed: { measured: 0, flags: [], failed: [] } };
+  say(`${sites.length} sites, ${pdfs.length} PDF pages -> reports/${date}`);
+
+  // One item, at most two tries. check() returns '' when fine.
+  const attempt = async (id, args, limit, check) => {
+    if (resume && !check()) return '';
+    let why = '';
+    for (let t = 1; t <= 2; t++) {
+      const r = await run(node, args, { limit, log: path.join(logs, `${id}.log`) });
+      why = check();
+      if (why && r.timedOut) why = `time limit (${limit / MIN} min): ${why}`;
+      if (!why || why.startsWith('skip:')) break;
+    }
+    say(`${id}: ${why || 'ok'}`);
+    return why;
+  };
+
+  if (!skip.has('shots')) for (const s of sites) {
+    const why = await attempt(s.id, ['report-shots.js', '--url', s.url, '--out', shots], 8 * MIN, () => shotsProblem(readJson(path.join(shots, s.id, 'meta.json'))));
+    if (why) S.sites.failed.push({ id: s.id, reason: why }); else S.sites.ok++;
+  }
+  if (!skip.has('pdf')) for (const p of pdfs) {
+    const dir = path.join(shots, p.id);
+    const why = await attempt(p.id, ['pdf-check.js', '--report-only', shots, '--only', p.short], 5 * MIN, () => (['meta.json', 'light.png', 'dp.png'].every((f) => fs.existsSync(path.join(dir, f))) ? '' : 'page not rendered'));
+    if (why) S.pdfs.failed.push({ id: p.id, reason: why }); else S.pdfs.ok++;
+  }
+  if (!skip.has('baseline')) {
+    const file = path.join(repo, 'eval', 'baseline', 'last.json'), from = new Date().toISOString();
+    const r = await run(node, ['baseline.js', 'check'], { limit: 40 * MIN, log: path.join(logs, 'baseline.log') });
+    const last = readJson(file);
+    if (!last || last.at < from) S.baseline.problem = `check did not finish (${r.timedOut ? 'time limit' : `exit ${r.code}`}), see ${path.join(logs, 'baseline.log')}`;
+    else {
+      S.baseline.items = last.results.length;
+      S.baseline.regressions = last.results.filter((x) => x.regression).map((x) => ({ id: x.id, reasons: x.reasons }));
+    }
+    say(`baseline: ${S.baseline.problem || `${S.baseline.regressions.length} regression(s)`}`);
+  }
+  // Speed last and alone: nothing else of ours runs meanwhile.
+  const perf = [];
+  if (!skip.has('perf')) for (const s of sites) {
+    if (shotsProblem(readJson(path.join(shots, s.id, 'meta.json'))).startsWith('skip:')) continue; // bot check: don't visit again
+    const file = path.join(perfDir, `${s.id}.json`);
+    const why = await attempt(`perf-${s.id}`, ['load-check.js', s.url, '--slow', '--json', file], 14 * MIN, () => { const rows = readJson(file); return rows && rows.length === 4 ? '' : `${rows ? rows.length : 0} of 4 measurements`; });
+    const rows = readJson(file);
+    if (rows) perf.push(...rows);
+    if (why) S.speed.failed.push(s.id);
+    const sp = speedSummary(rows, s.url);
+    if (!sp) continue;
+    S.speed.measured++;
+    const what = sp.visits.flatMap((v) => v.items.filter((i) => i.bad).map((i) => `${v.visit}: ${i.k.replace(/ \(.*/, '')} ${i.off ?? '-'} -> ${i.on}`));
+    if (what.length) S.speed.flags.push({ id: s.id, what });
+  }
+  if (perf.length) fs.writeFileSync(path.join(WORK, 'perf.json'), JSON.stringify(perf, null, 1));
+
+  const destDir = path.join(reports, date);
+  fs.mkdirSync(destDir, { recursive: true });
+  const { files } = buildReport({ date, groups: collectSites(shots, approved), outDir: shots, destDir, perf });
+  S.folder = destDir;
+  S.files = files.length;
+
+  S.zip = 'skipped';
+  if (!skip.has('zip')) {
+    const ext = path.join(repo, 'extension'), log = path.join(logs, 'zip.log');
+    if (!fs.existsSync(path.join(ext, 'pdf', 'vendor', 'pdf.min.mjs'))) await run(node, ['scripts/vendor-pdfjs.mjs'], { cwd: ext, limit: 2 * MIN, log });
+    const version = readJson(path.join(ext, 'manifest.json')).version;
+    const zip = path.join(repo, 'release', `dark_passenger-${version}.zip`);
+    const before = Date.now();
+    await run(node, [path.join(ext, 'node_modules', 'web-ext', 'bin', 'web-ext.js'), 'build', '--artifacts-dir', path.join('..', 'release'), '--overwrite-dest'], { cwd: ext, limit: 5 * MIN, log });
+    S.zip = fs.existsSync(zip) && fs.statSync(zip).mtimeMs >= before - 2000 ? `${zip} (${Math.round(fs.statSync(zip).size / 1024)} KB)` : `BUILD FAILED, see ${log}`;
+  }
+  S.minutes = Math.round((Date.now() - t0) / MIN);
+  fs.writeFileSync(path.join(destDir, 'summary.json'), JSON.stringify(S, null, 1));
+  fs.writeFileSync(path.join(destDir, 'summary.txt'), summaryText(S) + '\n');
+  console.log(summaryText(S));
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => { console.error(`make-report failed: ${e.stack}`); process.exitCode = 1; });
+}

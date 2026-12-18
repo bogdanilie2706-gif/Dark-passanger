@@ -192,7 +192,7 @@ async function main() {
     console.log(url);
     const runs = [];
     for (const mode of o.mode === 'both' ? ['off', 'on'] : [o.mode]) {
-      const visits = mode === 'off' ? ['first'] : o.visit === 'both' ? ['first', 'cached'] : [o.visit];
+      const visits = o.visit === 'both' ? ['first', 'cached'] : [o.visit];
       for (const visit of visits) runs.push([mode, visit]);
     }
     for (const [mode, visit] of runs) {
