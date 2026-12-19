@@ -33,7 +33,8 @@ function makeRoot(host) {
 
 function makeEl(name, root, props = {}) {
   const el = {
-    localName: name, nodeType: 1, isConnected: true, namespaceURI: null, textContent: '',
+    localName: name,
+    childNodes: [], nodeType: 1, isConnected: true, namespaceURI: null, textContent: '',
     children: [], attrs: new Map(), dataset: {}, style: makeStyle(), parentElement: null, shadowRoot: null,
     props,
     closest: () => null,

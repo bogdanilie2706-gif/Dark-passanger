@@ -1112,7 +1112,7 @@
           // stays as it is, so the designer's color still fits it; mapping it would only dim it.
           // Wrappers keep it too, or their mapped color would be inherited (sweep 4.57).
           const tc0 = keepsTextOverMedia(Color.parse(colorCss)) ? Color.parse(colorCss) : null;
-          if ((tc0 && overMedia(el)) || (onOpaqueMedia(el) && hasOwnText(el))) {
+          if ((tc0 && overMedia(el)) || (hasOwnText(el) && onOpaqueMedia(el))) { // text first: the photo check reads the layout (4.104)
             // Written out, so a remapped wrapper's color is not inherited instead.
             writes.push(['color', colorCss]);
           } else addText('color', colorCss);
