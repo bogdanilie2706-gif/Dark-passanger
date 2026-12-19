@@ -373,3 +373,12 @@ test('ensureContrast: the walk up reaches pure white before flipping to dark tex
   const v = T.ensureContrast([255, 255, 255], { r: 5, g: 149, b: 98 });
   assert.ok(v[0] < 60, String(v));
 });
+
+test('sameLook: small shade moves are the same look, a visible move or a new color is not (4.115)', () => {
+  const a = { 'text|35,30,21,1': [212, 206, 197], 'bg|255,255,255,1': [20, 20, 20] };
+  assert.strictEqual(T.sameLook(a, { ...a, 'text|35,30,21,1': [204, 198, 190] }), true);
+  assert.strictEqual(T.sameLook(a, { 'bg|255,255,255,1': [20, 20, 20] }), true); // a color that is gone
+  assert.strictEqual(T.sameLook(a, { ...a, 'text|35,30,21,1': [188, 183, 176] }), false);
+  assert.strictEqual(T.sameLook(a, { ...a, 'bg|240,240,240,1': [30, 30, 30] }), false);
+  assert.strictEqual(T.sameLook(null, a), false);
+});

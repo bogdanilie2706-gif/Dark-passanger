@@ -154,3 +154,20 @@ test('pseudo-element gradients: fade to white maps to a fade to dark, keeping al
   assert.ok(Number(m[4]) < 100 && Number(m[1]) < 100, 'both stops are dark');
   assert.ok(styles);
 });
+
+test('withOriginalLook: the page shows its own styles during the read, then our theme is back unchanged', () => {
+  const { doc, win, html, body, host, sr, inner } = shadowPage();
+  // The fake style object and the style attribute are separate here: mirror what we wrote.
+  A.applyToElements(doc, win, A.withShadows(doc, [html, body, host]));
+  inner.setAttribute('style', 'background-color: rgb(20, 20, 20) !important');
+  const id = inner.getAttribute('data-dp-id');
+  const seen = A.withOriginalLook(doc, () => [inner.hasAttribute('style'), sr.styleEl.media, html.hasAttribute('data-dp-applied')]);
+  assert.deepStrictEqual(seen, [false, 'not all', false]);
+  assert.strictEqual(inner.getAttribute('style'), 'background-color: rgb(20, 20, 20) !important');
+  assert.strictEqual(inner.getAttribute('data-dp-id'), id);
+  assert.strictEqual(sr.styleEl.media, '');
+  assert.ok(html.hasAttribute('data-dp-applied'));
+  // Ours again also when the read fails.
+  assert.throws(() => A.withOriginalLook(doc, () => { throw new Error('read failed'); }), /read failed/);
+  assert.ok(inner.hasAttribute('style') && html.hasAttribute('data-dp-applied'));
+});

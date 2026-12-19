@@ -574,6 +574,20 @@
     return M.oklabToRgb([Math.max(0, Math.min(1, out[0] + 0.3 * (lab[0] - best.lab[0]))), out[1], out[2]]);
   }
 
+  /**
+   * Pure: would a page themed with mapping `a` look the same with `b`? Every color of b is in a and
+   * moved by less than anyone notices. A theme learned again is then only saved, not applied (4.115).
+   */
+  const SAME_LOOK = 0.03; // OKLab distance
+  function sameLook(a, b) {
+    if (!a || !b) return false;
+    return Object.keys(b).every((k) => {
+      if (!a[k]) return false;
+      const x = M.rgbToOklab(a[k]), y = M.rgbToOklab(b[k]);
+      return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) <= SAME_LOOK;
+    });
+  }
+
   function mapFnFromMapping(mapping, fallback) {
     let bgIndex = null;
     return function (role, rgba, ctx) {
@@ -640,7 +654,7 @@
     };
   }
 
-  const api = { BODY_CONTRAST, textTarget, isAccentText, darkenAccentText, accentTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, siteTint, siteNearBlack, siteNearBlackBg, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
+  const api = { BODY_CONTRAST, textTarget, isAccentText, darkenAccentText, accentTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, siteTint, siteNearBlack, siteNearBlackBg, sameLook, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
   if (inNode) module.exports = api;
   else root.DPTheme = api;
 })(typeof self !== 'undefined' ? self : this);

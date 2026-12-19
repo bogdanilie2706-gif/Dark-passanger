@@ -178,8 +178,9 @@
   // background page for a mapping, store it and re-apply with the learned colors.
   // 4.86: the first build can catch the page half laid out (mailchimp: 22 screens tall instead of
   // 9, extra light text rows), and that theme is cached for the site. The page height at learning
-  // time is kept; if it moved a lot by the load event, the theme is learned once more.
-  const RELEARN_HEIGHT_CHANGE = 0.1; // 0.3 missed developer.mozilla.org: 12-25%, one of three themes at random (4.115)
+  // time is kept; if it moved by the load event, the theme is learned once more. The new one is always
+  // saved, so later visits get the same theme every time; this page only changes if one would see it.
+  const RELEARN_HEIGHT_CHANGE = 0.02; // 0.1 missed mailchimp.com's late footer layout: 7%, one of two themes at random (4.115)
   const RELEARN_DELAY_MS = 500;
   let learnedHeight = 0;
   let relearnWatched = false;
@@ -202,25 +203,17 @@
     const themed = DPApply.isObserving() || document.documentElement.hasAttribute('data-dp-applied');
     DPApply.withoutTransitions(document, window, () => {
       try {
-        DPApply.stopObserver();
-        if (themed) DPApply.revertBaseline(document);
-        const early = document.getElementById(STYLE_ID);
-        const prev = early ? early.media : '';
-        if (early) early.media = 'not all';
-        try {
+        DPApply.withOriginalLook(document, () => {
           rows = DPTheme.collectRows(document, window);
           learnedHeight = document.documentElement.scrollHeight;
-        } finally {
-          if (early) early.media = prev;
-        }
+        });
       } catch (e) {
         rows = [];
       }
-      if (themed) runBaseline();
     });
     if (!rows.length) {
       building = false;
-      runBaseline();
+      if (!themed) runBaseline();
       return;
     }
     browser.runtime.sendMessage({ type: 'dp-build-mapping', rows }).then(async (res) => {
@@ -228,9 +221,11 @@
         if (themeEnabled() && !DPApply.isObserving()) runBaseline();
         return;
       }
+      const same = again && !!lastEntry && DPTheme.sameLook(lastEntry.mapping, res.mapping);
       const { entry, next } = await DPStorage.updateSite(area, host, Date.now(),
         (e) => ({ ...e, mapping: res.mapping, modelVersion: res.version }));
       if (DPStorage.skipsTheme(entry) || !themeEnabled()) return;
+      if (same && DPApply.isObserving()) return; // keeps the colors already on the page
       useEntry(next);
       if (!again) watchRelearn();
       if (untouched() && themeInBatches()) return;

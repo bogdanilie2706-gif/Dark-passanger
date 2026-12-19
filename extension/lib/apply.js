@@ -1414,6 +1414,44 @@
     for (const a of ['data-dp-id', 'data-dp-hold', KEEP_ATTR]) for (const el of Array.from(root.querySelectorAll(`[${a}]`))) el.removeAttribute(a);
   }
 
+  /**
+   * Run fn (synchronous, read only) while the page shows its own look, then put our theme back exactly
+   * as it was. Learning a theme again used to revert and re-theme the whole page just to read it (4.111).
+   */
+  function withOriginalLook(doc, fn) {
+    return withPaused(() => {
+      const st = states.get(doc);
+      const html = doc.documentElement;
+      const styles = []; // [element, its style attribute with our colors]
+      const sheets = []; // [our style element, its media]
+      const label = html.getAttribute('data-dp-applied');
+      for (const root of [doc, ...(st ? st.shadowRoots : [])]) {
+        for (const id of [PSEUDO_STYLE_ID, STATE_STYLE_ID, EARLY_STYLE_ID]) {
+          const el = root.getElementById(id);
+          if (el) sheets.push([el, el.media]);
+        }
+        for (const el of root.querySelectorAll('[data-dp-orig-style]')) styles.push([el, el.getAttribute('style')]);
+      }
+      try {
+        for (const [el] of sheets) el.media = 'not all';
+        for (const [el] of styles) {
+          const orig = el.dataset[ATTR];
+          if (orig === NONE) el.removeAttribute('style');
+          else el.setAttribute('style', orig);
+        }
+        if (label !== null) html.removeAttribute('data-dp-applied'); // the map filter
+        return fn();
+      } finally {
+        for (const [el, css] of styles) {
+          if (css === null) el.removeAttribute('style');
+          else el.setAttribute('style', css);
+        }
+        if (label !== null) html.setAttribute('data-dp-applied', label);
+        for (const [el, media] of sheets) el.media = media || '';
+      }
+    });
+  }
+
   function revertBaseline(doc) {
     stopObserver();
     const st = states.get(doc);
@@ -3892,7 +3930,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
