@@ -1934,6 +1934,25 @@
   const UA_COLOR_TAGS = new Set(['a', 'area', 'button', 'input', 'select', 'textarea', 'option', 'optgroup', 'mark', 'legend', 'font', 'basefont', 'table', 'dialog', 'meter', 'progress', 'hr', 'img', 'svg', 'math', 'iframe', 'video', 'canvas', 'summary', 'details', 'fieldset', 'html', 'body']);
   const STATE_CLASS = /:(hover|focus|focus-visible|focus-within|active|visited|link|any-link|target|target-within|checked|disabled|enabled|invalid|valid|in-range|out-of-range|required|optional|placeholder-shown|open|closed|popover-open|modal|indeterminate|default|read-only|read-write|user-invalid|user-valid|autofill|-webkit-autofill|playing|paused|fullscreen|defined|current|past|future)\b/g;
   const STATE_AFTER_BOUNDARY = new RegExp('(^|[\\s>+~(,])' + STATE_CLASS.source, 'g');
+  /**
+   * The selector without its :has(...) parts: matches everything the full one can match, whatever the
+   * descendants are now. '' when that can't be said (inside :not() less would match, or bad brackets).
+   */
+  function withoutHas(sel) {
+    let out = sel;
+    for (let m; (m = /:has\(/i.exec(out)); ) {
+      let depth = 0, end = -1;
+      for (let i = m.index + 4; i < out.length && end < 0; i++) {
+        if (out[i] === '\\') i++;
+        else if (out[i] === '(') depth++;
+        else if (out[i] === ')' && --depth === 0) end = i;
+      }
+      const before = out.slice(0, m.index);
+      if (end < 0 || /:not\(/i.test(before)) return '';
+      out = before + (/(^|[\s>+~(,])$/.test(before) ? '*' : '') + out.slice(end + 1);
+    }
+    return out;
+  }
   /** { keys: Map(subject key -> selectors), anySels } of the rules that set color; null when a sheet can't be read. */
   function colorRuleIndex(sheets) {
     const keys = new Map();
@@ -1952,9 +1971,12 @@
           let hit = false;
           for (let i = 0; i < r.style.length && !hit; i++) hit = COLOR_RULE_PROP.test(r.style[i]);
           if (hit) {
-            for (const sel of splitTop(selText, (ch) => ch === ',')) {
-              if (/::|:(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b/i.test(sel)) continue; // colors a pseudo-element, not the element
-              if (/:has\(/i.test(sel)) { anySels.push('*'); continue; } // depends on descendants: always may match
+            for (const full of splitTop(selText, (ch) => ch === ',')) {
+              if (/::|:(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b/i.test(full)) continue; // colors a pseudo-element, not the element
+              // :has() depends on descendants: match as if it held. One such rule used to count as
+              // "any element" and switched the whole index off (ikea.com, mailchimp.com, 4.104).
+              const sel = withoutHas(full);
+              if (!sel) { anySels.push('*'); continue; }
               // State pseudo-classes come and go without a re-read: match as if they held.
               // '.x :hover' -> '.x *', 'a:hover' -> 'a'.
               let base = sel.replace(STATE_AFTER_BOUNDARY, '$1*').replace(STATE_CLASS, '').trim();
@@ -4027,7 +4049,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

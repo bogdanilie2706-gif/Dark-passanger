@@ -165,3 +165,21 @@ test('colorRuleIndex / colorOnlyInherited: elements no color rule can reach only
   assert.strictEqual(A.colorOnlyInherited(idx, el('span', [], () => false, { style: { getPropertyValue: (p) => (p === 'color' ? 'red' : '') } })), false);
   assert.strictEqual(A.colorOnlyInherited(null, el('span', [], () => false)), false);
 });
+
+test('withoutHas: the selector that matches whatever the descendants are (4.104, ikea.com)', () => {
+  assert.strictEqual(A.withoutHas('.a .b'), '.a .b');
+  assert.strictEqual(A.withoutHas('.dots:has(.btn:focus-visible)'), '.dots');
+  assert.strictEqual(A.withoutHas('.box:has(+ .overlay:not(.x)) .wrap'), '.box .wrap');
+  assert.strictEqual(A.withoutHas('select:has(option[value=""]:checked):has(a) b'), 'select b');
+  assert.strictEqual(A.withoutHas('div > :has(img)'), 'div > *');
+  assert.strictEqual(A.withoutHas(':is(:has(a), .c) p'), ':is(*, .c) p');
+  assert.strictEqual(A.withoutHas('.a:not(:has(b))'), '', 'fewer conditions inside :not() match less');
+  assert.strictEqual(A.withoutHas('.a:has(b'), '');
+});
+
+test('colorRuleIndex: a :has() rule reaches its own subject only, not every element (4.104)', () => {
+  const idx = A.colorRuleIndex([{ cssRules: [rule('.label:has(input:disabled):hover', 'color'), rule('.card:has(img) .title', 'color')] }]);
+  assert.deepStrictEqual(idx.anySels, []);
+  assert.deepStrictEqual([...idx.keys], [['c:label', ['.label']], ['c:title', ['.card .title']]]);
+  assert.deepStrictEqual(A.colorRuleIndex([{ cssRules: [rule('p:not(:has(a))', 'color')] }]).anySels, ['*']);
+});
