@@ -55,3 +55,14 @@ test('border is darker than text and lighter than bg floor', () => {
   const l = C.rgbToOklch(m).l;
   assert.ok(l > B.BG_L_MIN && l < 0.5, String(l));
 });
+
+test('clearCanvasScheme: a see-through frame keeps the scheme of the frame element, a painted one is ours (4.125)', () => {
+  const { clearCanvasScheme } = require('../lib/apply.js');
+  const win = (dark) => ({ matchMedia: () => ({ matches: dark }) });
+  const none = { r: 0, g: 0, b: 0, a: 0 }, white = { r: 255, g: 255, b: 255, a: 1 };
+  assert.strictEqual(clearCanvasScheme(win(true), none, none, 'none'), 'dark');
+  assert.strictEqual(clearCanvasScheme(win(false), none, null, 'none'), 'light');
+  assert.strictEqual(clearCanvasScheme(win(true), white, none, 'none'), '');
+  assert.strictEqual(clearCanvasScheme(win(true), none, white, 'none'), '');
+  assert.strictEqual(clearCanvasScheme(win(true), none, none, 'url(a.png)'), '');
+});

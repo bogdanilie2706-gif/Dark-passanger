@@ -66,6 +66,8 @@
         iconSeen: new WeakSet(),
         origBg: new WeakMap(), // element -> original opaque background luminance, or null
         origBgCss: new WeakMap(), // element -> original computed background-color (4.19 highlights)
+        seeThrough: false, // a frame inside a page we themed: a canvas the site left see-through stays so (4.125)
+        canvasClear: '', // the color-scheme html got to keep it see-through ('' = we paint the canvas)
         origCanvas: null, // original canvas luminance (html transparent), read before our early style
         shadowRoots: new Set(), // open shadow roots found so far (their content is themed too)
         textColor: new WeakMap(), // element -> original computed text color (to see what children inherit)
@@ -461,6 +463,26 @@
   }
 
   // Our early style forces html background and color-scheme; read html's original values with it off.
+  /**
+   * A dialog laid over the whole page in a frame (cookie consent on w3schools.com, livescience.com) leaves its canvas
+   * see-through. The browser keeps it so only when the frame's root has the color-scheme of the <iframe> around it,
+   * which is what prefers-color-scheme says inside the frame. Returns that scheme, '' when the canvas has a color.
+   */
+  function clearCanvasScheme(win, htmlBg, bodyBg, image) {
+    const clear = (c) => !c || c.a === 0;
+    if (!clear(htmlBg) || !clear(bodyBg) || (image && image !== 'none')) return '';
+    return win.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+
+  /** The page around this frame is themed by us: a see-through canvas may stay see-through (4.125). */
+  function keepCanvasClear(doc) {
+    const st = getState(doc);
+    if (st.seeThrough || !active || active.doc !== doc) return;
+    st.seeThrough = true;
+    active.roots.add(doc.documentElement);
+    scheduleFlush();
+  }
+
   function readHtmlOriginal(doc, win) {
     const html = doc.documentElement;
     const early = doc.getElementById(EARLY_STYLE_ID);
@@ -1026,7 +1048,7 @@
               // show (worldbank.org hero, 4.88). html gets the mapped color (below); body stays
               // see-through, as on the light page.
               const h = el === body && bg.a >= 0.99 ? Color.parse(st.origBgCss.get(html) || readHtmlOriginal(doc, win).bgCss) : null;
-              writes.push(['background-color', h && h.a === 0 ? 'transparent' : m.css]);
+              writes.push(['background-color', h && h.a === 0 && !st.canvasClear ? 'transparent' : m.css]);
             }
             const mp = Color.parse(m.css);
             if (mp && mp.a > 0.5 && !iconBar) bgEff = mp;
@@ -1243,13 +1265,16 @@
             // Canvas background: html's own color is mapped above; when html is
             // transparent, paint it with the mapped body bg (or the white-page default)
             // so the canvas never stays white even if body propagation misbehaves.
-            if ((!bg || bg.a === 0) && !bgWritten) {
+            st.canvasClear = st.seeThrough && !bgWritten ? clearCanvasScheme(win, bg, body ? Color.parse(st.origBgCss.get(body) || win.getComputedStyle(body).backgroundColor) : null, cs.backgroundImage) : '';
+            if (st.canvasClear) writes.push(['background-color', 'transparent']);
+            else if ((!bg || bg.a === 0) && !bgWritten) {
               const bb = body ? Color.parse(win.getComputedStyle(body).backgroundColor) : null;
               const m = bb && bb.a > 0 ? map('bg', bb, {}) : defaultBg;
               writes.push(['background-color', Color.toCss({ r: m.r, g: m.g, b: m.b, a: 1 })]);
             }
-            writes.push(['color-scheme', 'dark']);
+            writes.push(['color-scheme', st.canvasClear || 'dark']);
           }
+          if (el === body && st.canvasClear === 'light') writes.push(['color-scheme', 'dark']); // fields and scrollbars
           if (writes.length) { jobs.push([el, writes, hasTransition(cs) ? motionOnly(cs.transitionProperty) : ""]); jobOf.set(el, writes); }
           if (STACK_BLENDS.has(cs.mixBlendMode) && el.parentElement && (el.textContent || '').trim()) stacks.push([el, cs.mixBlendMode]);
 
@@ -4229,7 +4254,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, visibleFirst, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, visibleFirst, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

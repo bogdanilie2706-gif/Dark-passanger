@@ -428,16 +428,34 @@
     const root = document.documentElement;
     const dark = window.matchMedia('(prefers-color-scheme: dark)');
     const clear = (el) => /^(transparent|rgba\(.*, 0\))$/.test(getComputedStyle(el).backgroundColor);
-    if (!root || !document.body || root.hasAttribute('data-dp-applied') || !dark.matches) return;
+    if (!root || !document.body) return;
+    const cover = [window.innerWidth, window.innerHeight];
+    if (root.hasAttribute('data-dp-applied')) {
+      // Themed frame laid over the whole window (cookie consent): it must not hide the page behind it (4.125).
+      // Widgets inside the page (khanacademy.org's donate form) keep the dark surface their texts were themed for.
+      if (window.parent === window.top && (await browser.runtime.sendMessage({ type: 'dp-page-themed', cover }))) DPApply.keepCanvasClear(document);
+      return;
+    }
+    if (!dark.matches) return;
     if (getComputedStyle(root).colorScheme !== 'normal' || !clear(root) || !clear(document.body)) return;
-    if (!DPDetect.hasDarkSchemeSupport(document).supported) return;
-    if (!(await browser.runtime.sendMessage({ type: 'dp-page-themed' }))) return;
-    root.style.setProperty('color-scheme', 'dark', 'important');
-    dark.addEventListener('change', () => root.style.removeProperty('color-scheme'), { once: true });
+    const ownDark = DPDetect.hasDarkSchemeSupport(document).supported;
+    if (!(await browser.runtime.sendMessage({ type: 'dp-page-themed', cover: ownDark ? null : cover })) || root.hasAttribute('data-dp-applied')) return;
+    const set = [];
+    const put = (el, prop, val) => { if (!el.style.getPropertyValue(prop)) { el.style.setProperty(prop, val, 'important'); set.push([el, prop]); } };
+    // A light frame we left alone (sciencenews.org's consent dialog) keeps its light look: only its root,
+    // which decides the canvas, says 'dark'; default text color and fields stay as they were (4.125).
+    if (!ownDark) {
+      put(root, 'color', getComputedStyle(root).color);
+      put(document.body, 'color-scheme', 'light');
+    }
+    put(root, 'color-scheme', 'dark');
+    dark.addEventListener('change', () => { for (const [el, prop] of set) el.style.removeProperty(prop); }, { once: true });
   }
+  // `cover`: [width, height] of a frame that asks whether it lies over the whole window (scrollbar aside).
+  const coversWindow = (c) => !c || (c[0] >= window.innerWidth * 0.95 && c[1] >= window.innerHeight * 0.95);
   if (isTop) {
     browser.runtime.onMessage.addListener((msg) => (msg && msg.type === 'dp-page-themed'
-      ? Promise.resolve(document.documentElement.hasAttribute('data-dp-applied')) : undefined));
+      ? Promise.resolve(document.documentElement.hasAttribute('data-dp-applied') && coversWindow(msg.cover)) : undefined));
   } else {
     // Such popups fill in after load: look again a little later.
     const look = () => matchEmbedderScheme().catch(() => {});

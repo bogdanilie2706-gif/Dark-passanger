@@ -126,7 +126,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
   }
   // A frame asks whether the page around it is themed (4.71).
   if (msg.type === 'dp-page-themed' && sender.tab) {
-    return browser.tabs.sendMessage(sender.tab.id, { type: 'dp-page-themed' }, { frameId: 0 }).then(Boolean, () => false);
+    return browser.tabs.sendMessage(sender.tab.id, { type: 'dp-page-themed', cover: msg.cover }, { frameId: 0 }).then(Boolean, () => false);
   }
   if (msg.type === 'dp-model-version') {
     return loadModel().then((m) => ({ version: m.version }));
