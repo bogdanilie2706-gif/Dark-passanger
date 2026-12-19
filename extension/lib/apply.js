@@ -881,6 +881,7 @@
           let iconBar = false; // this box is a stroke of an icon: not a surface for what is in it (4.92)
 
           const bg = Color.parse(bgCss);
+          let pseudoFace = null; // the solid ::before/::after under the label of a button with no color of its own
           let faceOf = null; // the box that paints this button, when it is not its own background
           if (el !== html && el !== body && vw && vh) {
             // The button color may be painted by a ::before/::after under the label (duolingo, 4.54).
@@ -890,7 +891,8 @@
                 const ps = win.getComputedStyle(el, pseudo);
                 const pb = ps.content && ps.content !== 'none' && ps.content !== 'normal' &&
                   pseudoPaintsButton(ps, el.getBoundingClientRect()) ? Color.parse(ps.backgroundColor) : null;
-                if (pb && pb.a > 0) { ctaBg = pb; break; }
+                if (pb && pb.a > 0 && !ctaBg) ctaBg = pb;
+                if (pb && pb.a === 1) pseudoFace = { bg: pb, css: ps.backgroundColor }; // ::after is drawn over ::before
               }
             }
             // ... or by an empty box under the label (sanity.io, 4.113).
@@ -1053,6 +1055,11 @@
                 }
               }
             }
+          }
+          // 4.119: tensorflow.org's white button in an orange band: the label sits on the pseudo, not on the band.
+          if (pseudoFace) {
+            const m = liftIfButton(el, pseudoFace.bg, pseudoFace.css, mapCached('bg', pseudoFace.css, pseudoFace.bg, null), cs.color);
+            bgEff = Color.parse(m.css) || bgEff;
           }
           st.effBg.set(el, bgEff);
 
@@ -3518,6 +3525,7 @@
   // all opaque, very light and flat -> the picture is dropped and the dark page shows through.
   const TEXTURE_MIN_BOX = 120;
   const TEXTURE_SAMPLE = 24;
+  const TEXTURE_EDGE = 12; // px
   const TEXTURE_MEAN_L = 0.88; // OKLab L
   const TEXTURE_SPREAD = 0.08; // mean - 5th percentile
   const bgTextureDone = new WeakMap(); // el -> 'pending' | false | true (drop)
@@ -3538,6 +3546,12 @@
     ls.sort((a, b) => a - b);
     return mean - ls[Math.floor(n * 0.05)] <= TEXTURE_SPREAD;
   }
+  /** Pure: the inner part of a sprite crop: rounded corners and shadows at its edges don't count. */
+  function textureCrop(c) {
+    if (!c) return null;
+    const d = Math.min(TEXTURE_EDGE, c.w / 4, c.h / 4);
+    return { x: c.x + d, y: c.y + d, w: c.w - 2 * d, h: c.h - 2 * d };
+  }
   function queueBgTexture(doc, el, cs) {
     const url = bgLogoUrl({ backgroundImage: cs.backgroundImage, backgroundRepeat: 'no-repeat' });
     let abs;
@@ -3547,6 +3561,8 @@
       return;
     }
     bgTextureDone.set(el, 'pending');
+    // A sprite sheet at its own size shows one part of it (itu.int's white card, 4.103).
+    const crop = /no-repeat/.test(cs.backgroundRepeat) ? textureCrop(spriteCrop(cs.backgroundPosition, cs.backgroundSize, el.offsetWidth, el.offsetHeight)) : null;
     loadReadable(doc, abs.href).then((src) => {
       let drop = false;
       try {
@@ -3555,7 +3571,11 @@
           c.width = TEXTURE_SAMPLE;
           c.height = TEXTURE_SAMPLE;
           const ctx = c.getContext('2d', { willReadFrequently: true });
-          ctx.drawImage(src, 0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE);
+          const sw = src.naturalWidth || src.width;
+          const sh = src.naturalHeight || src.height;
+          const part = crop && (sw > crop.w * 1.02 || sh > crop.h * 1.02);
+          if (part) ctx.drawImage(src, crop.x, crop.y, crop.w, crop.h, 0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE);
+          else ctx.drawImage(src, 0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE);
           drop = isLightTexturePixels(ctx.getImageData(0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE).data);
         }
       } catch (e) { drop = false; }
@@ -3943,7 +3963,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

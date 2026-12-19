@@ -65,3 +65,10 @@ test('a mid-tone photo is not a light texture', () => {
 test('a see-through picture is not a texture', () => {
   assert.strictEqual(isLightTexturePixels(px(576, () => [250, 250, 250, 120])), false);
 });
+
+test('textureCrop: the shown part of a sprite without its edges (4.103, itu.int)', () => {
+  const { textureCrop } = require('../lib/apply.js');
+  assert.deepStrictEqual(textureCrop({ x: 0, y: 0, w: 940, h: 370 }), { x: 12, y: 12, w: 916, h: 346 });
+  assert.deepStrictEqual(textureCrop({ x: 10, y: 5, w: 40, h: 20 }), { x: 15, y: 10, w: 30, h: 10 });
+  assert.strictEqual(textureCrop(null), null);
+});
