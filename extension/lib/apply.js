@@ -119,7 +119,7 @@
   // ---- animations (4.80) ----
   // Inline properties that move or fade an element without changing any color we read. Scripts write
   // them on every frame (stripe.com's logo carousel: transform on a <ul> with 175 descendants).
-  const MOTION_DECL = /(^|;)\s*(?:-webkit-|-moz-)?(?:transform(?:-[a-z]+)?|translate|rotate|scale|perspective(?:-origin)?|opacity|top|right|bottom|left|inset(?:-[a-z-]+)?|will-change|offset(?:-[a-z]+)?|clip-path|background-position(?:-[xy])?|stroke-dash(?:offset|array)|transition(?:-[a-z]+)?|animation(?:-[a-z-]+)?|z-index|cursor|pointer-events|user-select)\s*:[^;]*(?=;|$)/gi;
+  const MOTION_DECL = /(^|;)\s*(?:-webkit-|-moz-)?(?:transform(?:-[a-z]+)?|translate|rotate|scale|perspective(?:-origin)?|opacity|top|right|bottom|left|inset(?:-[a-z-]+)?|will-change|offset(?:-[a-z]+)?|clip-path|background-position(?:-[xy])?|stroke-dash(?:offset|array)|transition(?:-[a-z]+)?|animation(?:-[a-z-]+)?|z-index|aspect-ratio|cursor|pointer-events|user-select)\s*:[^;]*(?=;|$)/gi;
 
   function withoutMotion(style) {
     return (style || '').replace(MOTION_DECL, '$1').replace(/[;\s]+/g, ' ').trim();
@@ -135,6 +135,17 @@
   /** Pure: isMotionOnly for the style of <html>/<body>, where any other change re-reads the whole page. */
   function isRootStyleInert(before, after) {
     return isMotionOnly((before || '').replace(SIZE_VAR, '$1'), (after || '').replace(SIZE_VAR, '$1'));
+  }
+
+  /**
+   * Pure: sizes the element already had stored in custom properties got new values (stripe.com's cards store
+   * their offset, --card-shift-x: -4.8px, again and again, each time with 400 elements inside). The first time one
+   * is set still counts as a change: the box may have had no size before.
+   */
+  function isSizeVarUpdate(before, after) {
+    const names = (s) => ((s || '').match(SIZE_VAR) || []).map((d) => d.split(':')[0].replace(/[;\s]/g, '')).sort().join();
+    const n = names(before);
+    return n !== '' && n === names(after) && isRootStyleInert(before, after);
   }
 
   const SHOW_DECL = /(^|;)\s*(?:display|visibility)\s*:[^;]*(?=;|$)/gi;
@@ -174,6 +185,7 @@
       } else if (r.type === 'attributes') {
         const t = r.target;
         if (!t || t.nodeType !== 1 || out.has(t)) continue;
+        if (r.attributeName === 'style' && typeof r.oldValue === 'string' && isSizeVarUpdate(r.oldValue, t.getAttribute('style'))) continue;
         if (r.attributeName === 'style' && typeof r.oldValue === 'string' && isShowHide(r.oldValue, t.getAttribute('style'))) {
           if (isMotionOnly(r.oldValue, t.getAttribute('style'))) continue;
           // Frames of an SVG animation (duolingo.com's characters: hundreds of groups shown one after
@@ -1522,7 +1534,7 @@
   const NONCOLOR_VAR_NAME = /(font|size|weight|line-height|letter-spacing|word-spacing|spacing|multiplier|width|height|radius|duration|delay|easing|timing|gap|padding|margin|z-index|columns|rows|offset|inset|scale|ratio|family|transition|animation|opacity|aspect|thickness|indent|zoom|index)/;
   const COLOR_VAR_NAME = /(colou?r|bg|background|foreground|fill|stroke|border-c|shadow|surface|ink|tint|hue|accent|theme)/;
   const COLOR_VALUE = /#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark|[a-z-]*gradient)\(/i;
-  const UNIT = '(px|r?em|%|ms|s|deg|turn|vh|vw|vmin|vmax|ch|ex|lh|fr|pt|dvh|svh)?';
+  const UNIT = '(px|r?em|%|ms|s|deg|turn|vh|vw|vmin|vmax|cqw|cqh|cqi|cqb|cqmin|cqmax|ch|ex|lh|fr|pt|dvh|svh)?';
   const NUMERIC_VALUE = new RegExp('^\\s*(calc\\(\\s*)?[-+]?[\\d.]+(e[-+]?\\d+)?' + UNIT + '(\\s*[-+*/,]?\\s*[-+]?[\\d.]+' + UNIT + ')*\\s*\\)?\\s*$', 'i');
   const CHANNELS_VALUE = /^\s*[\d.]+(deg)?(\s*,?\s*[\d.]+%?){2}(\s*[,/]?\s*[\d.]+%?)?\s*$/;
   function customPropMayColor(style, name) {
@@ -3965,7 +3977,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

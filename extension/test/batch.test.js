@@ -129,3 +129,18 @@ test('isInertSheet: web font services and the Google sign-in button only (4.111)
   for (const u of ['https://fonts.googleapis.com/css2?family=Inter', 'https://fonts.googleapis.com/icon?family=Material+Icons', 'https://use.typekit.net/abc.css', 'https://fonts.bunny.net/css?family=x', 'https://accounts.google.com/gsi/style']) assert.ok(A.isInertSheet(u), u);
   for (const u of ['https://accounts.google.com/gsi/styles.css', 'https://example.com/fonts.googleapis.com/css', 'https://use.fontawesome.com/all.css', '', null]) assert.ok(!A.isInertSheet(u), String(u));
 });
+
+test('isSizeVarUpdate: new values of stored sizes are no color change; a first value or a color is (4.111, stripe.com)', () => {
+  const { isSizeVarUpdate } = require('../lib/apply.js');
+  assert.ok(isSizeVarUpdate('--card-shift-x: -4.78px; --card-shift-y: -4px', '--card-shift-x: 0px; --card-shift-y: 2.5px'));
+  assert.ok(!isSizeVarUpdate('', '--card-shift-x: 4px'));
+  assert.ok(!isSizeVarUpdate('--w: 1px; color: red', '--w: 2px; color: blue'));
+  assert.ok(!isSizeVarUpdate('--w: 1px; --c: red', '--w: 2px; --c: blue'));
+  assert.ok(!isSizeVarUpdate('color: red', 'color: blue'));
+});
+
+test('isMotionOnly: aspect-ratio switched on and off changes no color (4.111, stripe.com)', () => {
+  const { isMotionOnly } = require('../lib/apply.js');
+  assert.ok(isMotionOnly('color: red; aspect-ratio: initial;', 'color: red;'));
+  assert.ok(!isMotionOnly('color: red; aspect-ratio: initial;', 'color: blue;'));
+});

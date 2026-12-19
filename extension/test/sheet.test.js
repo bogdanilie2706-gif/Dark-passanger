@@ -47,3 +47,8 @@ test('sameSheetLoaded: a second <link> to a file already applied', () => {
   assert.strictEqual(A.sameSheetLoaded(doc([p, c]), c), false);
   assert.strictEqual(A.sameSheetLoaded(doc([mk('https://x/a.css', { media: 'print' }), b]), b), false);
 });
+
+test('sheetColorSelectors: container-unit sizes on :root are not colors (4.111, stripe.com)', () => {
+  const style = { length: 1, 0: '--pricing-card-aside-compact', getPropertyValue: () => '32.1429cqw' };
+  assert.deepStrictEqual(A.sheetColorSelectors({ cssRules: [{ selectorText: ':root', style }] }), []);
+});
