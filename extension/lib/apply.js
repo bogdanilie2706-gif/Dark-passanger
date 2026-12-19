@@ -910,15 +910,21 @@
             // ... or by an empty box under the label (sanity.io, 4.113).
             const face = isButtonEl(el) && el.firstElementChild ? buttonFace(el, win) : null;
             if (face) ctaBg = face.bg;
-            const label = ctaBg && Color.parse(cs.color);
+            const labelCss = ctaBg ? originalTextColor(st, win, pEl0, cs.color) : '';
+            const label = ctaBg && Color.parse(labelCss);
             if (label && keepsBrightCta(ctaBg, label) && isSmallLabeled(el, vw, vh)) {
               st.keptCta.add(el);
               if (!el.hasAttribute(KEEP_ATTR)) keeps.push(el);
               st.effBg.set(el, ctaBg);
+              const kept = [];
               if (face && bg && bg.a > 0) { // seen through the cut corners of that box
                 const own = mapCached('bg', bgCss, bg, null);
-                if (!own.same) jobs.push([el, [['background-color', own.css]]]);
+                if (!own.same) kept.push(['background-color', own.css]);
               }
+              // A label color that comes from the parent would follow the parent's new light color
+              // (ikea.com: yellow <span> in a plain <a>, 4.120).
+              if (pEl0 && st.textColor.get(pEl0) === labelCss) kept.push(['color', labelCss]);
+              if (kept.length) jobs.push([el, kept]);
               continue;
             }
             if (face) faceOf = face;
