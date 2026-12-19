@@ -133,9 +133,13 @@
 
   // A script that stores a measured size on <html> (workspace.google.com: --gws-action-bar-height: 0px) changes no color.
   const SIZE_VAR = /(^|;)\s*--[\w-]+\s*:\s*-?[\d.]+(?:px|r?em|[sld]?v[hw]|m?s)\s*(?=;|$)/gi;
+  // Scroll locks and scrollbar measuring (allrecipes.com sets overflow: scroll on <html> for a moment; popups set
+  // overflow: hidden and a padding on <body>) only change the layout of the page box.
+  const ROOT_LAYOUT_DECL = /(^|;)\s*(?:overflow(?:-[xy])?|overscroll-behavior(?:-[xy])?|scroll-behavior|scrollbar-gutter|(?:scroll-)?padding(?:-[a-z-]+)?|margin(?:-[a-z-]+)?|(?:min-|max-)?(?:width|height)|position|touch-action|pointer-events|(?:-webkit-|-moz-)?user-select|cursor)\s*:[^;]*(?=;|$)/gi;
   /** Pure: isMotionOnly for the style of <html>/<body>, where any other change re-reads the whole page. */
   function isRootStyleInert(before, after) {
-    return isMotionOnly((before || '').replace(SIZE_VAR, '$1'), (after || '').replace(SIZE_VAR, '$1'));
+    const rest = (s) => (s || '').replace(SIZE_VAR, '$1').replace(ROOT_LAYOUT_DECL, '$1');
+    return isMotionOnly(rest(before), rest(after));
   }
 
   const NUMBER_VAR = /((?:^|;)\s*--[\w-]+\s*:\s*-?[\d.]+)%?\s*(?=;|$)/g;
@@ -149,7 +153,8 @@
     after = (after || '').replace(NUMBER_VAR, '$1px');
     const names = (s) => ((s || '').match(SIZE_VAR) || []).map((d) => d.split(':')[0].replace(/[;\s]/g, '')).sort().join();
     const n = names(before);
-    return n !== '' && n === names(after) && isRootStyleInert(before, after);
+    const rest = (s) => s.replace(SIZE_VAR, '$1');
+    return n !== '' && n === names(after) && isMotionOnly(rest(before), rest(after));
   }
 
   const SHOW_DECL = /(^|;)\s*(?:display|visibility)\s*:[^;]*(?=;|$)/gi;
@@ -1627,6 +1632,13 @@
     return /(^|\s)stylesheet(\s|$)/i.test(link.getAttribute('rel') || '');
   }
 
+  /** Does the media attribute of a stylesheet <link> match this window? Yes when in doubt. */
+  function sheetApplies(win, link) {
+    const media = (link.media || '').trim();
+    if (!media || typeof win.matchMedia !== 'function') return true;
+    try { return win.matchMedia(media).matches; } catch (e) { return true; }
+  }
+
   /** Another enabled, loaded <link> in `doc` with the same href and media as `link`. */
   function sameSheetLoaded(doc, link) {
     const href = link.href;
@@ -2294,6 +2306,9 @@
         // The same file already applies through another <link> (ikea.com loads several sheets twice):
         // nothing can change color.
         if (sameSheetLoaded(doc, t)) return;
+        // Loaded as media="print" and switched to "all" by its onload (sanity.io, airbnb.com): paints nothing yet,
+        // and Firefox fires load again after the switch (4.111).
+        if (!sheetApplies(win, t)) return;
         // Re-read only what the new sheet can recolor; whole body when we can't tell.
         const targets = sheetTargets(doc, t.sheet);
         // Unreadable (cross-origin) sheets arrive in bursts while a page loads its chunks
@@ -4067,7 +4082,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

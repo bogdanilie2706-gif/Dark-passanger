@@ -123,6 +123,18 @@ test('isRootStyleInert: a size stored in a variable on <html> is no reason to re
   assert.ok(!A.isRootStyleInert('--hue: 200', '--hue: 20')); // hsl(var(--hue) ...)
   assert.ok(!A.isRootStyleInert('--l: 90%', '--l: 10%'));
   assert.ok(!A.isRootStyleInert('', 'color-scheme: dark'));
+  // scroll locks and scrollbar measuring (allrecipes.com, popups)
+  assert.ok(A.isRootStyleInert('color: red !important;', 'color: red !important; overflow: scroll;'));
+  assert.ok(A.isRootStyleInert('', 'overflow-y: hidden; padding-right: 17px; position: fixed; width: 100%; top: -300px'));
+  assert.ok(!A.isRootStyleInert('overflow: hidden', 'overflow: hidden; background: red'));
+  assert.ok(!A.isRootStyleInert('', 'border-width: 3px'));
+});
+
+test('sheetApplies: a sheet loaded as media=print paints nothing yet (4.111, sanity.io, airbnb.com)', () => {
+  const win = { matchMedia: (q) => ({ matches: q === 'all' || q === 'screen' }) };
+  assert.equal(A.sheetApplies(win, { media: 'print' }), false);
+  for (const media of ['', 'all', 'screen', undefined]) assert.equal(A.sheetApplies(win, { media }), true);
+  assert.equal(A.sheetApplies({}, { media: 'print' }), true);
 });
 
 test('isInertSheet: web font services and the Google sign-in button only (4.111)', () => {
