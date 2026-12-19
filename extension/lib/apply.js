@@ -13,6 +13,7 @@
   const SKIP_SEL = 'img, video, picture, canvas, iframe, svg image, mask, clipPath, head, script, style, noscript, link, meta, template, source, track';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const NOT_PAINTED = 'mask, clipPath';
+  const NO_PAINT = new Set(['link', 'script', 'meta', 'title', 'base', 'template']);
   const PSEUDO_STYLE_ID = 'dark-passenger-pseudo';
   // First rule of every pseudo sheet: pseudos of elements being re-read never transition (4.104).
   const HOLD_RULE = '[data-dp-hold]::before,[data-dp-hold]::after,[data-dp-hold]::placeholder{transition:none !important}';
@@ -137,12 +138,15 @@
     return isMotionOnly((before || '').replace(SIZE_VAR, '$1'), (after || '').replace(SIZE_VAR, '$1'));
   }
 
+  const NUMBER_VAR = /((?:^|;)\s*--[\w-]+\s*:\s*-?[\d.]+)%?\s*(?=;|$)/g;
   /**
-   * Pure: sizes the element already had stored in custom properties got new values (stripe.com's cards store
+   * Pure: sizes (or plain numbers: a carousel's progress, 0.34, on ikea.com) the element already had stored in custom properties got new values (stripe.com's cards store
    * their offset, --card-shift-x: -4.8px, again and again, each time with 400 elements inside). The first time one
    * is set still counts as a change: the box may have had no size before.
    */
   function isSizeVarUpdate(before, after) {
+    before = (before || '').replace(NUMBER_VAR, '$1px');
+    after = (after || '').replace(NUMBER_VAR, '$1px');
     const names = (s) => ((s || '').match(SIZE_VAR) || []).map((d) => d.split(':')[0].replace(/[;\s]/g, '')).sort().join();
     const n = names(before);
     return n !== '' && n === names(after) && isRootStyleInert(before, after);
@@ -181,7 +185,9 @@
       if (r.type === 'childList') {
         // Clip paths and masks are shapes, not colors we theme: animated SVGs (duolingo.com's
         // characters) add them every frame, which kept the observer busy (4.104).
-        for (const n of Array.from(r.addedNodes || [])) if (n && n.nodeType === 1 && !(n.closest && n.closest(NOT_PAINTED))) out.add(n);
+        // <link>, <script>... paint nothing: ikea.com adds hundreds while scrolling, and each burst cost a
+        // whole pass (a loaded sheet is looked at in sheetListener).
+        for (const n of Array.from(r.addedNodes || [])) if (n && n.nodeType === 1 && !NO_PAINT.has(n.localName) && !(n.closest && n.closest(NOT_PAINTED))) out.add(n);
       } else if (r.type === 'attributes') {
         const t = r.target;
         if (!t || t.nodeType !== 1 || out.has(t)) continue;
@@ -2256,7 +2262,11 @@
             a.lastSheetBody = now;
             a.roots.add(doc.body);
           } else markRootDirty(a);
-        } else for (const el of targets) a.roots.add(el);
+        } else {
+          for (const el of targets) a.roots.add(el);
+          // Only hover colors in it: one pass, which also repeats the new :hover rules (4.106).
+          if (!targets.length && stateBgRules([t.sheet]).length) a.roots.add(t);
+        }
       }
       scheduleFlush();
     };

@@ -144,3 +144,15 @@ test('isMotionOnly: aspect-ratio switched on and off changes no color (4.111, st
   assert.ok(isMotionOnly('color: red; aspect-ratio: initial;', 'color: red;'));
   assert.ok(!isMotionOnly('color: red; aspect-ratio: initial;', 'color: blue;'));
 });
+
+test('isSizeVarUpdate and added nodes: a progress number and <link>/<script> need no new pass (4.104, ikea.com)', () => {
+  const { isSizeVarUpdate, collectFromRecords } = require('../lib/apply.js');
+  assert.ok(isSizeVarUpdate('--carousel-progress: 0.3;', '--carousel-progress: 0.45;'));
+  assert.ok(isSizeVarUpdate('--p: 10%', '--p: 12.5%'));
+  assert.ok(!isSizeVarUpdate('--rgb: 255 0 0', '--rgb: 0 0 0'));
+  assert.ok(!isSizeVarUpdate('--rgb: 255, 0, 0', '--rgb: 0, 0, 0'));
+  const n = (localName) => ({ nodeType: 1, localName });
+  const div = n('div'), style = n('style');
+  const out = collectFromRecords([{ type: 'childList', addedNodes: [n('link'), div, n('script'), style] }], new Set());
+  assert.deepStrictEqual([...out], [div, style]);
+});
