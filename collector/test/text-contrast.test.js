@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert';
+import { contrast, dominantColor, pixelsPass, inkShare } from '../text-contrast.js';
+
+const px = (...runs) => Uint8Array.from(runs.flatMap(([n, r, g, b]) => Array(n).fill([r, g, b, 255]).flat()));
+const BLACK = { r: 0, g: 0, b: 0 };
+
+test('dominantColor: the most common color and its share', () => {
+  const d = dominantColor(px([70, 255, 204, 0], [20, 0, 0, 0], [10, 120, 100, 0]));
+  assert.deepStrictEqual(d, { r: 255, g: 204, b: 0, share: 0.7 });
+  assert.strictEqual(dominantColor(new Uint8Array(0)), null);
+});
+
+test('contrast: WCAG ends', () => {
+  assert.strictEqual(Math.round(contrast(BLACK, { r: 255, g: 255, b: 255 })), 21);
+  assert.strictEqual(contrast(BLACK, BLACK), 1);
+});
+
+test('pixelsPass: clears text on a painted button, never unreadable text or a busy photo (4.123)', () => {
+  assert.strictEqual(pixelsPass(BLACK, px([80, 255, 204, 0], [20, 0, 0, 0]), 4.5), true); // black on yellow
+  assert.strictEqual(pixelsPass(BLACK, px([80, 21, 21, 21], [20, 0, 0, 0]), 4.5), false); // black on dark
+  assert.strictEqual(pixelsPass(BLACK, px([100, 0, 0, 0]), 4.5), false); // only the text color to be seen
+  assert.strictEqual(pixelsPass(BLACK, px([35, 255, 255, 255], [33, 90, 20, 20], [32, 20, 60, 90]), 4.5), false); // no clear background
+  assert.strictEqual(pixelsPass(BLACK, px([100, 255, 255, 255]), 4.5), false); // the text itself is not to be seen
+  assert.strictEqual(pixelsPass(BLACK, new Uint8Array(0), 4.5), false);
+});
+
+test('inkShare: share of pixels near the text color', () => {
+  assert.strictEqual(inkShare(BLACK, new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255])), 0.5);
+  assert.strictEqual(inkShare(BLACK, new Uint8Array(0)), 0);
+});

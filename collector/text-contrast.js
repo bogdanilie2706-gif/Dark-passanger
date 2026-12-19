@@ -6,11 +6,15 @@
 //   --full: whole page instead of the first screen. --unthemed: no extension (for comparison).
 //   --ext dir: another copy of the extension (debug builds).
 //   --at x,y: also print the element stack at that viewport point (bg, opacity, filter, mix-blend).
+// A run that fails on the computed styles is checked again on the real pixels behind it (a picture, an empty
+// box that paints the button, a thin inset ring: 4.123); it is dropped only when the pixels clearly pass
+// or when its ancestors clip it away.
 // Exits 1 if any run is below --min.
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findFirefox, FIREFOX_SCHEME_PREF } from './browsers.js';
+import { PNG } from 'pngjs';
 import { hostDir } from './render.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -34,6 +38,100 @@ function parseArgs(argv) {
   }
   if (!urls.length) throw new Error('Usage: node text-contrast.js <url>... [--scheme light|dark] [--min 4.5] [--full] [--unthemed]');
   return { urls, opts };
+}
+
+/** Pure: the most common color of RGBA pixels and its share, { r, g, b, share }; null without pixels. */
+export function dominantColor(data) {
+  const bins = new Map();
+  for (let i = 0; i + 3 < data.length; i += 4) {
+    const k = ((data[i] >> 4) << 8) | ((data[i + 1] >> 4) << 4) | (data[i + 2] >> 4);
+    const s = bins.get(k) || [0, 0, 0, 0];
+    s[0]++; s[1] += data[i]; s[2] += data[i + 1]; s[3] += data[i + 2];
+    bins.set(k, s);
+  }
+  let best = null;
+  for (const s of bins.values()) if (!best || s[0] > best[0]) best = s;
+  return best && { r: best[1] / best[0], g: best[2] / best[0], b: best[3] / best[0], share: best[0] / (data.length >> 2) };
+}
+
+/** Pure: WCAG contrast of two { r, g, b }. */
+export function contrast(a, b) {
+  const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  const [x, y] = [a, b].map((c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b));
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+/**
+ * Pure: do the pixels of a text box (text color fg) prove it readable? A busy background proves nothing,
+ * and neither does a box where the text color is not to be seen (something lies over it).
+ */
+export function pixelsPass(fg, data, min) {
+  const bg = dominantColor(data);
+  return !!bg && bg.share >= 0.4 && contrast(fg, bg) >= min && inkShare(fg, data) >= 0.01;
+}
+
+/** Pure: share of the pixels that show (nearly) the text color. */
+export function inkShare(fg, data) {
+  let ink = 0;
+  for (let i = 0; i + 3 < data.length; i += 4) if (Math.abs(data[i] - fg.r) + Math.abs(data[i + 1] - fg.g) + Math.abs(data[i + 2] - fg.b) < 48) ink++;
+  return data.length ? ink / (data.length >> 2) : 0;
+}
+
+// Scrolls failing run i into view, hides a fixed dialog lying over it, and waits until its place and color
+// rest. Null when it is gone, { hidden } when an ancestor clips it away or is transparent (carousel slides).
+const SETTLE_RUN = async (i) => {
+  const el = window.dpFailed && window.dpFailed[i];
+  if (!el || !el.isConnected) return null;
+  el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  const frame = () => new Promise((r) => setTimeout(r, 100));
+  const state = () => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, getComputedStyle(el).color].join(); };
+  for (let last = '', same = 0, n = 0; same < 5 && n < 40; n++) { const s = state(); same = s === last ? same + 1 : 0; last = s; await frame(); }
+  const r = el.getBoundingClientRect();
+  const box = { x: Math.max(0, r.left), y: Math.max(0, r.top) };
+  box.width = Math.min(innerWidth, r.right) - box.x;
+  box.height = Math.min(innerHeight, r.bottom) - box.y;
+  if (box.width < 2 || box.height < 2) return null;
+  let [x0, y0, x1, y1] = [r.left, r.top, r.right, r.bottom];
+  for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+    const cs = getComputedStyle(e);
+    if (Number(cs.opacity) === 0) return { hidden: true };
+    if (cs.overflowX === 'visible' && cs.overflowY === 'visible') continue;
+    const b = e.getBoundingClientRect();
+    [x0, y0, x1, y1] = [Math.max(x0, b.left), Math.max(y0, b.top), Math.min(x1, b.right), Math.min(y1, b.bottom)];
+  }
+  if (x1 - x0 < 2 || y1 - y0 < 2) return { hidden: true };
+  let covered = false;
+  for (let n = 0; n < 5; n++) {
+    let top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    const at = top;
+    while (top && !top.contains(el) && getComputedStyle(top).position !== 'fixed') top = top.parentElement;
+    if (!top || top.contains(el)) { covered = !!at && !el.contains(at) && !at.contains(el); break; }
+    top.style.setProperty('display', 'none', 'important');
+  }
+  const c = (getComputedStyle(el).color.match(/[\d.]+/g) || []).map(Number);
+  return /^rgb/.test(getComputedStyle(el).color) && !(c[3] < 1) ? { covered, box: { ...box, x: box.x + scrollX, y: box.y + scrollY }, fg: { r: c[0], g: c[1], b: c[2] } } : null;
+};
+const CHECK_MAX = 80;
+
+/** The failing runs that the pixels do not clear; a run that can't be checked stays a failure. */
+async function confirmFails(page, fails, min, outDir) {
+  const left = [];
+  for (const [i, f] of fails.entries()) {
+    let ok = false;
+    try {
+      const s = i < CHECK_MAX ? await page.evaluate(SETTLE_RUN, i) : null;
+      if (!s) f.note = 'not checked';
+      if (s && s.hidden) continue;
+      const png = s && Buffer.from(await page.screenshot({ clip: s.box, captureBeyondViewport: false }));
+      if (png) {
+        const { data } = PNG.sync.read(png);
+        ok = pixelsPass(s.fg, data, min) || (s.covered && inkShare(s.fg, data) < 0.02); // another slide lies over it
+      }
+      if (png && !ok) await writeFile(path.join(outDir, f.shot = `fail-${i}.png`), png);
+    } catch (e) { f.note = e.message.slice(0, 80); }
+    if (!ok) left.push(f);
+  }
+  return left;
 }
 
 // Runs in the page. Returns failing runs and counts.
@@ -69,6 +167,8 @@ const PROBE = (full, min) => {
   };
   // Candidate backgrounds behind `el`: the nearest opaque bg color (composited with translucent ones
   // above it), plus every gradient stop / inset shadow color found on the way up (each a candidate).
+  // Gradient stops that paint the text itself (background-clip: text), e.g. stripe.com's numbers.
+  const textStops = (cs) => (/^text(, text)*$/.test(cs.backgroundClip || '') && cs.backgroundImage.includes('gradient') ? colorsIn(cs.backgroundImage).filter((c) => c.a > 0.3) : []);
   const backgrounds = (el) => {
     const layers = [];
     const extra = [];
@@ -76,7 +176,7 @@ const PROBE = (full, min) => {
     for (let e = el; e; e = e.parentElement) {
       const cs = getComputedStyle(e);
       const line = /(^|[ ,])[0-3](\.\d+)?px/.test(cs.backgroundSize || ''); // thin gradient = underline, not a surface
-      if (!line && cs.backgroundImage && cs.backgroundImage.includes('gradient')) {
+      if (!line && !textStops(cs).length && cs.backgroundImage && cs.backgroundImage.includes('gradient')) {
         for (const c of colorsIn(cs.backgroundImage)) if (c.a > 0.3) extra.push({ c, from: desc(e) + ' gradient' });
       }
       if (cs.boxShadow && cs.boxShadow !== 'none' && cs.boxShadow.includes('inset')) {
@@ -86,7 +186,7 @@ const PROBE = (full, min) => {
           if (c && c.a > 0.3) extra.push({ c, from: desc(e) + ' inset-shadow' });
         }
       }
-      const bg = parse(cs.backgroundColor);
+      const bg = /^text(, text)*$/.test(cs.backgroundClip || '') ? null : parse(cs.backgroundColor);
       if (bg && bg.a > 0) {
         layers.push(bg);
         if (bg.a >= 0.99) {
@@ -111,6 +211,7 @@ const PROBE = (full, min) => {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const seen = new Set();
   const fails = [];
+  window.dpFailed = []; // their elements, for SETTLE_RUN
   const shadows = [];
   let runs = 0;
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
@@ -129,16 +230,22 @@ const PROBE = (full, min) => {
     // Elements clipped away (sr-only etc.)
     if (cs.clip && cs.clip.startsWith('rect(0')) continue;
     const fg = parse(cs.color);
-    if (!fg || fg.a === 0) continue;
+    const stops = textStops(cs);
+    if (!stops.length && (!fg || fg.a === 0)) continue;
     runs++;
     const { solid, extra } = backgrounds(el);
-    const fgc = fg.a < 1 ? over(fg, solid) : fg;
+    let fgc = fg.a < 1 ? over(fg, solid) : fg;
+    if (stops.length) { // the faintest stop, over the element's own color (it paints the letters too)
+      const ink = over(parse(cs.backgroundColor) || { r: 0, g: 0, b: 0, a: 0 }, solid);
+      fgc = stops.map((c) => over(c, ink)).reduce((a, b) => (ratio(b, solid) < ratio(a, solid) ? b : a));
+    }
     let worst = { k: ratio(fgc, solid), bg: solid, from: 'bg' };
     for (const x of extra) {
       const k = ratio(fgc, x.c);
       if (k < worst.k) worst = { k, bg: x.c, from: x.from };
     }
     if (worst.k < min) {
+      window.dpFailed.push(el);
       fails.push({ el: desc(el), parent: el.parentElement ? desc(el.parentElement) : '', text: text.slice(0, 40), fg: hex(fgc), bg: hex(worst.bg), from: worst.from, k: Math.round(worst.k * 100) / 100, y: Math.round(r.top + scrollY) });
     }
     if (cs.textShadow && cs.textShadow !== 'none') {
@@ -193,9 +300,12 @@ async function main() {
       const res = await page.evaluate(PROBE, opts.full, opts.min);
       const shot = path.join(outDir, opts.unthemed ? 'contrast-unthemed.png' : 'contrast-themed.png');
       await page.screenshot({ path: shot }).catch(() => {});
-      console.log(`${url}  applied=${applied}  runs=${res.runs}  below ${opts.min}: ${res.fails.length}  strong text-shadows: ${res.shadowCount}`);
+      const suspects = res.fails.length;
+      res.fails = await confirmFails(page, res.fails, opts.min, outDir);
+      const cleared = suspects - res.fails.length;
+      console.log(`${url}  applied=${applied}  runs=${res.runs}  below ${opts.min}: ${res.fails.length}${cleared ? ` (${cleared} more are fine on the real pixels or never visible)` : ''}  strong text-shadows: ${res.shadowCount}`);
       for (const f of res.fails.slice(0, 30)) {
-        console.log(`  ${f.k.toFixed(2)}  ${f.fg} on ${f.bg} (${f.from})  ${f.parent} > ${f.el}  y=${f.y}  "${f.text}"`);
+        console.log(`  ${f.k.toFixed(2)}  ${f.fg} on ${f.bg} (${f.from})  ${f.parent} > ${f.el}  y=${f.y}  "${f.text}"${f.shot || f.note ? `  (${f.shot || f.note})` : ''}`);
       }
       if (res.fails.length > 30) console.log(`  ... ${res.fails.length - 30} more`);
       const imgs = await page.evaluate(() => {
@@ -213,7 +323,7 @@ async function main() {
   if (bad) process.exitCode = 1;
 }
 
-main().catch((err) => {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main().catch((err) => {
   console.error(`text-contrast failed: ${err.message}`);
   process.exitCode = 1;
 });
