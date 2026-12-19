@@ -1,5 +1,5 @@
 // One command for the whole morning report (0.9): screenshots, PDF pages, speed numbers, baseline check, HTML, package.
-// Usage: node make-report.mjs [--date YYYY-MM-DD[x]] [--resume] [--only text,text] [--skip shots,pdf,perf,baseline,zip]
+// Usage: node make-report.mjs [--date YYYY-MM-DD[x]] [--resume] [--only text,text] [--skip shots,pdf,perf,baseline,speedcheck,zip]
 // Sites: report-sites.json; PDFs: review-pdfs.json; approved (baseline) pages are left out. Every site runs in its own
 // process with a time limit and one retry, one at a time (the speed numbers need a quiet machine). Never stops on a
 // failed site: failures are listed. Output: reports/<date>/ (index.html + img/ to publish, summary.json, summary.txt).
@@ -33,6 +33,15 @@ export function shotsProblem(meta) {
   return failed.length ? failed.map(([f, r]) => `${f}: ${r}`).join('; ') : '';
 }
 
+/** The commit the newest other report was built from: compare our speed with it. Null when unknown. */
+function lastReportCommit(reports, date) {
+  const all = fs.readdirSync(reports).filter((d) => d !== date).map((d) => ({ s: readJson(path.join(reports, d, 'summary.json')), f: path.join(reports, d, 'summary.json') })).filter((r) => r.s);
+  const last = all.map((r) => ({ ...r, t: fs.statSync(r.f).mtimeMs })).sort((a, b) => b.t - a.t)[0];
+  if (!last) return null;
+  if (last.s.commit) return last.s.commit;
+  try { return execFileSync('git', ['rev-list', '-1', `--before=${new Date(last.t - last.s.minutes * MIN).toISOString()}`, 'HEAD'], { cwd: repo }).toString().trim() || null; } catch { return null; }
+}
+
 /** At most 20 lines, each at most 200 characters. */
 export function summaryText(s) {
   const cut = (l) => (l.length > 200 ? l.slice(0, 197) + '...' : l);
@@ -44,6 +53,7 @@ export function summaryText(s) {
     ...some(s.baseline.regressions, (r) => `  ${r.id}: ${r.reasons.join('; ')}`, 4),
     `speed: ${s.speed.measured} sites measured, ${s.speed.flags.length} with red flags${s.speed.failed.length ? `, not measured: ${s.speed.failed.join(', ')}` : ''}`,
     ...some(s.speed.flags, (f) => `  ${f.id}: ${f.what.join("; ")}`, 4),
+    ...(s.speedCheck ? [`speed of approved pages vs the last report: ${s.speedCheck}`] : []),
     `package: ${s.zip}`,
     `publish: ${s.folder} (${s.files} files)`,
   ].map(cut).join('\n');
@@ -90,7 +100,7 @@ async function main() {
   const cfg = readJson(path.join(here, 'report-sites.json'));
   const sites = [...cfg.noDark, ...cfg.ownDark].map((s) => ({ ...s, id: hostDir(s.url) })).filter((s) => !approved.has(s.id) && wanted(s.id));
   const pdfs = (await reviewPdfList()).map((p) => ({ ...p, short: p.id, id: `pdf-${p.id}` })).filter((p) => !approved.has(p.id) && wanted(p.id));
-  const S = { date, sites: { ok: 0, failed: [] }, pdfs: { ok: 0, failed: [] }, baseline: { items: 0, regressions: [] }, speed: { measured: 0, flags: [], failed: [] } };
+  const S = { date, commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo }).toString().trim(), sites: { ok: 0, failed: [] }, pdfs: { ok: 0, failed: [] }, baseline: { items: 0, regressions: [] }, speed: { measured: 0, flags: [], failed: [] } };
   say(`${sites.length} sites, ${pdfs.length} PDF pages -> reports/${date}`);
 
   // One item, at most two tries. check() returns '' when fine.
@@ -144,9 +154,22 @@ async function main() {
   }
   if (perf.length) fs.writeFileSync(path.join(WORK, 'perf.json'), JSON.stringify(perf, null, 1));
 
+  // The approved pages: is our own work slower than in the last report? (saved copies, both versions in turns)
+  let baseSpeed = null;
+  const ref = skip.has('speedcheck') || only ? null : lastReportCommit(reports, date);
+  if (ref) {
+    const from = new Date().toISOString();
+    const r = await run(node, ['speed-check.mjs', '--ref', ref], { limit: 40 * MIN, log: path.join(logs, 'speedcheck.log') });
+    const last = readJson(path.join(repo, 'eval', 'baseline', 'last-speed.json'));
+    if (last && last.at >= from) baseSpeed = last;
+    const slow = baseSpeed && baseSpeed.results.filter((x) => x.bad).map((x) => x.id);
+    S.speedCheck = !slow ? `did not finish (${r.timedOut ? 'time limit' : `exit ${r.code}`})` : slow.length ? `slower or not measured: ${slow.join(', ')}` : `${baseSpeed.results.length} pages, none slower`;
+    say(`speed check: ${S.speedCheck}`);
+  }
+
   const destDir = path.join(reports, date);
   fs.mkdirSync(destDir, { recursive: true });
-  const { files } = buildReport({ date, groups: collectSites(shots, approved), outDir: shots, destDir, perf });
+  const { files } = buildReport({ date, groups: collectSites(shots, approved), outDir: shots, destDir, perf, baseSpeed });
   S.folder = destDir;
   S.files = files.length;
 

@@ -45,3 +45,14 @@ test('speedSummary: off vs on per visit, red when on is clearly worse', async ()
   assert.strictEqual(speedSummary(rows, 'https://other.test/'), null);
   assert.strictEqual(speedSummary(null, u), null);
 });
+
+test('baselineSpeed: middle values per visit, a page without numbers is marked', async () => {
+  const { baselineSpeed } = await import('../report.js');
+  assert.equal(baselineSpeed(null), null);
+  const r = baselineSpeed({ results: [
+    { id: 'a.com', bad: false, ms: { ref: [[3, 1, 2], [10, 20]], now: [[5, 4, 6], [7]] } },
+    { id: 'b.com', bad: true, ms: { ref: [[], []], now: [[], []] } },
+  ] });
+  assert.deepEqual(r[0], { id: 'a.com', bad: false, failed: false, visits: [{ visit: 'first', ref: 2, now: 5 }, { visit: 'later', ref: 15, now: 7 }] });
+  assert.equal(r[1].failed, true);
+});
