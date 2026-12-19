@@ -96,3 +96,9 @@ test('needsHalo: only text turned from dark to light (4.78, 4.80)', () => {
   assert.strictEqual(A2.needsHalo(c(255), c(255)), false);
   assert.strictEqual(A2.needsHalo(c(20), c(90)), false);
 });
+
+test('isTextClip: only a background cut to the text in every layer paints letters (4.124, stripe.com numbers)', () => {
+  assert.strictEqual(A.isTextClip('text'), true);
+  assert.strictEqual(A.isTextClip('text, text'), true);
+  for (const no of ['border-box', 'text, padding-box', '', undefined]) assert.strictEqual(A.isTextClip(no), false);
+});

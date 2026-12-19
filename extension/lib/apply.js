@@ -936,7 +936,10 @@
             }
             if (face) faceOf = face;
           }
-          if (bg && bg.a > 0) {
+          if (bg && bg.a > 0 && isTextClip(cs.backgroundClip)) { // paints the letters, not a surface (4.124)
+            const m = mapCached('text', bgCss, bg, bgEff);
+            if (!m.same) writes.push(['background-color', m.css]);
+          } else if (bg && bg.a > 0) {
             let m = mapCached('bg', bgCss, bg, null);
             // A strong face on a span inside a button (ikea.com's "Accept all") is the button, not a highlight.
             const btnFace = !!el.parentElement && isButtonEl(el.parentElement) && Color.contrast(bg, originalParentBg(st, win, el)) >= PLAIN_BTN_LIGHT_CONTRAST;
@@ -1007,7 +1010,17 @@
           if (img && img !== 'none') {
             const hasUrl = img.includes('url(');
             const hasGrad = img.includes('gradient(');
-            if (hasGrad) {
+            if (hasGrad && isTextClip(cs.backgroundClip)) {
+              // The gradient paints the letters, not a surface (stripe.com's numbers): each stop is a text color.
+              const mapped = Color.replaceColors(img, (css) => {
+                const c = Color.parse(css);
+                return c && c.a > 0 ? mapCached('text', css, c, bgEff).css : css;
+              });
+              if (mapped !== img) {
+                writes.push(['background-image', mapped]);
+                gradientsMapped++;
+              }
+            } else if (hasGrad) {
               // A 1-3 px background-size paints a line (gradient underline): map it like a border.
               const role = isLineSize(cs.backgroundSize) ? 'border' : 'bg';
               let lightest = null;
@@ -2946,6 +2959,11 @@
     return blur === 0 && x <= 3 && y <= 3 && spread <= 3 ? 'border' : 'bg';
   }
 
+  /** Pure: is the whole background cut to the shape of the text (background-clip: text in every layer)? */
+  function isTextClip(clip) {
+    return /^text(\s*,\s*text)*$/.test(clip || '');
+  }
+
   /** Pure: a background-size this thin (any px side <= 3) paints a line (gradient underline), not a surface. */
   function isLineSize(size) {
     return String(size || '').split(',').some((layer) => (layer.match(/[\d.]+px/g) || []).some((v) => parseFloat(v) <= 3));
@@ -4049,7 +4067,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
