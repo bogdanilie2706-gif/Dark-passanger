@@ -88,14 +88,14 @@ test('pseudoBoxIndex: only rules that set content; universal ones disable the in
   assert.strictEqual(A.mayHavePseudoBox(idx, el(['plain'])), false);
   assert.strictEqual(A.mayHavePseudoBox(null, el([])), true);
   // 4.104: subjects are tested with matches(): span.ext is not a.ext
-  assert.strictEqual(A.mayHavePseudoBox(idx, el(['ext'], 'span', (s) => s === 'span.ext')), false);
-  assert.strictEqual(A.mayHavePseudoBox(idx, el(['ext'], 'a', (s) => s === 'a.ext')), true);
+  assert.strictEqual(A.mayHavePseudoBox(idx, el(['ext'], 'span', (s) => s.split(', ').includes('span.ext'))), false);
+  assert.strictEqual(A.mayHavePseudoBox(idx, el(['ext'], 'a', (s) => s.split(', ').includes('a.ext'))), true);
   // universal or attribute-only subjects: tested on every element, not 'read everything'
   const u = A.pseudoBoxIndex([{ cssRules: [r('*::before', '""'), r('[data-tip]:hover::after, .x > ::before', '"t"')] }]);
   assert.strictEqual(u.any, false);
   assert.deepStrictEqual(u.anySels, ['*', '[data-tip]:hover', '.x > *']);
   assert.strictEqual(A.mayHavePseudoBox(u, el([], 'p', () => false)), false);
-  assert.strictEqual(A.mayHavePseudoBox(u, el([], 'p', (s) => s === '.x > *')), true);
+  assert.strictEqual(A.mayHavePseudoBox(u, el([], 'p', (s) => s.split(', ').includes('.x > *'))), true);
 });
 
 test('rootClassTargets: only elements the rules for the changed class reach', () => {

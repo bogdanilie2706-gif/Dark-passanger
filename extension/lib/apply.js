@@ -1898,16 +1898,23 @@
     if (!lists.length) return false;
     if (typeof el.matches !== 'function') return true;
     for (const l of lists) {
-      if (l.length > 200) return true; // too many to test one by one
-      for (const sel of l) {
-        try {
-          if (el.matches(sel)) return true;
-        } catch (e) {
-          return true; // a selector we can't test: read it
-        }
+      if (l.length > 200) return true; // too many to test
+      try {
+        if (el.matches(joinedSels(l))) return true;
+      } catch (e) {
+        return true; // a selector we can't test: read it
       }
     }
     return false;
+  }
+
+  // One matches() call per list: the browser parses each selector string of its own again and again
+  // (ikea.com: 12% of our time while scrolling, 4.104).
+  const JOINED = new WeakMap(); // selector list -> { n, sel }
+  function joinedSels(l) {
+    let j = JOINED.get(l);
+    if (!j || j.n !== l.length) JOINED.set(l, (j = { n: l.length, sel: Array.from(new Set(l)).join(', ') }));
+    return j.sel;
   }
 
   function sheetSig(sheets) {

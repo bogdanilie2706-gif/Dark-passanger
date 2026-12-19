@@ -89,7 +89,7 @@ async function prepareExtension(src) {
   else console.log('  (no root record log)');
   count('', 'a.lastSheetBody = now;', 'sheetBody');
   count('} else ', 'markRootDirty(a);', 'sheetBurst');
-  count('else ', 'for (const el of targets) a.roots.add(el);', 'sheetTargets');
+  count('          ', 'for (const el of targets) a.roots.add(el);', 'sheetTargets');
   count('', 'a.roots.add(a.doc.documentElement);', 'rootDirty');
   count('if (e.isConnected) ', 'a.roots.add(e);', 'lateChurn');
   await writeFile(f, code);
