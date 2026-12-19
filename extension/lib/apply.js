@@ -721,6 +721,7 @@
     };
     // Big media boxes of this document (read once per pass), for the text halo above (4.47a).
     let media = null;
+    const meets = (r, b) => !!b && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
     const overMedia = (el) => {
       if (!media) {
         media = [];
@@ -733,14 +734,14 @@
       if (!media.length) return false;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return false;
-      return media.some(([m, b, hider]) => !el.contains(m) && (!hider || hider.contains(el)) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
+      return media.some(([m, b, hider]) => !el.contains(m) && (!hider || hider.contains(el)) && meets(r, b) && meets(r, shownBox(m, el, win, b)));
     };
     // Same, but only media that can show behind the text: an opaque panel between them (stripe.com's
     // checkout mock-up on a photo) hides it, and a halo there costs paint time for nothing (4.80).
     const bareOverMedia = (el) => {
       if (!overMedia(el)) return false;
       const r = el.getBoundingClientRect();
-      const under = media.filter(([m, b, hider]) => !el.contains(m) && (!hider || hider.contains(el)) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top).map(([m]) => m);
+      const under = media.filter(([m, b, hider]) => !el.contains(m) && (!hider || hider.contains(el)) && meets(r, b) && meets(r, shownBox(m, el, win, b))).map(([m]) => m);
       for (let p = el; p && p !== body && under.length; p = p.parentElement) {
         for (let i = under.length - 1; i >= 0; i--) if (p.contains(under[i])) return true; // nothing opaque up to here
         const pb = Color.parse(win.getComputedStyle(p).backgroundColor);
@@ -769,7 +770,7 @@
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return false;
       const hit = cardMedia.find(([m, b, hider]) => (m.localName === 'img' || m.localName === 'video') && !el.contains(m) && (!hider || hider.contains(el)) &&
-        r.left >= b.left - 2 && r.right <= b.right + 2 && r.top >= b.top - 2 && r.bottom <= b.bottom + 2);
+        r.left >= b.left - 2 && r.right <= b.right + 2 && r.top >= b.top - 2 && r.bottom <= b.bottom + 2 && meets(r, shownBox(m, el, win, b)));
       if (!hit) return false;
       const [m, b] = hit;
       for (let p = el; p && p !== body && !p.contains(m); p = p.parentElement) {
@@ -2772,6 +2773,30 @@
     }
     return m;
   }
+  /**
+   * The part of a picture that is left after the boxes around it cut it (overflow: hidden), as {left, top, right, bottom};
+   * null when nothing is. Boxes that also hold `el` don't count: a text and a photo waiting outside a slider
+   * come in together. stripe.com: a card not laid out yet (0x0) held an 860x712 photo that seemed to lie
+   * under the heading above it, so the heading stayed dark (4.121).
+   */
+  function shownBox(m, el, win, b) {
+    const box = { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+    let pos = win.getComputedStyle(m).position;
+    for (let p = m.parentElement; p && !p.contains(el); p = p.parentElement) {
+      if (pos === 'fixed') break;
+      const cs = win.getComputedStyle(p);
+      if (pos === 'absolute' && cs.position === 'static') continue; // not its containing block: does not cut it
+      pos = cs.position;
+      if (!cs.overflow || /visible/.test(cs.overflow)) continue;
+      const c = p.getBoundingClientRect();
+      box.left = Math.max(box.left, c.left);
+      box.top = Math.max(box.top, c.top);
+      box.right = Math.min(box.right, c.right);
+      box.bottom = Math.min(box.bottom, c.bottom);
+      if (box.right <= box.left || box.bottom <= box.top) return null;
+    }
+    return box;
+  }
   const HALO_MEDIA_AREA = 0.05; // of the viewport
   const CARD_MEDIA_AREA = 0.02; // of the viewport: pictures a label may be drawn on (4.85)
   const CARD_MEDIA_MIN = 96; // px, both sides
@@ -3999,7 +4024,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
+    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

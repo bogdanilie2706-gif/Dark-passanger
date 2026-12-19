@@ -92,3 +92,18 @@ test('motionOnly: a re-theme stops color fades, never movements (4.109)', () => 
   assert.match(A.motionOnly('all'), /transform.*opacity/);
   assert.doesNotMatch(A.motionOnly('all'), /color|shadow|all/);
 });
+
+test('shownBox: a picture cut off by its own card is not under a text outside it (4.121, stripe.com)', () => {
+  const win = { getComputedStyle: (e) => e.cs };
+  const node = (cs, box, parent, holds = []) => ({ cs: { position: 'static', overflow: 'visible', ...cs }, parentElement: parent, getBoundingClientRect: () => ({ left: box[0], top: box[1], right: box[2], bottom: box[3] }), contains: (e) => holds.includes(e) });
+  const h = {};
+  const page = node({}, [0, 0, 1280, 5000], null, [h]);
+  const photo = { left: 33, top: 247, right: 893, bottom: 959 };
+  const pic = (card, cs) => ({ ...node(cs, [33, 247, 893, 959], card) });
+  const abs = { position: 'absolute' };
+  assert.strictEqual(A.shownBox(pic(node({ ...abs, overflow: 'hidden' }, [33, 959, 33, 959], page), abs), h, win, photo), null);
+  assert.deepStrictEqual(A.shownBox(pic(node({ ...abs, overflow: 'hidden' }, [33, 900, 834, 1629], page), abs), h, win, photo), { left: 33, top: 900, right: 834, bottom: 959 });
+  // a static box does not cut an absolute picture; a box that also holds the text does not count
+  assert.deepStrictEqual(A.shownBox(pic(node({ overflow: 'hidden' }, [33, 959, 33, 959], page), abs), h, win, photo), photo);
+  assert.deepStrictEqual(A.shownBox(pic(node({ ...abs, overflow: 'hidden' }, [33, 959, 33, 959], page, [h]), abs), h, win, photo), photo);
+});
