@@ -157,6 +157,28 @@
     return n !== '' && n === names(after) && isMotionOnly(rest(before), rest(after));
   }
 
+  /** Pure: names of the size (or plain number) custom properties a style change sets for the first time; null when anything else changed too. */
+  function firstSizeVars(before, after) {
+    before = (before || '').replace(NUMBER_VAR, '$1px');
+    after = (after || '').replace(NUMBER_VAR, '$1px');
+    const names = (s) => (s.match(SIZE_VAR) || []).map((d) => d.split(':')[0].replace(/[;\s]/g, ''));
+    const had = new Set(names(before));
+    const has = names(after);
+    const rest = (s) => s.replace(SIZE_VAR, '$1');
+    if (!isMotionOnly(rest(before), rest(after)) || [...had].some((n) => !has.includes(n))) return null;
+    const out = has.filter((n) => !had.has(n));
+    return out.length ? out : null;
+  }
+
+  /** Pure: what a declaration block does with var(name): '' nothing or only movement, 'use', or 'alias' (stored in another custom property). */
+  function varUse(css, name) {
+    if (!css || !css.includes(name)) return '';
+    const used = (s) => new RegExp('var\\(\\s*' + name + '(?![\\w-])').test(s);
+    const left = withoutMotion(css);
+    if (!used(left)) return '';
+    return left.split(';').some((d) => /^\s*--/.test(d) && used(d)) ? 'alias' : 'use';
+  }
+
   const SHOW_DECL = /(^|;)\s*(?:display|visibility)\s*:[^;]*(?=;|$)/gi;
 
   /**
@@ -253,8 +275,12 @@
     const added = new Set();
     const changed = [];
     for (const r of rest) {
-      if (r.type === 'attributes') changed.push(r);
-      else collectFromRecords([r], added);
+      if (r.type === 'attributes') {
+        const vars = r.attributeName === 'style' && r.target && r.target.nodeType === 1 ? firstSizeVars(r.oldValue, r.target.getAttribute('style')) : null;
+        const targets = vars && sizeVarTargets(a, r.target, vars);
+        if (targets) for (const el of targets) added.add(el);
+        else changed.push(r);
+      } else collectFromRecords([r], added);
     }
     for (const el of added) a.roots.add(el);
     const now = Date.now();
@@ -1592,6 +1618,8 @@
     if (!outer) return sel;
     return splitTop(sel, (ch) => ch === ',').map((p) => (p.includes('&') ? p.split('&').join(':is(' + outer + ')') : ':is(' + outer + ') ' + p.trim())).join(', ');
   }
+  /** Pure: a selector without its pseudo-elements, so it matches the element that hosts them. */
+  const hostSelector = (sel) => sel.replace(/::?(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b(\([^)]*\))?/g, '').replace(/::[\w-]+(\([^)]*\))?/g, '').trim() || '*';
   /** A rule with declarations: a style rule, or the bare declarations of an @media nested in one (no selector of their own). */
   const hasDeclarations = (r, outer) => !!r.style && (r.selectorText !== undefined || (!!outer && !r.cssRules));
 
@@ -1613,7 +1641,7 @@
       for (const r of Array.from(list)) {
         if (r.href !== undefined && r.styleSheet !== undefined) return false; // @import
         if (hasDeclarations(r, outer)) {
-          const sel = r.selectorText === undefined ? outer : nestSelector(r.selectorText.replace(/::?(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b(\([^)]*\))?/g, '').replace(/::[\w-]+(\([^)]*\))?/g, '').trim() || '*', outer);
+          const sel = r.selectorText === undefined ? outer : nestSelector(hostSelector(r.selectorText), outer);
           if (setsColorProp(r.style, COLOR_PROP)) out.push(sel);
           if (r.cssRules && r.cssRules.length && !walk(r.cssRules, sel)) return false;
         } else if (r.cssRules && !walk(r.cssRules, outer)) {
@@ -2135,6 +2163,74 @@
 
   // The page's index, rebuilt when its sheets change (count or top-level rules: CSS-in-JS inserts
   // rules without a DOM change); at most every CLASS_INDEX_MIN_MS, null meanwhile (re-read as before).
+  /** Selectors of the rules that use var(name) for more than movement; null when that can't be told. */
+  function varUseSelectors(sheets, name) {
+    const out = [];
+    const walk = (list, outer) => {
+      for (const r of Array.from(list)) {
+        if (r.href !== undefined && r.styleSheet !== undefined) {
+          let inner;
+          try { inner = r.styleSheet && !isInertSheet(r.href) && r.styleSheet.cssRules; } catch (e) { return false; }
+          if (inner && !walk(inner, outer)) return false;
+          continue;
+        }
+        if (String(r.conditionText || '').includes(name)) return false; // @container style(--x: ...)
+        let sel = outer;
+        if (hasDeclarations(r, outer)) {
+          if (r.selectorText !== undefined) sel = nestSelector(hostSelector(r.selectorText), outer);
+          const use = varUse(r.style.cssText, name);
+          if (use === 'alias' || out.length > MAX_SHEET_SELECTORS) return false;
+          if (use) out.push(sel);
+        }
+        if (r.cssRules && r.cssRules.length && !walk(r.cssRules, sel)) return false;
+      }
+      return true;
+    };
+    for (const s of sheets) {
+      let rules;
+      try { rules = s.cssRules; } catch (e) { return null; }
+      if (!rules || !walk(rules, '')) return null;
+    }
+    return out;
+  }
+
+  const BIG_SUBTREE = 300;
+  /**
+   * Elements to re-read after `root` got new size variables (--nav-overlay-top: 74px): those whose rules use them.
+   * lonelyplanet.com sets one on its navigation, and all 5116 elements inside were read again (4.111).
+   * null: re-read the whole subtree.
+   */
+  function sizeVarTargets(a, root, names) {
+    if (root.getElementsByTagName('*').length < BIG_SUBTREE) return null; // cheaper than reading the sheets
+    for (const sr of a.shadowMos.keys()) if (sr.host && root.contains(sr.host)) return null; // variables reach into shadow trees
+    const sheets = sheetsOf(a.doc);
+    let sig;
+    try { sig = sheetSig(sheets); } catch (e) { return null; }
+    if (!a.varUses || a.varUses.sig !== sig) a.varUses = { sig, sels: new Map() };
+    const found = new Set();
+    for (const name of names) {
+      if (varUse(root.getAttribute('style'), name)) return null;
+      if (!a.varUses.sels.has(name)) a.varUses.sels.set(name, varUseSelectors(sheets, name));
+      const sels = a.varUses.sels.get(name);
+      if (!sels) return null;
+      try {
+        for (const sel of sels) {
+          if (root.matches(sel)) return null;
+          for (const el of Array.from(root.querySelectorAll(sel))) found.add(el);
+        }
+        for (const el of Array.from(root.querySelectorAll('[style*="' + name + '"]'))) {
+          const use = varUse(el.getAttribute('style'), name);
+          if (use === 'alias') return null;
+          if (use) found.add(el);
+        }
+      } catch (e) {
+        return null; // a selector we can't evaluate
+      }
+      if (found.size > MAX_SHEET_TARGETS) return null;
+    }
+    return Array.from(found);
+  }
+
   function classIndexFor(a) {
     const sheets = sheetsOf(a.doc);
     let sig;
@@ -4082,7 +4178,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

@@ -63,3 +63,21 @@ test('nested CSS: full selectors, and the bare declarations of a nested @media b
   assert.ok(A.colorClassIndex([{ cssRules: [{ ...rule('.only', 'width'), cssRules: [{ cssRules: [bare('color')] }] }] }]).color.has('only'));
   assert.ok(A.colorRuleIndex([{ cssRules: [{ ...rule('.only', 'width'), cssRules: [{ cssRules: [bare('color')] }] }] }]).keys.size > 0);
 });
+
+test('a size variable set for the first time: only rules that use it for more than movement matter (4.111, lonelyplanet.com)', () => {
+  const { firstSizeVars, varUse, varUseSelectors } = A;
+  assert.deepStrictEqual(firstSizeVars(null, '--nav-overlay-top: 74px;'), ['--nav-overlay-top']);
+  assert.deepStrictEqual(firstSizeVars('--a: 1px', '--a: 2px; --b: 0.5'), ['--b']);
+  assert.strictEqual(firstSizeVars('--a: 1px', '--a: 2px'), null); // nothing new
+  assert.strictEqual(firstSizeVars('--a: 1px', '--b: 2px'), null); // one went away
+  assert.strictEqual(firstSizeVars('', '--a: 1px; color: red'), null);
+  assert.strictEqual(firstSizeVars('', '--c: red'), null);
+  assert.strictEqual(varUse('top: calc(var(--a) + 1px); color: red', '--a'), '');
+  assert.strictEqual(varUse('color: rgb(0 0 0 / var(--a))', '--a'), 'use');
+  assert.strictEqual(varUse('height: var(--ab)', '--a'), '');
+  assert.strictEqual(varUse('--b: var(--a); top: 0', '--a'), 'alias');
+  const css = (selectorText, cssText, cssRules) => ({ selectorText, style: { cssText, length: 0 }, cssRules });
+  assert.deepStrictEqual(varUseSelectors([{ cssRules: [css('.m', 'top: var(--a);'), css('.h::before', 'height: var(--a);'), css('.o', 'margin: 0;', [css('& .i', 'width: var(--a);')])] }], '--a'), ['.h', ':is(.o) .i']);
+  assert.strictEqual(varUseSelectors([{ cssRules: [css('.x', '--b: var(--a);')] }], '--a'), null);
+  assert.strictEqual(varUseSelectors([{ cssRules: [{ conditionText: 'style(--a: 1px)', cssRules: [] }] }], '--a'), null);
+});
