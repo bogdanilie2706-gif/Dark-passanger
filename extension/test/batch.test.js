@@ -181,3 +181,12 @@ test('visibleFirst: hidden subtrees go last, both groups keep their order (4.111
   const all = [body, main];
   assert.strictEqual(visibleFirst(all), all);
 });
+
+test('runSlice: stops when the time is up, always does one, Infinity does all (4.111, ikea.com pictures)', () => {
+  const { runSlice } = require('../lib/apply.js');
+  const go = (limit, cost) => { let t = 0; const did = []; const rest = runSlice([1, 2, 3, 4], (x) => { did.push(x); t += cost; }, limit, () => t); return [did, rest]; };
+  assert.deepStrictEqual(go(24, 10), [[1, 2, 3], [4]]);
+  assert.deepStrictEqual(go(24, 100), [[1], [2, 3, 4]]);
+  assert.deepStrictEqual(go(Infinity, 100), [[1, 2, 3, 4], []]);
+  assert.deepStrictEqual(runSlice([], () => assert.fail(), 24, () => 0), []);
+});

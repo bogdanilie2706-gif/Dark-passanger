@@ -57,6 +57,7 @@
         written: new WeakMap(), // element -> Map(prop -> value we wrote inline)
         siteInline: new WeakMap(), // element -> Map(prop -> [value, priority] the page had inline there)
         after: new WeakMap(), // element -> its style attribute right after we wrote
+        imgRun: false, // a picture check is scheduled
         imgQueue: [], // loaded pictures waiting for the next batch check (4.104)
         shownColor: new WeakMap(), // element -> the text color it shows with our theme (written or inherited)
         cache: new Map(),
@@ -2371,7 +2372,7 @@
       if (el.complete && el.naturalWidth > 0) ready.push(el);
       else queueImage(a.doc, el);
     }
-    if (ready.length) applyIconBatch(a.doc, ready);
+    if (ready.length) applyIconSlice(a.doc, ready);
   }
 
   /**
@@ -3300,21 +3301,50 @@
   }
   /** Check a picture once it has loaded, together with the others that load in the same frame. */
   function queueImage(doc, img) {
-    img.addEventListener('load', () => {
-      const st = getState(doc);
-      st.imgQueue.push(img);
-      if (st.imgQueue.length > 1) return; // a run is already scheduled
-      const view = doc.defaultView;
-      const run = () => {
-        const list = st.imgQueue.splice(0);
-        if (list.length) withPaused(() => { try { applyIconBatch(doc, list); } catch (e) { /* never break the page */ } });
-      };
-      if (view && view.requestAnimationFrame) {
-        view.requestAnimationFrame(run);
-        view.setTimeout(run, 500); // rAF is paused in background tabs
-      } else if (view) view.setTimeout(run, 16);
-      else run();
-    }, { once: true });
+    img.addEventListener('load', () => queuePictures(doc, [img]), { once: true });
+  }
+  const PICTURE_SLICE_MS = 24;
+  /**
+   * Pure but for the clock: run check(item) until the time is up (at least one); returns what is left.
+   * limit: ms, Infinity = all of them.
+   */
+  function runSlice(items, check, limit, now) {
+    const t0 = now();
+    let i = 0;
+    while (i < items.length && (i === 0 || now() - t0 < limit)) check(items[i++]);
+    return items.slice(i);
+  }
+  /**
+   * Check pictures for at most PICTURE_SLICE_MS and leave the rest for the next frames: 20 product photos in
+   * one go froze ikea.com for 640 ms (4.111). Small ones first: icons and logos are what changes color.
+   */
+  function applyIconSlice(doc, imgs) {
+    const list = Array.from(new Set(imgs)).filter((img) => img.isConnected && img.complete && img.naturalWidth > 0)
+      .map((img) => ({ img, pre: readImageBox(doc, img) }))
+      .sort((x, y) => x.pre.rect.width * x.pre.rect.height - y.pre.rect.width * y.pre.rect.height);
+    const check = (x) => { try { applyIconToImage(doc, x.img, x.pre); } catch (e) { /* never break the page */ } };
+    const rest = runSlice(list, check, doc.hidden ? Infinity : PICTURE_SLICE_MS, () => Date.now());
+    if (rest.length) queuePictures(doc, rest.map((x) => x.img));
+  }
+  function queuePictures(doc, imgs) {
+    const st = getState(doc);
+    st.imgQueue.push(...imgs);
+    if (st.imgRun) return;
+    st.imgRun = true;
+    const view = doc.defaultView;
+    let done = false;
+    const run = () => {
+      if (done) return; // the other timer was first
+      done = true;
+      st.imgRun = false;
+      const list = st.imgQueue.splice(0);
+      if (list.length) withPaused(() => { try { applyIconSlice(doc, list); } catch (e) { /* never break the page */ } });
+    };
+    if (view && view.requestAnimationFrame) {
+      view.requestAnimationFrame(run);
+      view.setTimeout(run, 500); // rAF is paused in background tabs
+    } else if (view) view.setTimeout(run, 16);
+    else run();
   }
 
   function applyIconToImage(doc, img, pre) {
@@ -4199,7 +4229,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, visibleFirst, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, visibleFirst, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {
