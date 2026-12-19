@@ -44,3 +44,4 @@ collector/report.js
 # baseline set: saved third-party pages and their renders (config.json stays tracked)
 eval/baseline/items/
 eval/baseline/last.json
+eval/baseline/last-speed.json

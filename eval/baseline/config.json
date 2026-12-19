@@ -10,6 +10,14 @@
     "contrastSlack": 0.05,
     "pixelShare": 0.01
   },
+  "speedItems": [
+    "en.wikipedia.org_wiki-firefox",
+    "www.joshwcomeau.com_css-interactive-guide-to-flexbox",
+    "mailchimp.com",
+    "workspace.google.com_products-slides",
+    "www.duolingo.com",
+    "www.mozilla.org_en-us"
+  ],
   "items": [
     {
       "id": "docs.djangoproject.com_en-6.1-intro-tutorial01",

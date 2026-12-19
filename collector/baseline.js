@@ -24,9 +24,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIME = { html: 'text/html; charset=utf-8', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', ico: 'image/x-icon', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', pdf: 'application/pdf' };
 
 // Each item gets its own host name (<id>.localhost), because the extension keeps one theme per host.
-const hostOf = (id) => id.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) + '.localhost';
+export const hostOf = (id) => id.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) + '.localhost';
 
-function serveItems(items) {
+export function serveItems(items) {
   const byHost = new Map(items.map((i) => [hostOf(i.id), path.join(ITEMS, i.id)]));
   const server = http.createServer(async (req, res) => {
     const root = byHost.get((req.headers.host || '').split(':')[0]);
