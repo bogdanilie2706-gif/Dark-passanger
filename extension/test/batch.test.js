@@ -115,3 +115,17 @@ test('show/hide: an element is re-read the first time it is shown, then left alo
   assert.strictEqual(A.collectFromRecords(rec, new Set(), shown).size, 1);
   assert.strictEqual(A.collectFromRecords(rec, new Set(), shown).size, 0);
 });
+
+test('isRootStyleInert: a size stored in a variable on <html> is no reason to read the page again (4.111)', () => {
+  assert.ok(A.isRootStyleInert(null, '--bar-height: 0px;'));
+  assert.ok(A.isRootStyleInert('--vh: 8px; top: 0', '--vh: 7.5px; --t: 200ms'));
+  assert.ok(!A.isRootStyleInert(null, '--bg: #fff'));
+  assert.ok(!A.isRootStyleInert('--hue: 200', '--hue: 20')); // hsl(var(--hue) ...)
+  assert.ok(!A.isRootStyleInert('--l: 90%', '--l: 10%'));
+  assert.ok(!A.isRootStyleInert('', 'color-scheme: dark'));
+});
+
+test('isInertSheet: web font services and the Google sign-in button only (4.111)', () => {
+  for (const u of ['https://fonts.googleapis.com/css2?family=Inter', 'https://fonts.googleapis.com/icon?family=Material+Icons', 'https://use.typekit.net/abc.css', 'https://fonts.bunny.net/css?family=x', 'https://accounts.google.com/gsi/style']) assert.ok(A.isInertSheet(u), u);
+  for (const u of ['https://accounts.google.com/gsi/styles.css', 'https://example.com/fonts.googleapis.com/css', 'https://use.fontawesome.com/all.css', '', null]) assert.ok(!A.isInertSheet(u), String(u));
+});

@@ -130,6 +130,13 @@
     return before === after || withoutMotion(before) === withoutMotion(after);
   }
 
+  // A script that stores a measured size on <html> (workspace.google.com: --gws-action-bar-height: 0px) changes no color.
+  const SIZE_VAR = /(^|;)\s*--[\w-]+\s*:\s*-?[\d.]+(?:px|r?em|[sld]?v[hw]|m?s)\s*(?=;|$)/gi;
+  /** Pure: isMotionOnly for the style of <html>/<body>, where any other change re-reads the whole page. */
+  function isRootStyleInert(before, after) {
+    return isMotionOnly((before || '').replace(SIZE_VAR, '$1'), (after || '').replace(SIZE_VAR, '$1'));
+  }
+
   const SHOW_DECL = /(^|;)\s*(?:display|visibility)\s*:[^;]*(?=;|$)/gi;
 
   /**
@@ -216,7 +223,7 @@
           const targets = idx && !classAttrFlips(idx, r.oldValue, now) ? rootClassTargets(a.doc, idx, changedClasses(r.oldValue, now), esc) : null;
           if (targets) for (const el of targets) a.roots.add(el);
           else markRootDirty(a);
-        } else if (r.attributeName !== 'style' || typeof r.oldValue !== 'string' || !isMotionOnly(r.oldValue, t.getAttribute('style'))) markRootDirty(a);
+        } else if (r.attributeName !== 'style' || !isRootStyleInert(r.oldValue, t.getAttribute('style'))) markRootDirty(a);
       }
       else rest.push(r);
     }
@@ -1563,6 +1570,13 @@
     return walk(rules) ? out : null;
   }
 
+  // Sheets that never touch the page's own colors: web font services (only @font-face and font classes) and
+  // Google's sign-in button (only its own widget's ids and classes).
+  // We can't read them (other origin), and one unreadable sheet used to mean "anything may match":
+  // every index off, and the whole page read again when it arrived (workspace.google.com: 5 times, 4.111).
+  const INERT_SHEET = /^https?:\/\/(?:fonts\.googleapis\.com\/(?:css2?|icon)\b|fonts\.bunny\.net\/css|(?:use|p)\.typekit\.net\/|accounts\.google\.com\/gsi\/style$)/i;
+  const isInertSheet = (href) => INERT_SHEET.test(href || '');
+
   /** A <link> that carries a stylesheet (rel=stylesheet, also 'alternate stylesheet'). */
   function isStylesheetLink(link) {
     return /(^|\s)stylesheet(\s|$)/i.test(link.getAttribute('rel') || '');
@@ -1683,7 +1697,7 @@
       for (const r of Array.from(list)) {
         if (r.href !== undefined && r.styleSheet !== undefined) { // @import
           let inner;
-          try { inner = r.styleSheet && r.styleSheet.cssRules; } catch (e) { return false; }
+          try { inner = r.styleSheet && !isInertSheet(r.href) && r.styleSheet.cssRules; } catch (e) { return false; }
           if (inner && !walk(inner, outer)) return false;
           continue;
         }
@@ -1800,7 +1814,7 @@
       for (const r of Array.from(list)) {
         if (r.href !== undefined && r.styleSheet !== undefined) {
           let inner;
-          try { inner = r.styleSheet && r.styleSheet.cssRules; } catch (e) { return false; }
+          try { inner = r.styleSheet && !isInertSheet(r.href) && r.styleSheet.cssRules; } catch (e) { return false; }
           if (inner && !walk(inner, outer)) return false;
           continue;
         }
@@ -1890,7 +1904,7 @@
       for (const r of Array.from(list)) {
         if (r.href !== undefined && r.styleSheet !== undefined) {
           let inner;
-          try { inner = r.styleSheet && r.styleSheet.cssRules; } catch (e) { return false; }
+          try { inner = r.styleSheet && !isInertSheet(r.href) && r.styleSheet.cssRules; } catch (e) { return false; }
           if (inner && !walk(inner, outer)) return false;
           continue;
         }
@@ -2023,7 +2037,7 @@
       try {
         for (const s of Array.from(root.styleSheets || [])) {
           const id = s.ownerNode && s.ownerNode.id;
-          if (!id || !id.startsWith('dark-passenger')) out.push(s);
+          if ((!id || !id.startsWith('dark-passenger')) && !isInertSheet(s.href)) out.push(s);
         }
       } catch (e) { /* ignore */ }
       try { for (const s of Array.from(root.adoptedStyleSheets || [])) out.push(s); } catch (e) { /* ignore */ }
@@ -2202,7 +2216,7 @@
       // "can't tell" = the whole body again (ikea.com: 1056 whole-page re-reads in one visit, 4.104).
       if (!isStylesheetLink(t)) return;
       if (e.type === 'error') a.failedLinks.add(t);
-      else if (doc.body && getState(doc).htmlDone) {
+      else if (doc.body && getState(doc).htmlDone && !isInertSheet(t.href)) {
         // The same file already applies through another <link> (ikea.com loads several sheets twice):
         // nothing can change color.
         if (sameSheetLoaded(doc, t)) return;
@@ -3931,7 +3945,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {
