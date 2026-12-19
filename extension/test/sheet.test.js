@@ -16,12 +16,11 @@ test('sheetColorSelectors: color rules only, pseudo-elements stripped, @media wa
   assert.deepStrictEqual(A.sheetColorSelectors(sheet), ['.a', '.c', '.d', '.e']);
 });
 
-test('sheetColorSelectors: unreadable, @import or nested rules -> null', () => {
+test('sheetColorSelectors: unreadable or @import -> null', () => {
   const cross = {};
   Object.defineProperty(cross, 'cssRules', { get() { throw new Error('SecurityError'); } });
   assert.strictEqual(A.sheetColorSelectors(cross), null);
   assert.strictEqual(A.sheetColorSelectors({ cssRules: [{ href: 'x.css', styleSheet: {} }] }), null);
-  assert.strictEqual(A.sheetColorSelectors({ cssRules: [{ ...rule('.n', 'color'), cssRules: [rule('&:hover', 'color')] }] }), null);
 });
 
 test('sheetColorSelectors: custom properties that hold numbers or sizes are not colors (4.104)', () => {
@@ -51,4 +50,16 @@ test('sameSheetLoaded: a second <link> to a file already applied', () => {
 test('sheetColorSelectors: container-unit sizes on :root are not colors (4.111, stripe.com)', () => {
   const style = { length: 1, 0: '--pricing-card-aside-compact', getPropertyValue: () => '32.1429cqw' };
   assert.deepStrictEqual(A.sheetColorSelectors({ cssRules: [{ selectorText: ':root', style }] }), []);
+});
+
+test('nested CSS: full selectors, and the bare declarations of a nested @media belong to the outer rule (4.111, sanity.io)', () => {
+  const bare = (...props) => ({ style: style(...props) }); // CSSNestedDeclarations: no selectorText
+  const sheet = { cssRules: [
+    { ...rule('.n', 'margin-top'), cssRules: [rule('&:hover', 'color'), rule('.in', 'color'), { cssRules: [bare('color')] }] },
+    { ...rule('.m', 'width'), cssRules: [{ cssRules: [bare('height')] }] },
+    { style: style('color') }, // @font-face and the like: not inside a style rule
+  ] };
+  assert.deepStrictEqual(A.sheetColorSelectors(sheet), [':is(.n):hover', ':is(.n) .in', '.n']);
+  assert.ok(A.colorClassIndex([{ cssRules: [{ ...rule('.only', 'width'), cssRules: [{ cssRules: [bare('color')] }] }] }]).color.has('only'));
+  assert.ok(A.colorRuleIndex([{ cssRules: [{ ...rule('.only', 'width'), cssRules: [{ cssRules: [bare('color')] }] }] }]).keys.size > 0);
 });

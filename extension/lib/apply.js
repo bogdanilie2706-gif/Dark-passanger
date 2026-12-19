@@ -1587,10 +1587,18 @@
     return false;
   }
 
+  /** Pure, CSS nesting: the full selector of a rule inside `outer`: '&' (or an implied descendant) is :is(outer). */
+  function nestSelector(sel, outer) {
+    if (!outer) return sel;
+    return splitTop(sel, (ch) => ch === ',').map((p) => (p.includes('&') ? p.split('&').join(':is(' + outer + ')') : ':is(' + outer + ') ' + p.trim())).join(', ');
+  }
+  /** A rule with declarations: a style rule, or the bare declarations of an @media nested in one (no selector of their own). */
+  const hasDeclarations = (r, outer) => !!r.style && (r.selectorText !== undefined || (!!outer && !r.cssRules));
+
   /**
    * Selectors (pseudo-elements stripped, so they match the host element) of the rules in `sheet`
    * that set a color-related property or a custom property; null when the sheet can't be read
-   * (cross-origin), uses @import / nested style rules, or has too many such rules.
+   * (cross-origin), uses @import, or has too many such rules.
    */
   function sheetColorSelectors(sheet) {
     let rules;
@@ -1601,23 +1609,21 @@
     }
     if (!rules) return null;
     const out = [];
-    const walk = (list) => {
+    const walk = (list, outer) => {
       for (const r of Array.from(list)) {
         if (r.href !== undefined && r.styleSheet !== undefined) return false; // @import
-        if (r.selectorText !== undefined && r.style) {
-          if (r.cssRules && r.cssRules.length) return false; // CSS nesting: keep it simple
-          if (setsColorProp(r.style, COLOR_PROP)) {
-            const sel = r.selectorText.replace(/::?(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b(\([^)]*\))?/g, '').replace(/::[\w-]+(\([^)]*\))?/g, '');
-            out.push(sel.trim() || '*');
-          }
-        } else if (r.cssRules && !walk(r.cssRules)) {
+        if (hasDeclarations(r, outer)) {
+          const sel = r.selectorText === undefined ? outer : nestSelector(r.selectorText.replace(/::?(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b(\([^)]*\))?/g, '').replace(/::[\w-]+(\([^)]*\))?/g, '').trim() || '*', outer);
+          if (setsColorProp(r.style, COLOR_PROP)) out.push(sel);
+          if (r.cssRules && r.cssRules.length && !walk(r.cssRules, sel)) return false;
+        } else if (r.cssRules && !walk(r.cssRules, outer)) {
           return false; // @media / @supports / @layer: walk inside
         }
         if (out.length > MAX_SHEET_SELECTORS) return false;
       }
       return true;
     };
-    return walk(rules) ? out : null;
+    return walk(rules, '') ? out : null;
   }
 
   // Sheets that never touch the page's own colors: web font services (only @font-face and font classes) and
@@ -1758,8 +1764,8 @@
           if (inner && !walk(inner, outer)) return false;
           continue;
         }
-        if (r.selectorText !== undefined && r.style) {
-          const sel = outer ? outer + ' ' + r.selectorText : r.selectorText; // CSS nesting: the outer classes count too
+        if (hasDeclarations(r, outer)) {
+          const sel = r.selectorText === undefined ? outer : outer ? outer + ' ' + r.selectorText : r.selectorText; // CSS nesting: the outer classes count too
           if (setsColorProp(r.style, CLASS_COLOR_PROP)) {
             for (const m of sel.matchAll(CLASS_ATTR)) {
               const t = { op: m[1] || '', v: m[2] ?? m[3] ?? m[4] ?? '', i: !!m[5] };
@@ -1862,11 +1868,6 @@
     const keys = new Map([['t:q', ['q']]]); // the browser's own sheet: q::before/::after quotes
     const anySels = [];
     let any = false;
-    // CSS nesting: '&' (or an implied descendant) is the parent selector, as :is(parent).
-    const resolve = (sel, outer) => {
-      if (!outer) return sel;
-      return splitTop(sel, (ch) => ch === ',').map((p) => (p.includes('&') ? p.split('&').join(':is(' + outer + ')') : ':is(' + outer + ') ' + p.trim())).join(', ');
-    };
     const walk = (list, outer) => {
       for (const r of Array.from(list)) {
         if (r.href !== undefined && r.styleSheet !== undefined) {
@@ -1875,8 +1876,8 @@
           if (inner && !walk(inner, outer)) return false;
           continue;
         }
-        if (r.selectorText !== undefined && r.style) {
-          const selText = resolve(r.selectorText, outer);
+        if (hasDeclarations(r, outer)) {
+          const selText = r.selectorText === undefined ? outer : nestSelector(r.selectorText, outer);
           if (PSEUDO_BOX.test(selText)) {
             const content = String((r.style.getPropertyValue ? r.style.getPropertyValue('content') : r.style.content) || '').trim();
             if (content && content !== 'none' && content !== 'normal') {
@@ -1982,7 +1983,6 @@
   function colorRuleIndex(sheets) {
     const keys = new Map();
     const anySels = [];
-    const resolve = (sel, outer) => (!outer ? sel : splitTop(sel, (ch) => ch === ',').map((p) => (p.includes('&') ? p.split('&').join(':is(' + outer + ')') : ':is(' + outer + ') ' + p.trim())).join(', '));
     const walk = (list, outer) => {
       for (const r of Array.from(list)) {
         if (r.href !== undefined && r.styleSheet !== undefined) {
@@ -1991,8 +1991,8 @@
           if (inner && !walk(inner, outer)) return false;
           continue;
         }
-        if (r.selectorText !== undefined && r.style) {
-          const selText = resolve(r.selectorText, outer);
+        if (hasDeclarations(r, outer)) {
+          const selText = r.selectorText === undefined ? outer : nestSelector(r.selectorText, outer);
           let hit = false;
           for (let i = 0; i < r.style.length && !hit; i++) hit = COLOR_RULE_PROP.test(r.style[i]);
           if (hit) {
@@ -3732,7 +3732,6 @@
   /** The state rules of these sheets that set a background color: [{ sel, value, media }]. */
   function stateBgRules(sheets) {
     const out = [];
-    const resolve = (sel, outer) => (!outer ? sel : splitTop(sel, (ch) => ch === ',').map((p) => (p.includes('&') ? p.split('&').join(':is(' + outer + ')') : ':is(' + outer + ') ' + p.trim())).join(', '));
     const walk = (list, outer, media) => {
       for (const r of Array.from(list)) {
         if (out.length >= STATE_RULES_MAX) return;
@@ -3743,7 +3742,7 @@
           continue;
         }
         let sel = outer;
-        if (r.selectorText !== undefined && r.style) sel = resolve(r.selectorText, outer);
+        if (r.selectorText !== undefined && r.style) sel = nestSelector(r.selectorText, outer);
         if (r.style && sel && STATE_RULE.test(sel)) {
           const value = String(r.style.getPropertyValue('background-color') || r.style.getPropertyValue('background') || '').trim();
           if (value) for (const one of splitTop(sel, (ch) => ch === ',')) if (STATE_RULE.test(one)) out.push({ sel: one.trim(), value, media });
