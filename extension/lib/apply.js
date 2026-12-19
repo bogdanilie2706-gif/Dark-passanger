@@ -16,6 +16,16 @@
   const PSEUDO_STYLE_ID = 'dark-passenger-pseudo';
   // First rule of every pseudo sheet: pseudos of elements being re-read never transition (4.104).
   const HOLD_RULE = '[data-dp-hold]::before,[data-dp-hold]::after,[data-dp-hold]::placeholder{transition:none !important}';
+  // Colors of ::before/::after/::placeholder: a fixed sheet with one rule per pseudo and property. An
+  // element names the rules it needs in data-dp-id and has the colors inline, in custom properties.
+  // One rule per element made every pass rewrite the sheet, and that restyles the whole page (notion.com:
+  // ~400 ms per pass on a slow CPU, 4.111).
+  const PSEUDO_PROPS = ['background-color', 'background-image', 'color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color'];
+  const pseudoToken = (pseudo, prop) => pseudo[2] + PSEUDO_PROPS.indexOf(prop); // '::before', 'color' -> 'b2'
+  const PSEUDO_CSS = HOLD_RULE + '\n' + ['::before', '::after', '::placeholder'].flatMap((ps) => PSEUDO_PROPS.map((prop) => {
+    const k = pseudoToken(ps, prop);
+    return `[data-dp-id~="${k}"]${ps}{${prop}:var(--dp-${k}) !important}`;
+  })).join('\n');
   const hasPseudoId = (el) => el.hasAttribute('data-dp-id') || el.hasAttribute('data-dp-hold');
   const SIDES = ['top', 'right', 'bottom', 'left'];
   const EARLY_STYLE_ID = 'dark-passenger-style';
@@ -46,7 +56,6 @@
         written: new WeakMap(), // element -> Map(prop -> value we wrote inline)
         siteInline: new WeakMap(), // element -> Map(prop -> [value, priority] the page had inline there)
         after: new WeakMap(), // element -> its style attribute right after we wrote
-        nextId: 0, // data-dp-id counter, continues across batches
         imgQueue: [], // loaded pictures waiting for the next batch check (4.104)
         shownColor: new WeakMap(), // element -> the text color it shows with our theme (written or inherited)
         cache: new Map(),
@@ -59,7 +68,6 @@
         shadowRoots: new Set(), // open shadow roots found so far (their content is themed too)
         textColor: new WeakMap(), // element -> original computed text color (to see what children inherit)
         bodyText: new WeakMap(), // element -> is (or inherits) paragraph text
-        pseudoRules: new Map(), // style container (html or shadow root) -> Map('id::before' -> rule)
         faces: new WeakMap(), // box that paints a button from under its label -> its mapped color (4.113)
         stateColors: null,
         stateBig: new Map(), // state rule selector -> its element is bigger than a button (4.118)
@@ -1285,6 +1293,29 @@
         }
       }
 
+      let pseudoOverrides = 0;
+      const pseudoIds = new Map(); // element -> its data-dp-id
+      for (const [el, pseudo, decls] of pseudoJobs) {
+        // Every value is validated before it becomes CSS text; a bad one drops the pseudo's colors (6.9).
+        if (!decls.length || !decls.every(([p, v]) => (p === 'background-image' ? Color.safeCssValue(v) : Color.safeCssColor(v)) !== null)) continue;
+        let w = jobOf.get(el);
+        if (!w) { w = []; jobs.push([el, w, false]); jobOf.set(el, w); }
+        for (const [p, v] of decls) {
+          const k = pseudoToken(pseudo, p);
+          w.push([`--dp-${k}`, v]);
+          pseudoIds.set(el, pseudoIds.has(el) ? `${pseudoIds.get(el)} ${k}` : k);
+        }
+        pseudoOverrides += decls.length;
+        const rn = el.getRootNode ? el.getRootNode() : null;
+        const box = rn && rn.host ? rn : html; // document styles don't reach into shadow trees
+        if (!(box === html ? doc : box).getElementById(PSEUDO_STYLE_ID)) {
+          const ps = doc.createElement('style');
+          ps.id = PSEUDO_STYLE_ID;
+          ps.textContent = PSEUDO_CSS;
+          box.appendChild(ps);
+        }
+      }
+
       // Pass 2: write.
       let overrides = 0;
       for (const [el, writes, animated] of jobs) {
@@ -1311,41 +1342,11 @@
           }
           el.style.setProperty(prop, value, 'important');
           w.set(prop, el.style.getPropertyValue(prop));
-          overrides++;
+          if (!prop.startsWith('--')) overrides++; // pseudo colors are counted apart
         }
       }
-      let pseudoOverrides = 0;
-      if (pseudoJobs.length) {
-        const byRoot = new Map(); // style container (html or shadow root) -> rules
-        for (const [el, pseudo, decls] of pseudoJobs) {
-          let id = el.getAttribute('data-dp-id');
-          if (id === null) {
-            id = String(++st.nextId);
-            el.setAttribute('data-dp-id', id);
-          }
-          const rn = el.getRootNode ? el.getRootNode() : null;
-          const box = rn && rn.host ? rn : html; // document styles don't reach into shadow trees
-          let rules = st.pseudoRules.get(box);
-          if (!rules) st.pseudoRules.set(box, (rules = new Map()));
-          // One rule per element and pseudo, replaced on every re-theme (rules used to pile up).
-          // Every value is validated before it becomes CSS text; a bad one drops the rule (6.9).
-          if (decls.length && !decls.every(([p, v]) => (p === 'background-image' ? Color.safeCssValue(v) : Color.safeCssColor(v)) !== null)) decls.length = 0;
-          if (decls.length) rules.set(id + pseudo, `[data-dp-id="${id}"]${pseudo}{${decls.map(([p, v]) => `${p}:${v} !important`).join(';')}}`);
-          else if (!rules.delete(id + pseudo)) continue;
-          byRoot.set(box, rules);
-          pseudoOverrides += decls.length;
-        }
-        for (const [box, rules] of byRoot) {
-          let ps = (box === html ? doc : box).getElementById(PSEUDO_STYLE_ID);
-          if (!ps) {
-            ps = doc.createElement('style');
-            ps.id = PSEUDO_STYLE_ID;
-            box.appendChild(ps);
-          }
-          const text = HOLD_RULE + '\n' + Array.from(rules.values()).join('\n');
-          if (ps.textContent !== text) ps.textContent = text; // a rewrite restyles the whole page
-        }
-      }
+      for (const [el, ids] of pseudoIds) if (el.getAttribute('data-dp-id') !== ids) el.setAttribute('data-dp-id', ids);
+      for (const el of held) if (!pseudoIds.has(el)) el.removeAttribute('data-dp-id'); // its colors went with the old inline style
       if (html.getAttribute('data-dp-applied') !== currentLabel) html.setAttribute('data-dp-applied', currentLabel);
       // Commit the new values (elements and pseudos) with transitions still off, in ONE style flush,
       // then give the page its transitions back.

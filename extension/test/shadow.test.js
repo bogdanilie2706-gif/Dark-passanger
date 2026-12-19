@@ -112,9 +112,10 @@ test('pseudo rules for shadow elements go into a style element inside the shadow
   assert.ok(inner.style.getPropertyValue('background-color'), 'inline override inside the shadow tree');
   assert.ok(stats.pseudoOverrides > 0);
   assert.ok(sr.styleEl, 'pseudo style lives in the shadow root');
-  assert.match(sr.styleEl.textContent, /\[data-dp-id="1"\]::before/);
+  assert.match(sr.styleEl.textContent, /\[data-dp-id~="b0"\]::before\{background-color:var\(--dp-b0\)/);
   assert.strictEqual(styles.has('dark-passenger-pseudo'), false, 'nothing leaks into the document style');
-  assert.strictEqual(inner.getAttribute('data-dp-id'), '1');
+  assert.match(inner.getAttribute('data-dp-id'), /^b0\b/);
+  assert.ok(inner.style.getPropertyValue('--dp-b0'), 'the color itself is inline');
 });
 
 test('revertBaseline cleans inside shadow roots', () => {
@@ -147,8 +148,8 @@ test('pseudo-element gradients: fade to white maps to a fade to dark, keeping al
     backgroundImage: 'linear-gradient(rgba(255, 255, 255, 0), rgb(255, 255, 255))',
   };
   A.applyToElements(doc, win, A.withShadows(doc, [html, body, host]));
-  const css = host.shadowRoot.styleEl.textContent;
-  const m = css.match(/background-image:linear-gradient\(rgba\((\d+), (\d+), (\d+), 0\), rgb\((\d+), (\d+), (\d+)\)\)/);
+  const css = inner.style.getPropertyValue('--dp-b1');
+  const m = css.match(/^linear-gradient\(rgba\((\d+), (\d+), (\d+), 0\), rgb\((\d+), (\d+), (\d+)\)\)/);
   assert.ok(m, css);
   assert.ok(Number(m[4]) < 100 && Number(m[1]) < 100, 'both stops are dark');
   assert.ok(styles);
