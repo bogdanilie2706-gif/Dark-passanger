@@ -2285,6 +2285,25 @@
     return ca[i].compareDocumentPosition(cb[i]) & 4 ? -1 : 1;
   }
 
+  /**
+   * Elements in closed menus and dialogs (display: none) go last. lonelyplanet.com's menu holds 5584 of its 6666
+   * elements, before the content, and reading a hidden element is many times slower (the browser keeps no style for it).
+   * Parents still come before their children: nothing visible is inside a hidden element.
+   */
+  function visibleFirst(items) {
+    const shown = [];
+    const hidden = [];
+    let box = null; // the last hidden element: what is inside it needs no check
+    for (const el of items) {
+      if (box && box.contains(el)) hidden.push(el);
+      else if (typeof el.checkVisibility === 'function' && el.isConnected && !el.checkVisibility()) {
+        box = el;
+        hidden.push(el);
+      } else shown.push(el);
+    }
+    return hidden.length ? shown.concat(hidden) : items;
+  }
+
   function flush(force) {
     const a = active;
     if (!a) return null;
@@ -2319,7 +2338,9 @@
     if (list.length > 1) list = splitBatch(list, Infinity).batch.sort(docOrder);
     // Always full batches: per-batch overhead (sheet scans, commit restyle) made small batches far
     // costlier in total (4.104 measurement: allrecipes scroll 1 fps with ~50-element batches).
-    const split = splitBatch(list.concat(carry), MAX_BATCH);
+    let queue = splitBatch(list.concat(carry), Infinity).batch;
+    if (queue.length > MAX_BATCH) queue = visibleFirst(queue);
+    const split = splitBatch(queue, MAX_BATCH);
     a.carry = split.rest;
     let stats = null;
     if (split.batch.length) {
@@ -4178,7 +4199,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, splitBatch, visibleFirst, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

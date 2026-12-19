@@ -168,3 +168,16 @@ test('isSizeVarUpdate and added nodes: a progress number and <link>/<script> nee
   const out = collectFromRecords([{ type: 'childList', addedNodes: [n('link'), div, n('script'), style] }], new Set());
   assert.deepStrictEqual([...out], [div, style]);
 });
+
+test('visibleFirst: hidden subtrees go last, both groups keep their order (4.111, lonelyplanet.com)', () => {
+  const { visibleFirst } = require('../lib/apply.js');
+  let checks = 0;
+  const el = (name, shown, inside = []) => ({ name, isConnected: true, contains: (x) => inside.includes(x), checkVisibility: () => { checks++; return shown; } });
+  const a = el('a', false), b = el('b', false);
+  const menu = el('menu', false, [a, b]);
+  const body = el('body', true), main = el('main', true);
+  assert.deepStrictEqual(visibleFirst([body, menu, a, b, main]).map((e) => e.name), ['body', 'main', 'menu', 'a', 'b']);
+  assert.strictEqual(checks, 3); // nothing inside the hidden menu is checked
+  const all = [body, main];
+  assert.strictEqual(visibleFirst(all), all);
+});
