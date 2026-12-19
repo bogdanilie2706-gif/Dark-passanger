@@ -2702,6 +2702,8 @@
       const shapes = [];
       const fills = [];
       const strokes = [];
+      let plate = null; // the first painted shape, when it is a dark rect that fills the drawing
+      let onPlate = false;
       for (const s of svg.querySelectorAll('path, rect, circle, ellipse, polygon')) {
         const look = win.getComputedStyle(s);
         const line = Color.parse(look.stroke);
@@ -2712,6 +2714,9 @@
         const f = Color.parse(look.fill);
         if (!f || f.a === 0) continue;
         const o = Color.rgbToOklch(f);
+        if (!fills.length && s.localName === 'rect' && f.a > 0.9 && o.l < SVG_GLYPH_MAX_L &&
+            coversViewBox(s.getAttribute('width'), s.getAttribute('height'), svg.getAttribute('viewBox'))) plate = s;
+        else if (plate && o.l >= SVG_BACKDROP_L) onPlate = true;
         fills.push({ L: o.l, C: o.c, h: o.h });
         if (o.l < SVG_BACKDROP_L && o.c < SVG_BACKDROP_C) continue;
         const sym = s.closest('symbol');
@@ -2724,10 +2729,13 @@
       const order = new Map();
       let i = 0;
       for (const d of svg.querySelectorAll('*')) order.set(d, i++);
-      info = { shapes, multi: isMulticolorArtwork(fills), blackWhite: isBlackAndWhite(fills, strokes), order };
+      info = { shapes, multi: isMulticolorArtwork(fills), blackWhite: isBlackAndWhite(fills, strokes), order, plate: onPlate ? plate : null };
       cache.set(svg, info);
     }
     if (info.blackWhite) return L >= BW_PAPER_L ? 'paper' : false;
+    // A dark plate under a light wordmark is a surface, not ink: lifted like text it became a light box
+    // around livescience.com's logo (4.126).
+    if (info.plate === el) return true;
     const dark = L < SVG_GLYPH_MAX_L;
     if (info.multi && !dark) return true;
     if (!dark) return false;
@@ -4253,7 +4261,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, visibleFirst, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

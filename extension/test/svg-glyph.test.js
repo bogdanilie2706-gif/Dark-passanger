@@ -131,3 +131,20 @@ test('insideBigArtwork: a small animated drawing counts once its parts have colo
   svg.lottie = true;
   assert.strictEqual(A.insideBigArtwork(node, win), svg);
 });
+
+test('glyphOnSvgShape: a dark plate under a light wordmark keeps its color, a dark icon rect does not (4.126)', () => {
+  const draw = (nodes, viewBox = '0 0 317 60') => {
+    const svg = { getAttribute: () => viewBox };
+    svg.nodes = nodes.map(([localName, fill, w, h]) => ({ localName, fill, ownerSVGElement: svg, closest: () => null,
+      getAttribute: (a) => ({ width: w, height: h })[a] || null, getBoundingClientRect: () => R(0, 0, Number(w) || 10, Number(h) || 10) }));
+    svg.querySelectorAll = () => svg.nodes;
+    return svg.nodes;
+  };
+  const win = { getComputedStyle: (n) => ({ fill: n.fill, stroke: 'none' }) };
+  const keeps = (nodes, i = 0) => A.glyphOnSvgShape(nodes[i], win, new WeakMap(), nodes[i].fill);
+  const NAVY = 'rgb(2, 57, 83)', WHITE = 'rgb(255, 255, 255)', ORANGE = 'rgb(250, 174, 57)';
+  assert.strictEqual(keeps(draw([['rect', NAVY, '317', '60'], ['path', ORANGE], ['path', WHITE]])), true);
+  assert.strictEqual(keeps(draw([['rect', NAVY, '317', '60']])), false, 'nothing light on it: ink');
+  assert.strictEqual(keeps(draw([['rect', NAVY, '40', '8'], ['path', ORANGE]])), false, 'a bar of an icon');
+  assert.strictEqual(keeps(draw([['path', WHITE], ['rect', NAVY, '317', '60']]), 1), false, 'not the ground of the drawing');
+});
