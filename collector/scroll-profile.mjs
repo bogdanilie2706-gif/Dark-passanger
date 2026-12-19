@@ -29,7 +29,8 @@ const dt = profile.timeDeltas; const counts = new Map();
 profile.samples.forEach((id, i) => counts.set(id, (counts.get(id) || 0) + (dt[i] || 0)));
 let ours = 0;
 const inOurs = (id) => { for (let x = id; x; x = parent.get(x)) { const u = byId.get(x).callFrame.url; if (/(apply|color|csscolor|baseline|detect)\.js$/.test(u)) return true; } return false; };
-for (const [id, us] of counts) { const n = byId.get(id); const f = n.callFrame; if (inOurs(id)) ours += us; const k = `${f.functionName || '(anon)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}`; self.set(k, (self.get(k) || 0) + us); }
+for (const [id, us] of counts) { const n = byId.get(id); const f = n.callFrame; if (inOurs(id)) ours += us; const up = !f.url && parent.has(id) && !f.functionName.startsWith('(') ? byId.get(parent.get(id)).callFrame : null; // native call: who makes it
+  const k = `${f.functionName || '(anon)'} ${f.url.split('/').pop()}:${f.lineNumber + 1}` + (up ? ` < ${up.functionName || '(anon)'} ${up.url.split('/').pop()}:${up.lineNumber + 1}` : ''); self.set(k, (self.get(k) || 0) + us); }
 const passes = await p.evaluate(() => window.__dpPasses);
 console.log(JSON.stringify({ firstPassMs: first, ourMsScroll: Math.round(ours / 1000), passes: passes.length, passEls: passes.reduce((s, x) => s + x[0], 0), passMs: passes.reduce((s, x) => s + x[1], 0) }));
 const rec = await p.evaluate(() => window.__dpRec);

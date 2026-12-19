@@ -3764,23 +3764,26 @@
   }
 
   // Once the page is settled, when the browser is idle; again only when the page's sheets changed.
+  // Counting the rules of every sheet is slow too (stripe.com: ~0.5 s of a 10 s scroll at 4x throttling
+  // when each pass did it), so that also waits for the idle step, at most once per STATE_RULES_MS (4.104).
   function queueStateRules(doc, win, map) {
     const st = getState(doc);
+    st.stateWant = map; // a re-theme while a check is waiting: the check uses the new colors
     if (st.statesQueued || !doc.styleSheets || typeof win.setTimeout !== 'function') return;
-    let sig;
-    const sheets = sheetsOf(doc).filter((s) => !(s.ownerNode && s.ownerNode.getRootNode && s.ownerNode.getRootNode() !== doc));
-    sig = String(sheets.length);
-    for (const s of sheets) { try { sig += ',' + s.cssRules.length; } catch (e) { sig += ',x'; } }
-    if (st.stateSig === sig && st.stateMap === map) return;
     st.statesQueued = true;
     const run = () => {
       st.statesQueued = false;
       const html = doc.documentElement;
       if (states.get(doc) !== st || !html || !html.hasAttribute('data-dp-applied')) return;
-      st.stateSig = sig;
-      st.stateMap = map;
       st.statesAt = Date.now();
-      try { writeStateRules(doc, win, map, sheets); } catch (e) { /* the page keeps its own states */ }
+      const want = st.stateWant;
+      const sheets = sheetsOf(doc).filter((s) => !(s.ownerNode && s.ownerNode.getRootNode && s.ownerNode.getRootNode() !== doc));
+      let sig = String(sheets.length);
+      for (const s of sheets) { try { sig += ',' + s.cssRules.length; } catch (e) { sig += ',x'; } }
+      if (st.stateSig === sig && st.stateMap === want) return;
+      st.stateSig = sig;
+      st.stateMap = want;
+      try { writeStateRules(doc, win, want, sheets); } catch (e) { /* the page keeps its own states */ }
     };
     const idle = () => (win.requestIdleCallback ? win.requestIdleCallback(run, { timeout: 2000 }) : run());
     win.setTimeout(idle, Math.max(0, STATE_RULES_MS - (Date.now() - (st.statesAt || 0))));
