@@ -135,7 +135,15 @@ async function confirmFails(page, fails, min, outDir) {
 }
 
 // Runs in the page. Returns failing runs and counts.
-const PROBE = (full, min) => {
+/** Pure: does this inset box-shadow (computed style text) reach the text, or is it only a thin ring or edge line (rei.com's buttons)? */
+export function insetReachesText(part, w, h) {
+  const [x = 0, y = 0, blur = 0, spread = 0] = (part.replace(/[a-z-]+\([^)]*\)/gi, '').match(/-?[\d.]+(?=px)/g) || []).map(Number);
+  const reach = Math.max(Math.abs(x), Math.abs(y)) + blur + spread;
+  return reach > 4 && reach >= 0.2 * Math.min(w, h);
+}
+
+const PROBE = (full, min, insetSrc) => {
+  const insetReachesText = new Function('return ' + insetSrc)();
   const parse = (css) => {
     const m = css && css.match(/rgba?\(([^)]+)\)/);
     if (!m) return null;
@@ -183,7 +191,8 @@ const PROBE = (full, min) => {
         for (const part of cs.boxShadow.split(/,(?![^(]*\))/)) {
           if (!part.includes('inset')) continue;
           const c = colorsIn(part)[0];
-          if (c && c.a > 0.3) extra.push({ c, from: desc(e) + ' inset-shadow' });
+          const box = e.getBoundingClientRect();
+          if (c && c.a > 0.3 && insetReachesText(part, box.width, box.height)) extra.push({ c, from: desc(e) + ' inset-shadow' });
         }
       }
       const bg = /^text(, text)*$/.test(cs.backgroundClip || '') ? null : parse(cs.backgroundColor);
@@ -297,7 +306,7 @@ async function main() {
         const dbg = await page.evaluate(() => document.documentElement.getAttribute('data-dp-debug-map'));
         if (dbg) for (const [k, v] of Object.entries(JSON.parse(dbg))) if (k.startsWith('bg|')) console.log(`    map ${k} -> ${v}`);
       }
-      const res = await page.evaluate(PROBE, opts.full, opts.min);
+      const res = await page.evaluate(PROBE, opts.full, opts.min, insetReachesText.toString());
       const shot = path.join(outDir, opts.unthemed ? 'contrast-unthemed.png' : 'contrast-themed.png');
       await page.screenshot({ path: shot }).catch(() => {});
       const suspects = res.fails.length;

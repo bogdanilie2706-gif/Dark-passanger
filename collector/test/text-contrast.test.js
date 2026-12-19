@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert';
-import { contrast, dominantColor, pixelsPass, inkShare } from '../text-contrast.js';
+import { contrast, dominantColor, pixelsPass, inkShare, insetReachesText } from '../text-contrast.js';
 
 const px = (...runs) => Uint8Array.from(runs.flatMap(([n, r, g, b]) => Array(n).fill([r, g, b, 255]).flat()));
 const BLACK = { r: 0, g: 0, b: 0 };
@@ -28,4 +28,11 @@ test('pixelsPass: clears text on a painted button, never unreadable text or a bu
 test('inkShare: share of pixels near the text color', () => {
   assert.strictEqual(inkShare(BLACK, new Uint8Array([0, 0, 0, 255, 255, 255, 255, 255])), 0.5);
   assert.strictEqual(inkShare(BLACK, new Uint8Array(0)), 0);
+});
+
+test('insetReachesText: a 1px ring or a bottom line is no surface; a shadow that fills the box is', () => {
+  assert.strictEqual(insetReachesText('rgb(75, 74, 72) 0px 0px 0px 1px inset', 120, 44), false);
+  assert.strictEqual(insetReachesText('rgba(0, 0, 0, 0.5) 0px -2px 0px 0px inset', 120, 44), false);
+  assert.strictEqual(insetReachesText('rgb(255, 240, 0) 0px -20px 0px 0px inset', 120, 24), true);
+  assert.strictEqual(insetReachesText('rgb(0, 80, 0) 0px 0px 0px 100px inset', 120, 44), true);
 });
