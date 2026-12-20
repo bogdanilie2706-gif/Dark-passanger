@@ -2386,8 +2386,11 @@
     drainRecords();
     const st = getState(a.doc);
     const html = a.doc.documentElement;
-    if (!force && a.doc.readyState === 'loading' && stylesheetsPending(a)) {
-      // Computed colors are wrong until the page's stylesheets arrive; wait (bounded).
+    const pending = !force && (a.doc.readyState === 'loading' || !!a.onIdle) && stylesheetsPending(a);
+    if (!pending) a.waitSince = 0;
+    else {
+      // Computed colors are wrong until the page's stylesheets arrive; wait, once and bounded. Also after the page is
+      // parsed, until it has been themed once: stripe.com's sheets come later than that (4.111).
       if (!a.waitSince) a.waitSince = Date.now();
       if (Date.now() - a.waitSince < STYLESHEET_WAIT_MS) {
         a.scheduled = true;
@@ -2398,9 +2401,15 @@
         return null;
       }
     }
-    a.waitSince = 0;
     const roots = Array.from(a.roots);
     a.roots.clear();
+    // A whole-page re-read is planned (a burst of late sheets) and the body is read now: this one sees them all.
+    if (a.rootTimer && roots.includes(a.doc.body)) {
+      a.win.clearTimeout(a.rootTimer);
+      a.rootTimer = 0;
+      a.rootDirtySince = 0;
+      if (!roots.includes(html)) roots.push(html);
+    }
     // Whole-page re-reads (html/body roots: initial pass, theme-class toggles) queue behind
     // the small subtrees that mutations add, so new content is themed within a frame even
     // while a 13k-element page (Wikipedia) is still being worked through (4.17).
@@ -2559,10 +2568,10 @@
     a.doc.removeEventListener('error', a.sheetListener, true);
   }
 
-  /** Process everything queued right now (e.g. at DOMContentLoaded). Returns stats or null. */
-  function flushObserver() {
+  /** Process everything queued right now; `wait`: unless stylesheets are still loading (at DOMContentLoaded). Returns stats or null. */
+  function flushObserver(wait) {
     if (!active) return null;
-    return flush(true);
+    return flush(!wait);
   }
 
   function isObserving() {

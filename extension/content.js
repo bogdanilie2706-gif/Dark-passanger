@@ -164,7 +164,7 @@
     whenDomReady(() => {
       if (!themeEnabled()) return;
       try {
-        DPApply.flushObserver();
+        DPApply.flushObserver(true);
       } catch (e) {
         // ignore
       }
