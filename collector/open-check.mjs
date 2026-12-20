@@ -44,7 +44,8 @@ const CHECK = async () => {
     const ms = Math.round(performance.now() - t), first = colors(e);
     for (let i = 0; i < 30; i++) await frame();
     const late = colors(e);
-    out.push({ id, ms, n: late.length, changed: first.filter((c, i) => c !== late[i]).length, light: late.filter(isLight).length, first: first.slice(0, 4) });
+    out.push({ id, ms, n: late.length, changed: first.filter((c, i) => c !== late[i]).length, light: late.filter(isLight).length, first: first.slice(0, 4),
+      diff: first.map((c, i) => [i, c, late[i]]).filter(([, c, l]) => c !== l).slice(0, 3).map(([i, c, l]) => `#${i} ${c} -> ${l}`) });
   }
   return out;
 };
@@ -65,6 +66,7 @@ try {
       const bad = r.changed > 0 || r.light > 0;
       if (bad) process.exitCode = 1;
       console.log(`${bad ? 'BAD' : 'ok '} visit ${visit} ${r.id.padEnd(8)} ${r.n} elements, ${r.changed} changed after the first frame, ${r.light} light, frame ${r.ms} ms`);
+      for (const d of r.diff) console.log('      ' + d);
       if (args.includes('--html')) for (const c of r.first) console.log('      ' + c);
     }
     await p.close();
