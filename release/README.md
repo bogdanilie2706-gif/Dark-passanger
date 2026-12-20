@@ -46,5 +46,6 @@ Checked on 2026-12-11: all 19 files match.
 - `alarms`: daily cleanup of themes unused for 30 days.
 - `tabs`: the popup reads the current tab's URL to show and toggle the site, and reloads the tab after "Regenerate theme".
 - `<all_urls>` host permission + content script on all pages: needed to theme any site, and to let the PDF viewer download a PDF from any site.
+- Style files from another host: their rules are hidden from a content script, so `lib/apply.js` (`copySheets`) reads the same file once more with `fetch(url, { mode: 'cors', credentials: 'omit', cache: 'force-cache' })`, only if the server's CORS headers allow it (1 MB per file, 100 files and 3 MB per page). The text goes into a constructed `CSSStyleSheet` that is never attached to the page; it is only used to look up which selectors set colors.
 - `webRequest` + `webRequestBlocking` (0.2.0): to see that a top-level page response is a PDF (Content-Type / .pdf address, not a download) and redirect it to the add-on's viewer before Firefox opens it. Only headers of main-frame responses are checked; nothing is stored. Turned off by the "Dark PDFs" switch.
 - `web_accessible_resources: pdf/viewer.html` (0.2.0): a redirect target must be web-accessible.

@@ -2292,8 +2292,78 @@
     return { color, classAttr };
   }
 
-  /** The page's sheets (document, adopted, shadow roots), without our own <style> elements. */
+  // ---- 4.122: style files of another host (owner decision Q11) ----
+  // Firefox hides the rules of a style file from another host, and one such file switches every index
+  // off (stripe.com). When its server allows reading it (CORS), read the same file once more, cache
+  // first and without cookies, and look the rules up in that copy. The page never gets the copy.
+  const COPY_MAX_BYTES = 1024 * 1024; // per file
+  const COPY_MAX_TOTAL = 3 * 1024 * 1024; // per page
+  const COPY_MAX_FILES = 100; // per page
+  const COPY_BATCH = 8; // files read at the same time
+  const COPY_DELAY_MS = 500; // after the page has loaded, so it never competes with the page's own files
+  const sheetCopies = new WeakMap(); // sheet -> readable copy
+  const isBlind = (s) => { try { return !s.cssRules; } catch (e) { return true; } };
+  const readableSheet = (s) => (s && !s.disabled && sheetCopies.get(s)) || s;
+
+  /** Pure: may this style file be read again? Only web addresses, not the services we ignore anyway. */
+  const copyAllowed = (href) => /^https?:\/\//i.test(href || '') && !isInertSheet(href);
+
+  /** The text of a style file, or null: refused, not CSS, too big, or incomplete without its @import files. */
+  async function fetchSheetText(url, max) {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const r = await fetch(url, { mode: 'cors', cache: 'force-cache', credentials: 'omit', signal: controller ? controller.signal : undefined });
+    const b = await readLimited(r, controller, max, /^text\/css\b/);
+    if (!b) return null;
+    const text = await b.text(); // may be empty (stripe.com has such a file)
+    return /@import\b/i.test(text) ? null : { text, size: b.size };
+  }
+
+  async function copySheets(doc, win, st) {
+    const job = st.sheetCopy;
+    const copyOne = async (s) => {
+      const got = job.files++ < COPY_MAX_FILES && copyAllowed(s.href) && await fetchSheetText(s.href, COPY_MAX_BYTES).catch(() => null);
+      if (!got || (job.bytes += got.size) > COPY_MAX_TOTAL) return false;
+      const media = s.media && s.media.mediaText;
+      const copy = media ? new win.CSSStyleSheet({ media }) : new win.CSSStyleSheet();
+      await copy.replace(got.text);
+      sheetCopies.set(s, copy);
+      return true;
+    };
+    // The first file alone: a server that refuses is asked once. stripe.com has 41 small files.
+    for (let batch = 1; ; batch = COPY_BATCH) {
+      const todo = blindSheets(doc).slice(0, batch);
+      if (!todo.length || states.get(doc) !== st) return;
+      const done = await Promise.all(todo.map(copyOne));
+      // The indexes need every file: one that can't be read makes the others useless.
+      if (done.includes(false)) { job.off = true; return; }
+    }
+  }
+
+  function queueSheetCopies(doc) {
+    const st = getState(doc);
+    const win = doc.defaultView;
+    if (!win || typeof fetch !== 'function' || typeof win.CSSStyleSheet !== 'function' || typeof win.setTimeout !== 'function') return;
+    if (!st.sheetCopy) st.sheetCopy = { busy: false, off: false, files: 0, bytes: 0 };
+    const job = st.sheetCopy;
+    if (job.busy || job.off) return;
+    job.busy = true;
+    const run = () => copySheets(doc, win, st).catch(() => { job.off = true; }).then(() => { job.busy = false; });
+    const later = () => win.setTimeout(run, COPY_DELAY_MS);
+    if (doc.readyState === 'complete') later();
+    else win.addEventListener('load', later, { once: true });
+  }
+
+  const blindSheets = (doc) => pageSheets(doc).filter((s) => !sheetCopies.has(s) && isBlind(s));
+
+  /** The page's sheets, the unreadable ones replaced by our copy when there is one. */
   function sheetsOf(doc) {
+    const sheets = pageSheets(doc);
+    if (sheets.some((s) => !sheetCopies.has(s) && isBlind(s))) queueSheetCopies(doc);
+    return sheets.map(readableSheet);
+  }
+
+  /** The page's sheets (document, adopted, shadow roots), without our own <style> elements. */
+  function pageSheets(doc) {
     const out = [];
     const add = (root) => {
       if (!root) return;
@@ -3923,11 +3993,13 @@
     return w <= TEXT_FETCH_MAX_W && h <= TEXT_FETCH_MAX_H && w >= 2 * h;
   }
   /** Reads a fetch Response into a Blob when it is a small image; null (and abort) otherwise. */
-  async function readLimitedImage(r, controller, max = LOGO_FETCH_MAX_BYTES) {
+  const readLimitedImage = (r, controller, max = LOGO_FETCH_MAX_BYTES) => readLimited(r, controller, max, /^image\//);
+  /** The same for any content type that matches `wanted`. */
+  async function readLimited(r, controller, max, wanted) {
     const stop = () => { try { if (controller) controller.abort(); } catch (e) { /* ignore */ } return null; };
     if (!r || !r.ok) return stop();
     const type = String((r.headers && r.headers.get('content-type')) || '').toLowerCase();
-    if (!/^image\//.test(type.trim())) return stop();
+    if (!wanted.test(type.trim())) return stop();
     const lenHeader = r.headers.get('content-length');
     if (lenHeader !== null && lenHeader !== '' && !(Number(lenHeader) <= max)) return stop();
     if (!r.body || typeof r.body.getReader !== 'function') {
@@ -4554,7 +4626,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
