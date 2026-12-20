@@ -281,10 +281,19 @@
     }
     const added = new Set();
     const changed = [];
+    const varsOf = new Map(); // record -> size variables it sets for the first time
+    for (const r of rest) {
+      if (r.type !== 'attributes' || r.attributeName !== 'style' || !r.target || r.target.nodeType !== 1) continue;
+      const vars = firstSizeVars(r.oldValue, r.target.getAttribute('style'));
+      if (vars) varsOf.set(r, vars);
+    }
+    // Many small boxes at once cost as much as a big one (stripe.com's cards: 38 boxes, 536 elements read again, 4.104).
+    const many = varsOf.size > 0 && subtreesReach(new Set(Array.from(varsOf.keys(), (r) => r.target)), BIG_SUBTREE);
+    const allVars = many ? new Set([].concat(...varsOf.values())) : null;
     for (const r of rest) {
       if (r.type === 'attributes') {
-        const vars = r.attributeName === 'style' && r.target && r.target.nodeType === 1 ? firstSizeVars(r.oldValue, r.target.getAttribute('style')) : null;
-        const targets = vars && sizeVarTargets(a, r.target, vars);
+        const vars = many ? varsOf.get(r) : null;
+        const targets = vars && sizeVarTargets(a, r.target, vars, allVars);
         if (targets) for (const el of targets) added.add(el);
         else changed.push(r);
       } else collectFromRecords([r], added);
@@ -2227,7 +2236,13 @@
   // rules without a DOM change); at most every CLASS_INDEX_MIN_MS, null meanwhile (re-read as before).
   /** Selectors of the rules that use var(name) for more than movement; null when that can't be told. */
   function varUseSelectors(sheets, name) {
-    const out = [];
+    return varUseIndex(sheets, [name]).get(name);
+  }
+
+  /** The same for several names in one walk: reading every rule once per name took ~0.9 s on stripe.com (4.104). */
+  function varUseIndex(sheets, names) {
+    const out = new Map(names.map((n) => [n, []]));
+    const unknown = (n) => out.set(n, null);
     const walk = (list, outer) => {
       for (const r of Array.from(list)) {
         if (r.href !== undefined && r.styleSheet !== undefined) {
@@ -2236,13 +2251,21 @@
           if (inner && !walk(inner, outer)) return false;
           continue;
         }
-        if (String(r.conditionText || '').includes(name)) return false; // @container style(--x: ...)
+        const cond = String(r.conditionText || '');
+        if (cond.includes('--')) for (const n of names) if (cond.includes(n)) unknown(n); // @container style(--x: ...)
         let sel = outer;
         if (hasDeclarations(r, outer)) {
           if (r.selectorText !== undefined) sel = nestSelector(hostSelector(r.selectorText), outer);
-          const use = varUse(r.style.cssText, name);
-          if (use === 'alias' || out.length > MAX_SHEET_SELECTORS) return false;
-          if (use) out.push(sel);
+          const css = r.style.cssText;
+          if (css.includes('var(')) {
+            for (const n of names) {
+              const sels = out.get(n);
+              const use = sels && varUse(css, n);
+              if (!use) continue;
+              if (use === 'alias' || sels.length > MAX_SHEET_SELECTORS) unknown(n);
+              else sels.push(sel);
+            }
+          }
         }
         if (r.cssRules && r.cssRules.length && !walk(r.cssRules, sel)) return false;
       }
@@ -2250,20 +2273,25 @@
     };
     for (const s of sheets) {
       let rules;
-      try { rules = s.cssRules; } catch (e) { return null; }
-      if (!rules || !walk(rules, '')) return null;
+      try { rules = s.cssRules; } catch (e) { rules = null; }
+      if (!rules || !walk(rules, '')) return new Map(names.map((n) => [n, null]));
     }
     return out;
   }
 
   const BIG_SUBTREE = 300;
+  /** Do these elements hold at least `min` elements together? */
+  function subtreesReach(els, min) {
+    let n = 0;
+    for (const el of els) if ((n += el.getElementsByTagName('*').length) >= min) return true;
+    return false;
+  }
   /**
    * Elements to re-read after `root` got new size variables (--nav-overlay-top: 74px): those whose rules use them.
    * lonelyplanet.com sets one on its navigation, and all 5116 elements inside were read again (4.111).
-   * null: re-read the whole subtree.
+   * null: re-read the whole subtree. Only worth it for many elements (subtreesReach): it reads the sheets.
    */
-  function sizeVarTargets(a, root, names) {
-    if (root.getElementsByTagName('*').length < BIG_SUBTREE) return null; // cheaper than reading the sheets
+  function sizeVarTargets(a, root, names, batch) {
     for (const sr of a.shadowMos.keys()) if (sr.host && root.contains(sr.host)) return null; // variables reach into shadow trees
     const sheets = sheetsOf(a.doc);
     let sig;
@@ -2272,7 +2300,10 @@
     const found = new Set();
     for (const name of names) {
       if (varUse(root.getAttribute('style'), name)) return null;
-      if (!a.varUses.sels.has(name)) a.varUses.sels.set(name, varUseSelectors(sheets, name));
+      if (!a.varUses.sels.has(name)) {
+        const fresh = Array.from(new Set([name, ...batch])).filter((n) => !a.varUses.sels.has(n));
+        for (const [n, found] of varUseIndex(sheets, fresh)) a.varUses.sels.set(n, found);
+      }
       const sels = a.varUses.sels.get(name);
       if (!sels) return null;
       try {
@@ -4397,7 +4428,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    glyphOnSvgShape, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

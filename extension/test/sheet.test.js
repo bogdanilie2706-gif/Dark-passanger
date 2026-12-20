@@ -81,3 +81,10 @@ test('a size variable set for the first time: only rules that use it for more th
   assert.strictEqual(varUseSelectors([{ cssRules: [css('.x', '--b: var(--a);')] }], '--a'), null);
   assert.strictEqual(varUseSelectors([{ cssRules: [{ conditionText: 'style(--a: 1px)', cssRules: [] }] }], '--a'), null);
 });
+
+test('subtreesReach: many small boxes count together (stripe.com cards, 4.104)', () => {
+  const box = (n) => ({ getElementsByTagName: () => ({ length: n }) });
+  assert.strictEqual(A.subtreesReach([box(100), box(120)], 300), false);
+  assert.strictEqual(A.subtreesReach([box(100), box(120), box(80)], 300), true);
+  assert.strictEqual(A.subtreesReach([], 300), false);
+});
