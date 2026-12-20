@@ -88,3 +88,17 @@ test('subtreesReach: many small boxes count together (stripe.com cards, 4.104)',
   assert.strictEqual(A.subtreesReach([box(100), box(120), box(80)], 300), true);
   assert.strictEqual(A.subtreesReach([], 300), false);
 });
+
+test('leaveBlanket: an element leaves the anti-flash blanket only after its parent did (4.104)', () => {
+  const el = (parentElement) => ({ isConnected: true, parentElement, parentNode: parentElement, attrs: new Set(), closest: () => null,
+    getRootNode: () => ({}), hasAttribute(n) { return this.attrs.has(n); }, setAttribute(n) { this.attrs.add(n); } });
+  const html = el(null), body = el(html), box = el(body), text = el(box), other = el(el(body));
+  const out = (e) => e.attrs.has('data-dp-read');
+  assert.strictEqual(A.leaveBlanket([text], html, body), false); // its ancestors are still covered
+  assert.strictEqual(out(text), false);
+  assert.strictEqual(A.leaveBlanket([html, body, box], html, body), false); // html and body are read their own way
+  assert.ok(out(html) && out(body) && out(box));
+  assert.strictEqual(A.leaveBlanket([text], html, body), true);
+  assert.ok(out(text));
+  assert.strictEqual(A.leaveBlanket([other], html, body), false);
+});

@@ -31,6 +31,7 @@
   const SIDES = ['top', 'right', 'bottom', 'left'];
   const EARLY_STYLE_ID = 'dark-passenger-style';
   const HOLD_STYLE_ID = 'dark-passenger-hold'; // content.js: transitions off until settled
+  const READ_ATTR = 'data-dp-read'; // themed while the page was unsettled: the blanket no longer covers it
   const SETTLED_ATTR = 'data-dp-settled'; // set by content.js once the anti-flash blanket can go
 
   // ---- current map function (baseline unless a learned mapping is set) ----
@@ -495,6 +496,29 @@
     return !!d && /[1-9]/.test(d);
   }
 
+  /**
+   * Take the elements of a pass out of the anti-flash blanket for good: this pass reads and themes them.
+   * Switching the whole sheet off and on restyled every element of the page twice per pass, ~40% of the first
+   * theming on wikipedia.org and notion.com (4.104). Only elements whose parent is out already can go, or they
+   * would inherit the blanket's text color. False: some could not (or <html>/<body> are in the pass, read in
+   * their own way), switch the sheet off for this pass. Unit-tested.
+   */
+  function leaveBlanket(elements, html, body) {
+    let all = true;
+    const leave = (el) => {
+      if (el === html || el === body) all = false;
+      const p = el === html ? null : parentOf(el);
+      if (p && !p.hasAttribute(READ_ATTR)) all = false;
+      else if (!el.hasAttribute(READ_ATTR)) el.setAttribute(READ_ATTR, '');
+    };
+    for (const el of elements) if (el.isConnected && el.hasAttribute) leave(el);
+    // A button is read together with its content, which may be in the next batch.
+    const last = elements[elements.length - 1];
+    const btn = last && last.isConnected && last.closest && last.closest('a, button, [role="button"]');
+    if (btn) for (const el of Array.from(btn.querySelectorAll('*'))) leave(el);
+    return all;
+  }
+
   /** Run read() with our early (anti-flash) style switched off. */
   function readWithoutEarly(doc, read) {
     const early = doc.getElementById(EARLY_STYLE_ID);
@@ -941,7 +965,9 @@
       // (4.29): read the original look with it switched off (one synchronous task, never painted).
       // Afterwards it still sets color-scheme: dark on <html>; a page that leaves its text color to the
       // browser would then be read as having light text (4.116), so <html> itself is always read without.
-      const blanket = html.hasAttribute(SETTLED_ATTR) && !elements.includes(html) ? null : doc.getElementById(EARLY_STYLE_ID);
+      const early = doc.getElementById(EARLY_STYLE_ID);
+      const out = html.hasAttribute(SETTLED_ATTR) ? !elements.includes(html) : !!early && leaveBlanket(elements, html, body);
+      const blanket = out ? null : early;
       const blanketMedia = blanket ? blanket.media : '';
       if (blanket) blanket.media = 'not all';
       // Our own ::before/::after rules would be read back as the page's colors and mapped again
@@ -1565,7 +1591,7 @@
     if (ps) ps.remove();
     const ss = root.getElementById(STATE_STYLE_ID);
     if (ss) ss.remove();
-    for (const a of ['data-dp-id', 'data-dp-hold', KEEP_ATTR]) for (const el of Array.from(root.querySelectorAll(`[${a}]`))) el.removeAttribute(a);
+    for (const a of ['data-dp-id', 'data-dp-hold', KEEP_ATTR, READ_ATTR]) for (const el of Array.from(root.querySelectorAll(`[${a}]`))) el.removeAttribute(a);
   }
 
   /**
@@ -4428,7 +4454,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    glyphOnSvgShape, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
