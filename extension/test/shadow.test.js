@@ -113,7 +113,7 @@ test('pseudo rules for shadow elements go into a style element inside the shadow
   assert.ok(inner.style.getPropertyValue('background-color'), 'inline override inside the shadow tree');
   assert.ok(stats.pseudoOverrides > 0);
   assert.ok(sr.styleEl, 'pseudo style lives in the shadow root');
-  assert.match(sr.styleEl.textContent, /\[data-dp-id~="b0"\]::before\{background-color:var\(--dp-b0\)/);
+  assert.match(sr.styleEl.textContent, /\[data-dp-id~="b0"\]:not\(#[\w-]+\)::before\{background-color:var\(--dp-b0\)/);
   assert.strictEqual(styles.has('dark-passenger-pseudo'), false, 'nothing leaks into the document style');
   assert.match(inner.getAttribute('data-dp-id'), /^b0\b/);
   assert.ok(inner.style.getPropertyValue('--dp-b0'), 'the color itself is inline');

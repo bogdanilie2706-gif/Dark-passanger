@@ -337,3 +337,20 @@ test('sampleScale: thin wordmarks keep 16 px of height, other pictures are sampl
   assert.strictEqual(sampleScale(32, 10), 1);
   assert.ok(4000 * sampleScale(4000, 40) <= 320);
 });
+
+test('sizelessAt: where an SVG without a size is drawn in the default 300x150 box (4.137)', () => {
+
+  const pic = (x0, y0, w, h) => { const d = new Uint8ClampedArray(300 * 150 * 4); for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) d[(y * 300 + x) * 4 + 3] = 255; return d; };
+  assert.strictEqual(A.sizelessAt(pic(0, 61, 300, 28), 300, 28), 0.5);
+  assert.strictEqual(A.sizelessAt(pic(0, 0, 300, 28), 300, 28), 0); // canada.ca: xMinYMin
+  assert.strictEqual(A.sizelessAt(pic(250, 0, 50, 150), 50, 150), 1);
+  assert.strictEqual(A.sizelessAt(pic(0, 0, 300, 150), 300, 28), null); // a real 300x28 picture fills the box
+});
+
+test('isMaskIcon: a small box cut by a mask picture, not a gradient fade or a big surface (4.139)', () => {
+  assert.strictEqual(A.isMaskIcon(20, 20, 'url("a.svg")'), true);
+  assert.strictEqual(A.isMaskIcon(20, 20, 'none'), false);
+  assert.strictEqual(A.isMaskIcon(20, 20, 'linear-gradient(black, transparent)'), false);
+  assert.strictEqual(A.isMaskIcon(600, 300, 'url("a.svg")'), false);
+  assert.strictEqual(A.isMaskIcon(NaN, NaN, 'url("a.svg")'), false);
+});

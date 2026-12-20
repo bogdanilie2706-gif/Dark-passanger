@@ -23,9 +23,11 @@
   // ~400 ms per pass on a slow CPU, 4.111).
   const PSEUDO_PROPS = ['background-color', 'background-image', 'color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color'];
   const pseudoToken = (pseudo, prop) => pseudo[2] + PSEUDO_PROPS.indexOf(prop); // '::before', 'color' -> 'b2'
+  // NOT_ID: the weight of an id, so a page's own `.icon-x::before{color:... !important}` loses (lenovo.com, 4.140).
+  const NOT_ID = '#dark-passenger-none';
   const PSEUDO_CSS = HOLD_RULE + '\n' + ['::before', '::after', '::placeholder'].flatMap((ps) => PSEUDO_PROPS.map((prop) => {
     const k = pseudoToken(ps, prop);
-    return `[data-dp-id~="${k}"]${ps}{${prop}:var(--dp-${k}) !important}`;
+    return `[data-dp-id~="${k}"]:not(${NOT_ID})${ps}{${prop}:var(--dp-${k}) !important}`;
   })).join('\n');
   const hasPseudoId = (el) => el.hasAttribute('data-dp-id') || el.hasAttribute('data-dp-hold');
   const SIDES = ['top', 'right', 'bottom', 'left'];
@@ -924,8 +926,10 @@
             data = x.getImageData(0, 0, 32, 32).data;
           }
         } catch (e) { data = null; } // cross-origin: unknown, so not kept
+        if (!data && m.complete && m.naturalWidth > 0 && isJpegUrl(m.currentSrc || m.src)) data = 'opaque';
         mediaAlpha.set(m, data);
       }
+      if (data === 'opaque') return true;
       return !!data && opaqueShare(data, 32, 32, [(r.left - b.left) / b.width, (r.top - b.top) / b.height, (r.right - b.left) / b.width, (r.bottom - b.top) / b.height]) >= 0.95;
     };
     const svgShapes = new Map(); // svg root -> its light/colored shapes (4.31)
@@ -1080,6 +1084,10 @@
             if (face) faceOf = face;
           }
           if (bg && bg.a > 0 && isTextClip(cs.backgroundClip)) { // paints the letters, not a surface (4.124)
+            const m = mapCached('text', bgCss, bg, bgEff);
+            if (!m.same) writes.push(['background-color', m.css]);
+          } else if (bg && bg.a > 0 && el !== html && el !== body && isMaskIcon(parseFloat(cs.width), parseFloat(cs.height), cs.maskImage)) {
+            iconBar = true; // paints a glyph, not a surface (4.139)
             const m = mapCached('text', bgCss, bg, bgEff);
             if (!m.same) writes.push(['background-color', m.css]);
           } else if (bg && bg.a > 0) {
@@ -1377,13 +1385,14 @@
             const pbgCss = ps.backgroundColor;
             const pbg = Color.parse(pbgCss);
             if (pbg && pbg.a > 0) {
-              let m = liftIfButton(el, pbg, pbgCss, mapCached('bg', pbgCss, pbg, null), cs.color);
-              if (isIconBar(parseFloat(ps.width), parseFloat(ps.height), pbg, bg && bg.a >= 0.99 && !iconBar ? bg : originalParentBg(st, win, el))) {
+              const glyph = isMaskIcon(parseFloat(ps.width), parseFloat(ps.height), ps.maskImage); // kth.se's menu icons (4.139)
+              let m = glyph ? null : liftIfButton(el, pbg, pbgCss, mapCached('bg', pbgCss, pbg, null), cs.color);
+              if (glyph || isIconBar(parseFloat(ps.width), parseFloat(ps.height), pbg, bg && bg.a >= 0.99 && !iconBar ? bg : originalParentBg(st, win, el))) {
                 m = mapCached('text', pbgCss, pbg, bgEff); // a bar of an icon drawn by a pseudo (4.92)
               }
               if (!m.same) decls.push(['background-color', m.css]);
               const mp = Color.parse(m.css);
-              if (mp && mp.a > 0.5) pctx = mp;
+              if (mp && mp.a > 0.5 && !glyph) pctx = mp;
             }
             const pimg = ps.backgroundImage;
             if (pimg && pimg.includes('gradient(')) {
@@ -2879,6 +2888,11 @@
     return Color.rgbToOklch(color).l < 0.45 && Color.rgbToOklch(under).l > 0.8;
   }
 
+  /** Pure: a small box (w x h px) cut to a picture by `mask-image`: its background is the ink of an icon (4.139). */
+  function isMaskIcon(w, h, mask) {
+    return !!mask && mask.includes('url(') && w > 0 && h > 0 && Math.max(w, h) <= 64;
+  }
+
   /** Pure: a see-through dark fill with a light outline: an icon made for photos (airbnb.com's hearts, 4.73). It stays. */
   function isScrimIcon(fill, stroke) {
     return !!fill && !!stroke && fill.a > 0 && fill.a <= 0.75 && stroke.a > 0.5 &&
@@ -3228,6 +3242,11 @@
   }
 
   // On a dark page the darkening blend modes act like their lightening twins did on the light page.
+  /** A JPEG has no transparency, so a picture of another host needs no pixel read to be opaque (samsung.com's hero, 4.136). Unit-tested. */
+  function isJpegUrl(url) {
+    return /^[^?#]*\.jpe?g(?=$|[?#])/i.test(url || '') || /[?&](fmt|fm|format)=jpe?g\b/i.test(url || '');
+  }
+
   /** A big text-free tint laid over a photo (biblacad.ro's multiply overlay on its hero): its blend darkens
    *  the photo on both pages, so it is kept; swapping it to screen washed the photo out behind white text (4.102). */
   function isBlendOverlay(el) {
@@ -3636,7 +3655,8 @@
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       // An SVG with only a viewBox draws into a 300x150 box, not into w x h (ecb.europa.eu's
       // wordmark read as all see-through and stayed dark blue, 4.93).
-      const b = sizelessSvg(doc, img, img.naturalWidth, img.naturalHeight) ? defaultSizeRect(w, h) : [0, 0, w, h];
+      const at = sizelessSvg(doc, img, img.naturalWidth, img.naturalHeight);
+      const b = at === null ? [0, 0, w, h] : defaultSizeRect(w, h, at);
       ctx.drawImage(img, b[0], b[1], b[2], b[3]);
       data = ctx.getImageData(0, 0, w, h).data;
     } catch (e) {
@@ -3769,28 +3789,40 @@
    * Pure: where to draw an SVG without its own size so that its picture fills w x h: Firefox first fits
    * it into the default 300x150 box, then stretches that box (Instructables' logo came out flat, 4.76).
    */
-  function defaultSizeRect(w, h) {
-    if (w >= 2 * h) return [0, (h - w / 2) / 2, w, w / 2];
-    return [(w - 2 * h) / 2, 0, 2 * h, h];
+  function defaultSizeRect(w, h, at = 0.5) { // at: 0 = drawn at the top/left of that box, 0.5 = centered, 1 = at its end
+    if (w >= 2 * h) return [0, (h - w / 2) * at, w, w / 2];
+    return [(w - 2 * h) * at, 0, 2 * h, h];
   }
 
   // Such an SVG reports 300 x something (or something x 150) and leaves the rest of a 300x150 canvas empty.
+  // Returns where it is drawn in that canvas (defaultSizeRect's `at`), null for any other picture.
   function sizelessSvg(doc, source, nw, nh) {
-    if (!((nw === 300 && nh < 149) || (nh === 150 && nw < 299))) return false;
+    if (!((nw === 300 && nh < 149) || (nh === 150 && nw < 299))) return null;
     const c = doc.createElement('canvas');
     c.width = 300;
     c.height = 150;
     const x = c.getContext('2d', { willReadFrequently: true });
     x.drawImage(source, 0, 0, 300, 150);
-    const d = x.getImageData(0, 0, 300, 150).data;
-    const mx = (300 - nw) / 2 - 2;
-    const my = (150 - nh) / 2 - 2;
+    return sizelessAt(x.getImageData(0, 0, 300, 150).data, nw, nh);
+  }
+
+  // preserveAspectRatio decides the place: centered by default, canada.ca's logo is xMinYMin (4.137). Pure, unit-tested.
+  function sizelessAt(d, nw, nh) {
+    let x0 = 300, x1 = -1, y0 = 150, y1 = -1;
     for (let y = 0; y < 150; y++) {
       for (let u = 0; u < 300; u++) {
-        if ((u < mx || u >= 300 - mx || y < my || y >= 150 - my) && d[(y * 300 + u) * 4 + 3] > 20) return false;
+        if (d[(y * 300 + u) * 4 + 3] <= 20) continue;
+        if (u < x0) x0 = u;
+        if (u > x1) x1 = u;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
       }
     }
-    return true;
+    for (const at of [0.5, 0, 1]) {
+      const l = (300 - nw) * at - 2, t = (150 - nh) * at - 2;
+      if (x0 >= l && x1 < l + nw + 4 && y0 >= t && y1 < t + nh + 4) return at;
+    }
+    return null;
   }
 
   const RECOLOR_MAX_W = 640;
@@ -3814,7 +3846,8 @@
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      const b = sizelessSvg(doc, source, nw, nh) ? defaultSizeRect(w, h) : [0, 0, w, h];
+      const at = sizelessSvg(doc, source, nw, nh);
+      const b = at === null ? [0, 0, w, h] : defaultSizeRect(w, h, at);
       ctx.drawImage(source, b[0], b[1], b[2], b[3]);
       const id = ctx.getImageData(0, 0, w, h);
       if (opts && opts.pixels) {
@@ -4222,7 +4255,7 @@
       const base = (m ? sel.slice(0, m.index) : sel).trim();
       if (!base || /[>+~]$/.test(base) || (m && /\s$/.test(sel.slice(0, m.index)))) continue;
       if (/[{}]/.test(sel) || media.some((x) => /[{}]/.test(x))) continue;
-      const rule = `:is(${base}):not([${KEEP_ATTR}],[${KEEP_ATTR}] *)${m ? sel.slice(m.index).trim() : ''}{background-color:${css} !important}`;
+      const rule = `:is(${base}):not([${KEEP_ATTR}],[${KEEP_ATTR}] *${m ? `,${NOT_ID}` : ''})${m ? sel.slice(m.index).trim() : ''}{background-color:${css} !important}`;
       out.push(media.reduceRight((t, x) => `@media ${x}{${t}}`, rule));
     }
     return out.join('\n');
@@ -4507,7 +4540,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, parseWait, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

@@ -119,3 +119,8 @@ test('leaveBlanket: hidden ancestors that wait to be read leave with their child
   assert.strictEqual(A.leaveBlanket([el(shown, true)], html), false);
   assert.strictEqual(shown.attrs.has('data-dp-read'), false);
 });
+
+test('isJpegUrl: only formats without transparency (4.136)', () => {
+  for (const u of ['https://a.com/x.jpg', 'https://a.com/x.JPEG?w=1', '//a.com/is/image/x?fmt=jpeg&w=2']) assert.strictEqual(A.isJpegUrl(u), true, u);
+  for (const u of ['https://a.com/x.png', 'https://a.com/x.jpg.webp', 'https://a.com/p?from=x.jpg', '', undefined]) assert.strictEqual(A.isJpegUrl(u), false, String(u));
+});

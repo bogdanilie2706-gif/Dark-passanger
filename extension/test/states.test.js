@@ -59,7 +59,7 @@ test('stateCss: kept buttons left out, pseudo-elements after the guard, odd sele
   const css = A.stateCss([r('.a:hover'), r('.a:hover::before', ['print']), r('.a:hover > ::after'), r('i:focus::placeholder'), r('.a}b:hover')], () => 'red').split('\n');
   assert.deepStrictEqual(css, [
     ':is(.a:hover):not([data-dp-keep],[data-dp-keep] *){background-color:red !important}',
-    '@media print{:is(.a:hover):not([data-dp-keep],[data-dp-keep] *)::before{background-color:red !important}}',
+    '@media print{:is(.a:hover):not([data-dp-keep],[data-dp-keep] *,#dark-passenger-none)::before{background-color:red !important}}',
   ]);
 });
 
