@@ -932,6 +932,18 @@
       if (data === 'opaque') return true;
       return !!data && opaqueShare(data, 32, 32, [(r.left - b.left) / b.width, (r.top - b.top) / b.height, (r.right - b.left) / b.width, (r.bottom - b.top) / b.height]) >= 0.95;
     };
+    // A small drawing straight on a photo keeps its ink, like the text beside it (samsung.com's account icon, 4.136).
+    const iconKept = new Map(); // svg root -> true/false
+    const iconOnMedia = (el) => {
+      if (el.namespaceURI !== SVG_NS) return false;
+      let root = el;
+      while (root.ownerSVGElement) root = root.ownerSVGElement;
+      if (!iconKept.has(root)) {
+        const r = root.getBoundingClientRect();
+        iconKept.set(root, r.width > 0 && Math.max(r.width, r.height) <= 64 && onOpaqueMedia(root));
+      }
+      return iconKept.get(root);
+    };
     const svgShapes = new Map(); // svg root -> its light/colored shapes (4.31)
     const defaultBgCss = Color.toCss({ r: defaultBg.r, g: defaultBg.g, b: defaultBg.b, a: 1 });
     const stats = { elements: elements.length, overrides: 0, pseudoOverrides: 0, uniqueColors: 0, bgImagesRemoved: 0, gradientsMapped: 0, ms: 0 };
@@ -1276,7 +1288,7 @@
           // stays as it is, so the designer's color still fits it; mapping it would only dim it.
           // Wrappers keep it too, or their mapped color would be inherited (sweep 4.57).
           const tc0 = keepsTextOverMedia(Color.parse(colorCss)) ? Color.parse(colorCss) : null;
-          if ((tc0 && overMedia(el)) || (hasOwnText(el) && onOpaqueMedia(el))) { // text first: the photo check reads the layout (4.104)
+          if ((tc0 && overMedia(el)) || (hasOwnText(el) ? onOpaqueMedia(el) : iconOnMedia(el))) { // text first: the photo check reads the layout (4.104)
             // Written out, so a remapped wrapper's color is not inherited instead.
             writes.push(['color', colorCss]);
           } else addText('color', colorCss);
@@ -1291,7 +1303,9 @@
               writes.push(['text-shadow', HALO]);
             }
           }
-          if (el.namespaceURI === SVG_NS) {
+          if (el.namespaceURI === SVG_NS && iconOnMedia(el)) {
+            for (const prop of ['fill', 'stroke']) if (Color.parse(cs[prop])) writes.push([prop, cs[prop]]);
+          } else if (el.namespaceURI === SVG_NS) {
             // Big filled shapes are scenery (joshwcomeau's clouds blend into the white page below):
             // map their fill like a background so they stay continuous with it (4.23). Icons and
             // glyphs keep the text mapping.
