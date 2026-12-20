@@ -71,6 +71,8 @@ const RECORD = () => {
       if (/^(head|style|link|script|template|meta)$/.test(e.localName)) continue;
       const cs = getComputedStyle(e);
       if (cs.display === 'none') continue;
+      // Closed <details> and collapsed boxes keep a size but are not painted; they are themed when they open (open-check.mjs).
+      if (cs.display !== 'contents' && e.checkVisibility && !e.checkVisibility()) continue;
       const r = e.getBoundingClientRect();
       if (r.width >= 1 && r.height >= 1 && cs.visibility !== 'hidden' && Number(cs.opacity) > 0.05) {
         const o = { k, a: Math.round(r.width * r.height / page * 1e5) / 1e5 };

@@ -169,17 +169,37 @@ test('isSizeVarUpdate and added nodes: a progress number and <link>/<script> nee
   assert.deepStrictEqual([...out], [div, style]);
 });
 
-test('visibleFirst: hidden subtrees go last, both groups keep their order (4.111, lonelyplanet.com)', () => {
-  const { visibleFirst } = require('../lib/apply.js');
+test('parkHidden: closed boxes are left out of the queue, with everything queued inside them (4.111)', () => {
+  const { parkHidden } = require('../lib/apply.js');
   let checks = 0;
-  const el = (name, shown, inside = []) => ({ name, isConnected: true, contains: (x) => inside.includes(x), checkVisibility: () => { checks++; return shown; } });
-  const a = el('a', false), b = el('b', false);
-  const menu = el('menu', false, [a, b]);
+  const el = (name, shown, inside = [], more = {}) => ({ name, localName: 'div', isConnected: true, display: shown ? 'block' : 'none',
+    contains: (x) => inside.includes(x), checkVisibility: () => { checks++; return shown; }, ...more });
+  const win = { getComputedStyle: (e) => ({ display: e.display }) };
+  const a = el('a', false), b = el('b', false), part = el('part', false, [], { namespaceURI: 'http://www.w3.org/2000/svg' });
+  const menu = el('menu', false, [a, b, part]);
   const body = el('body', true), main = el('main', true);
-  assert.deepStrictEqual(visibleFirst([body, menu, a, b, main]).map((e) => e.name), ['body', 'main', 'menu', 'a', 'b']);
-  assert.strictEqual(checks, 3); // nothing inside the hidden menu is checked
-  const all = [body, main];
-  assert.strictEqual(visibleFirst(all), all);
+  const open = el('contents', false, [], { display: 'contents' }), option = el('option', false, [], { localName: 'option' });
+  const { now, boxes } = parkHidden([body, menu, a, part, b, main, open, option], win);
+  // A picture's parts can be shown through <use>, an option has no box in a closed list, display: contents is open.
+  assert.deepStrictEqual(now.map((e) => e.name), ['body', 'part', 'main', 'contents', 'option']);
+  assert.deepStrictEqual([...boxes].map(([box, els]) => [box.name, els.map((e) => e.name)]), [['menu', ['menu', 'a', 'b']]]);
+  assert.strictEqual(checks, 4); // nothing inside the hidden menu is checked
+});
+
+test('parkBoxes: a box queued again while closed keeps what was waiting in it (4.111)', () => {
+  const { parkBoxes } = require('../lib/apply.js');
+  const watched = [];
+  const a = { parked: new WeakMap(), opened: { observe: (el) => watched.push(el), unobserve() {} }, seen: null };
+  const kid = { localName: 'p' }, deep = { localName: 'a' }, late = { localName: 'b' };
+  const box = { localName: 'div', children: [kid] };
+  parkBoxes(a, new Map([[box, [box, kid, deep]]]));
+  parkBoxes(a, new Map([[box, [box, late]]]));
+  parkBoxes(a, new Map([[kid, [kid]]])); // a child of it alone: the same entry
+  assert.deepStrictEqual([...a.parked.get(box).els], [box, kid, deep, late]);
+  assert.strictEqual(a.parked.get(kid), a.parked.get(box));
+  assert.deepStrictEqual(watched, [box, kid]);
+  parkBoxes(a, new Map([[{ localName: 'script' }, []]]));
+  assert.strictEqual(watched.length, 2, 'a script is never shown');
 });
 
 test('runSlice: stops when the time is up, always does one, Infinity does all (4.111, ikea.com pictures)', () => {

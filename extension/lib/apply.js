@@ -261,6 +261,9 @@
     let idx;
     const getIdx = () => (idx === undefined ? (idx = classIndexFor(a)) : idx);
     for (const r of records) {
+      // A script opens a closed box we left alone: themed in the next frame, before it is painted (4.111).
+      const closed = r.type === 'attributes' && a.parked.get(r.target);
+      if (closed && closed.els && r.target.checkVisibility()) a.roots.add(closed.box);
       if (r.type === 'attributes' && r.attributeName === 'class' && classChangeInert(r, getIdx)) continue; // 4.104
       const t = r.target;
       if (r.type === 'attributes' && t && (t === a.doc.documentElement || t === a.doc.body)) {
@@ -2311,23 +2314,69 @@
     return ca[i].compareDocumentPosition(cb[i]) & 4 ? -1 : 1;
   }
 
+  // Drawn although they have no box of their own: parts of an SVG picture (through <use>) and the options of a closed list.
+  const BOXLESS = /^(option|optgroup|datalist|select)$/;
+
   /**
-   * Elements in closed menus and dialogs (display: none) go last. lonelyplanet.com's menu holds 5584 of its 6666
-   * elements, before the content, and reading a hidden element is many times slower (the browser keeps no style for it).
-   * Parents still come before their children: nothing visible is inside a hidden element.
+   * Splits the queue in what to theme now and closed boxes to leave alone: {now, boxes: hidden element -> its queued elements}.
+   * Reading an element without a box is many times slower, and most menus are never opened (4.111).
    */
-  function visibleFirst(items) {
-    const shown = [];
-    const hidden = [];
-    let box = null; // the last hidden element: what is inside it needs no check
+  function parkHidden(items, win) {
+    const now = [];
+    const boxes = new Map();
+    let box = null;
     for (const el of items) {
-      if (box && box.contains(el)) hidden.push(el);
-      else if (typeof el.checkVisibility === 'function' && el.isConnected && !el.checkVisibility()) {
+      const free = el.namespaceURI === SVG_NS || BOXLESS.test(el.localName);
+      if (!free && box && box.contains(el)) boxes.get(box).push(el);
+      else if (!free && typeof el.checkVisibility === 'function' && el.isConnected && !el.checkVisibility() &&
+          win.getComputedStyle(el).display !== 'contents') { // open, only without a box of its own
         box = el;
-        hidden.push(el);
-      } else shown.push(el);
+        boxes.set(el, [el]);
+      } else now.push(el);
     }
-    return hidden.length ? shown.concat(hidden) : items;
+    return { now, boxes };
+  }
+
+  // A closed box is themed when it opens. The size observer reports it after layout and before paint, so the
+  // light colors are never on screen. Its children are watched too: a box may open as display: contents or inline.
+  function parkBoxes(a, boxes) {
+    for (const [box, els] of boxes) {
+      if (NO_PAINT.has(box.localName)) continue;
+      // Queued again while still closed (a late stylesheet): nothing that waits already is forgotten.
+      const old = a.parked.get(box);
+      if (old && old.els) {
+        for (const el of els) old.els.add(el);
+        continue;
+      }
+      const entry = { box, els: new Set(els) };
+      for (const el of [box, ...Array.from(box.children || []).slice(0, 20)]) {
+        a.parked.set(el, entry);
+        for (const o of [a.opened, a.seen]) {
+          if (!o) continue;
+          o.unobserve(el);
+          o.observe(el);
+        }
+      }
+    }
+  }
+
+  function onOpened(a, entries) {
+    if (active !== a) return;
+    const els = [];
+    for (const e of entries) {
+      const entry = a.parked.get(e.target);
+      a.opened.unobserve(e.target);
+      if (a.seen) a.seen.unobserve(e.target);
+      a.parked.delete(e.target);
+      if (entry && entry.els) {
+        for (const el of entry.els) if (el.isConnected) els.push(el);
+        entry.els = null;
+      }
+    }
+    if (!els.length) return;
+    // Straight away, in front of any queued work: the next thing the browser does is paint it.
+    a.carry = els.concat(a.carry);
+    flush(false);
   }
 
   function flush(force) {
@@ -2365,7 +2414,11 @@
     // Always full batches: per-batch overhead (sheet scans, commit restyle) made small batches far
     // costlier in total (4.104 measurement: allrecipes scroll 1 fps with ~50-element batches).
     let queue = splitBatch(list.concat(carry), Infinity).batch;
-    if (queue.length > MAX_BATCH) queue = visibleFirst(queue);
+    if (a.opened) {
+      const { now, boxes } = parkHidden(queue, a.win);
+      queue = now;
+      parkBoxes(a, boxes);
+    }
     const split = splitBatch(queue, MAX_BATCH);
     a.carry = split.rest;
     let stats = null;
@@ -2429,7 +2482,15 @@
       late: new Set(), // elements that change too often, re-read at the end of the window
       lateTimer: 0,
       onIdle: typeof opts.onIdle === 'function' ? opts.onIdle : null,
+      opened: null, // size observer of closed boxes (parkBoxes)
+      seen: null, // the same for boxes without a size
+      parked: new WeakMap(), // watched element -> {box, els}
     };
+    if (typeof win.ResizeObserver === 'function') {
+      a.opened = new win.ResizeObserver((entries) => onOpened(a, entries.filter((e) => e.target.checkVisibility())));
+      // Inline boxes have no size to report: this one sees them, a frame late.
+      if (typeof win.IntersectionObserver === 'function') a.seen = new win.IntersectionObserver((entries) => onOpened(a, entries.filter((e) => e.isIntersecting)));
+    }
     a.onRecords = (records) => {
       if (active !== a) return;
       routeRecords(a, records);
@@ -2492,6 +2553,8 @@
     a.mo.disconnect();
     for (const mo of a.shadowMos.values()) mo.disconnect();
     a.shadowMos.clear();
+    if (a.opened) a.opened.disconnect();
+    if (a.seen) a.seen.disconnect();
     a.doc.removeEventListener('load', a.sheetListener, true);
     a.doc.removeEventListener('error', a.sheetListener, true);
   }
@@ -4262,7 +4325,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     glyphOnSvgShape, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, visibleFirst, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {
