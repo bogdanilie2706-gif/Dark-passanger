@@ -2478,6 +2478,16 @@
     flush(false);
   }
 
+  // While the page is being parsed its end arrives in small pieces, and every pass has a fixed cost that also holds
+  // the parser back (workspace.google.com: 18 passes for ~240 elements, ~1.5 s on a slow CPU, 4.104). The anti-flash
+  // blanket still covers new elements, so a few of them can wait for the next ones. Pure, unit-tested: ms to wait.
+  const PARSE_PASS_MS = 500;
+  const PARSE_PASS_ROOTS = 250;
+  function parseWait({ loading, covered, carry, roots, since }) {
+    if (!loading || !covered || carry || roots >= PARSE_PASS_ROOTS || since >= PARSE_PASS_MS) return 0;
+    return PARSE_PASS_MS - since;
+  }
+
   function flush(force) {
     const a = active;
     if (!a) return null;
@@ -2499,6 +2509,16 @@
         }, 50);
         return null;
       }
+    }
+    const hold = force || !a.lastPass ? 0 : parseWait({ loading: a.doc.readyState === 'loading', covered: !!a.onIdle, carry: a.carry.length, roots: a.roots.size, since: Date.now() - a.lastPass });
+    if (hold) { // at DOMContentLoaded content.js flushes what is left
+      a.scheduled = true;
+      a.win.setTimeout(() => {
+        if (active !== a) return;
+        a.scheduled = false;
+        scheduleFlush();
+      }, hold);
+      return null;
     }
     const roots = Array.from(a.roots);
     a.roots.clear();
@@ -2537,6 +2557,7 @@
       } catch (e) {
         // Never break the page because of theming.
       }
+      a.lastPass = Date.now();
     }
     if (active === a && (a.carry.length || a.roots.size)) scheduleFlush();
     else if (active === a && a.onIdle && a.doc.readyState !== 'loading' && !stylesheetsPending(a)) {
@@ -2580,6 +2601,7 @@
       scheduled: false,
       pausedDepth: 0,
       waitSince: 0,
+      lastPass: 0, // when the last theme pass ended (parseWait)
       failedLinks: new WeakSet(),
       lastSheetBody: 0, // when an unreadable late sheet last re-read the whole body
       sheetListener: null,
@@ -4462,7 +4484,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, parseWait, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

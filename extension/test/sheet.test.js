@@ -102,3 +102,9 @@ test('leaveBlanket: an element leaves the anti-flash blanket only after its pare
   assert.ok(out(text));
   assert.strictEqual(A.leaveBlanket([other], html), false);
 });
+
+test('parseWait: small pieces of a page still being parsed are grouped, under the blanket only (4.104)', () => {
+  const base = { loading: true, covered: true, carry: 0, roots: 5, since: 100 };
+  assert.strictEqual(A.parseWait(base), 400);
+  for (const now of [{ loading: false }, { covered: false }, { carry: 10 }, { roots: 250 }, { since: 500 }]) assert.strictEqual(A.parseWait({ ...base, ...now }), 0);
+});
