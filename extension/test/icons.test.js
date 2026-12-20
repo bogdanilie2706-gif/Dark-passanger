@@ -329,3 +329,11 @@ test('drawnWidth: a contained logo in a wide row counts at its drawn size (4.131
   assert.strictEqual(drawnWidth('contain', 100, 45, 300, 100), 100);
   assert.strictEqual(drawnWidth('auto', 200, 45, 300, 100), 200);
 });
+
+test('sampleScale: thin wordmarks keep 16 px of height, other pictures are sampled at 64 px (4.134, link.springer.com)', () => {
+  const { sampleScale } = require('../lib/apply.js');
+  assert.strictEqual(Math.round(23 * sampleScale(300, 23)), 16);
+  assert.strictEqual(200 * sampleScale(200, 150), 64);
+  assert.strictEqual(sampleScale(32, 10), 1);
+  assert.ok(4000 * sampleScale(4000, 40) <= 320);
+});

@@ -69,6 +69,7 @@
         seeThrough: false, // a frame inside a page we themed: a canvas the site left see-through stays so (4.125)
         canvasClear: '', // the color-scheme html got to keep it see-through ('' = we paint the canvas)
         origCanvas: null, // original canvas luminance (html transparent), read before our early style
+        hosts: new Set(), // custom elements without a shadow root yet (lateShadowHosts)
         shadowRoots: new Set(), // open shadow roots found so far (their content is themed too)
         textColor: new WeakMap(), // element -> original computed text color (to see what children inherit)
         bodyText: new WeakMap(), // element -> is (or inherits) paragraph text
@@ -348,11 +349,43 @@
     const out = list.slice();
     for (let i = 0; i < out.length; i++) {
       const sr = out[i].shadowRoot;
+      if (!sr && st.hosts.size < HOSTS_MAX && /-/.test(out[i].localName || '') && !st.hosts.has(out[i])) {
+        st.hosts.add(out[i]);
+        if (active && active.doc === doc) watchHosts(active, true);
+      }
       if (!sr || st.shadowRoots.has(sr)) continue;
       registerShadow(doc, sr);
       for (const d of Array.from(sr.querySelectorAll('*'))) out.push(d);
     }
     return out;
+  }
+
+  // A component's script can attach the shadow root long after we saw its element, and that is no DOM
+  // change (bcr.ro's cookie dialog stayed white, 4.133): look again a few times, less and less often.
+  const HOSTS_MAX = 500;
+  const HOST_CHECK_MS = [300, 700, 1500, 3000, 6000, 12000];
+  /** The hosts that have an open root by now; those and the removed ones leave the set. Unit-tested. */
+  function lateShadowHosts(hosts) {
+    const found = [];
+    for (const el of Array.from(hosts)) {
+      if (el.isConnected && !el.shadowRoot) continue;
+      hosts.delete(el);
+      if (el.isConnected) found.push(el);
+    }
+    return found;
+  }
+  function watchHosts(a, restart) {
+    if (restart) a.hostStep = 0;
+    const { hosts } = getState(a.doc);
+    if (a.hostTimer || !hosts.size || a.hostStep >= HOST_CHECK_MS.length) return;
+    a.hostTimer = a.win.setTimeout(() => {
+      a.hostTimer = 0;
+      if (active !== a) return;
+      const found = lateShadowHosts(hosts);
+      for (const el of found) a.roots.add(el);
+      if (found.length) scheduleFlush();
+      watchHosts(a);
+    }, HOST_CHECK_MS[a.hostStep++]);
   }
 
   /** Run fn with the observer disconnected so our own writes never come back as mutations. */
@@ -2486,6 +2519,8 @@
       lastSheetBody: 0, // when an unreadable late sheet last re-read the whole body
       sheetListener: null,
       rootTimer: 0,
+      hostTimer: 0,
+      hostStep: 0, // how often custom elements were looked at again (watchHosts)
       rootDirtySince: 0,
       churn: new WeakMap(), // element -> recent class/style re-reads (4.80)
       shown: new WeakSet(), // elements re-read once after a script showed them
@@ -2546,6 +2581,7 @@
     doc.addEventListener('error', a.sheetListener, true);
     active = a;
     for (const sr of getState(doc).shadowRoots) registerShadow(doc, sr); // found by an earlier full pass
+    watchHosts(a, true);
     observeAll(a);
     if (doc.body && opts.initialPass !== false) {
       a.roots.add(doc.body);
@@ -2558,6 +2594,7 @@
     const a = active;
     if (!a) return;
     active = null;
+    if (a.hostTimer) a.win.clearTimeout(a.hostTimer);
     if (a.rootTimer) a.win.clearTimeout(a.rootTimer);
     if (a.lateTimer) a.win.clearTimeout(a.lateTimer);
     a.mo.disconnect();
@@ -3223,6 +3260,15 @@
   const ICON_INVERT_MAX_L = 0.56;
   const ICON_VIVID_SHARE = 0.1;
   const ICON_BACKDROP = 'rgb(232, 232, 232)';
+  /**
+   * Pure: how much a picture is shrunk before its pixels are classified: 64 px on the long side, but at least
+   * 16 on the short one. A 300x23 wordmark at 64x5 has its letters run together and reads as a solid bar
+   * (link.springer.com, 4.134). Unit-tested.
+   */
+  function sampleScale(w, h) {
+    const long = Math.max(w, h), short = Math.max(1, Math.min(w, h));
+    return Math.min(1, Math.max(64 / long, Math.min(16 / short, 320 / long)));
+  }
 
   function classifyIconPixels(data, w, h) {
     const total = w * h;
@@ -3469,7 +3515,7 @@
     // A line of text drawn as a picture (goodreads.com's headline, 6.12): checked for dark ink too.
     const textShaped = !small && logoFetchAllowed(r.width, r.height) && r.width >= 2 * r.height;
     if (!small && !textShaped) return dimWhiteBoxImage(doc, img, r);
-    const scale = Math.min(1, 64 / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = sampleScale(img.naturalWidth, img.naturalHeight);
     const w = Math.max(1, Math.round(img.naturalWidth * scale));
     const h = Math.max(1, Math.round(img.naturalHeight * scale));
     let data;
@@ -3832,7 +3878,7 @@
 
   function dimWhiteBoxImage(doc, img, r) {
     if (!(r.width >= 64 && r.height >= 64)) return 'skipped';
-    const scale = Math.min(1, 64 / Math.max(img.naturalWidth, img.naturalHeight));
+    const scale = sampleScale(img.naturalWidth, img.naturalHeight);
     const w = Math.max(2, Math.round(img.naturalWidth * scale));
     const h = Math.max(2, Math.round(img.naturalHeight * scale));
     let data;
@@ -4276,7 +4322,7 @@
         if (!(nw > 0 && nh > 0)) return;
         const shownW = drawnWidth(cs.backgroundSize, r.width, r.height, nw, nh);
         if (shownW > 400) return;
-        const scale = Math.min(1, 64 / Math.max(nw, nh));
+        const scale = sampleScale(nw, nh);
         const w = Math.max(1, Math.round(nw * scale));
         const h = Math.max(1, Math.round(nh * scale));
         let url2;
@@ -4351,7 +4397,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    glyphOnSvgShape, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

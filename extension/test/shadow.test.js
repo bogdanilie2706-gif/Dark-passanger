@@ -172,3 +172,12 @@ test('withOriginalLook: the page shows its own styles during the read, then our 
   assert.throws(() => A.withOriginalLook(doc, () => { throw new Error('read failed'); }), /read failed/);
   assert.ok(inner.hasAttribute('style') && html.hasAttribute('data-dp-applied'));
 });
+
+test('lateShadowHosts: a root attached after the first look is found once, removed elements are forgotten (4.133, bcr.ro)', () => {
+  const late = { isConnected: true, shadowRoot: null }, gone = { isConnected: false, shadowRoot: {} }, plain = { isConnected: true, shadowRoot: null };
+  const hosts = new Set([late, gone, plain]);
+  assert.deepStrictEqual(A.lateShadowHosts(hosts), []);
+  late.shadowRoot = {};
+  assert.deepStrictEqual(A.lateShadowHosts(hosts), [late]);
+  assert.deepStrictEqual([...hosts], [plain]);
+});
