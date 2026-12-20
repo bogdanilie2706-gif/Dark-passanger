@@ -505,9 +505,20 @@
    */
   function leaveBlanket(elements, html) {
     let all = true;
+    // A drawing in a closed menu is read while the menu itself waits until it opens (parkBoxes): what is not shown
+    // can leave the blanket unread, it is themed before its first paint.
+    const outOrHidden = (p) => {
+      const up = [];
+      for (let q = p; q && q !== html && !q.hasAttribute(READ_ATTR); q = parentOf(q)) {
+        if (typeof q.checkVisibility !== 'function' || q.checkVisibility()) return false;
+        up.push(q);
+      }
+      for (const q of up) q.setAttribute(READ_ATTR, '');
+      return true;
+    };
     const leave = (el) => {
       const p = el === html ? null : parentOf(el);
-      if (p && p !== html && !p.hasAttribute(READ_ATTR)) all = false;
+      if (p && !outOrHidden(p)) all = false;
       else if (!el.hasAttribute(READ_ATTR)) el.setAttribute(READ_ATTR, '');
     };
     for (const el of elements) if (el.isConnected && el.hasAttribute) leave(el);
@@ -1563,6 +1574,9 @@
     }
   }
 
+  // Closed boxes left out of the last full pass, for the observer that starts after it: { doc, boxes }.
+  let unread = null;
+
   function applyBaseline(doc, win, mapFn) {
     const html = doc.documentElement;
     const body = doc.body;
@@ -1578,7 +1592,14 @@
     try {
       revertBaseline(doc);
       getState(doc).htmlDone = true;
-      const all = withShadows(doc, [html, body].concat(Array.from(body.querySelectorAll('*'))));
+      let all = withShadows(doc, [html, body].concat(Array.from(body.querySelectorAll('*'))));
+      // Content of closed menus waits until it opens, as in the batches: a theme learned a second time read all of
+      // it (workspace.google.com: 12.7k elements instead of 3k, 4.104).
+      if (typeof win.ResizeObserver === 'function') {
+        const { now, boxes } = parkHidden(all, win);
+        all = now;
+        unread = { doc, boxes };
+      }
       const stats = applyToElements(doc, win, all, mapFn);
       win.getComputedStyle(body).backgroundColor; // commit the new values before transitions return
       return stats;
@@ -2670,6 +2691,8 @@
     for (const sr of getState(doc).shadowRoots) registerShadow(doc, sr); // found by an earlier full pass
     watchHosts(a, true);
     observeAll(a);
+    if (unread && unread.doc === doc && opts.initialPass === false && a.opened) parkBoxes(a, unread.boxes);
+    unread = null;
     if (doc.body && opts.initialPass !== false) {
       a.roots.add(doc.body);
       scheduleFlush();

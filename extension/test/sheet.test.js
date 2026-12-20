@@ -108,3 +108,14 @@ test('parseWait: small pieces of a page still being parsed are grouped, under th
   assert.strictEqual(A.parseWait(base), 400);
   for (const now of [{ loading: false }, { covered: false }, { carry: 10 }, { roots: 250 }, { since: 500 }]) assert.strictEqual(A.parseWait({ ...base, ...now }), 0);
 });
+
+test('leaveBlanket: hidden ancestors that wait to be read leave with their child, visible ones do not (4.104)', () => {
+  const el = (parentElement, visible) => ({ isConnected: true, parentElement, parentNode: parentElement, attrs: new Set(), closest: () => null, checkVisibility: () => visible,
+    getRootNode: () => ({}), hasAttribute(n) { return this.attrs.has(n); }, setAttribute(n) { this.attrs.add(n); } });
+  const html = el(null, true), body = el(html, true), shown = el(body, true), menu = el(body, false), item = el(menu, false), svg = el(item, false);
+  A.leaveBlanket([html, body], html);
+  assert.strictEqual(A.leaveBlanket([svg], html), true);
+  for (const e of [menu, item, svg]) assert.ok(e.attrs.has('data-dp-read'));
+  assert.strictEqual(A.leaveBlanket([el(shown, true)], html), false);
+  assert.strictEqual(shown.attrs.has('data-dp-read'), false);
+});
