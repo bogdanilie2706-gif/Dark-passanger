@@ -382,3 +382,12 @@ test('sameLook: small shade moves are the same look, a visible move or a new col
   assert.strictEqual(T.sameLook(a, { ...a, 'bg|240,240,240,1': [30, 30, 30] }), false);
   assert.strictEqual(T.sameLook(null, a), false);
 });
+
+test('buildMapping: see-through neutral boxes end dark, dark ones stay (4.128, espn.com labels on photos)', () => {
+  const pill = (light) => ({ prop: 'bg', light, ctx: ctx({ areaFrac: 0.001, depth: 14, tag: 'div', hasText: true }) });
+  const page = { prop: 'bg', light: [255, 255, 255, 1], ctx: ctx({ areaFrac: 5, depth: 0, tag: 'body' }) };
+  const m = T.buildMapping(model, [page, pill([255, 255, 255, 0.8]), pill([72, 73, 74, 0.7]), pill([255, 255, 255, 0.2])]).mapping;
+  const L = (k) => M.rgbToOklab(m[k])[0];
+  assert.ok(L('bg|255,255,255,0.8') <= 0.31, `light glass L ${L('bg|255,255,255,0.8')}`);
+  assert.deepStrictEqual([...m['bg|72,73,74,0.7']], [72, 73, 74]);
+});

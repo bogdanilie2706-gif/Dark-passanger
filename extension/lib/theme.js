@@ -137,6 +137,10 @@
 
   // Bump when buildMapping's logic changes, so cached per-site mappings are rebuilt (like a new model).
   const KEEP_DARK_BG_L = 0.4;
+  // See-through neutral boxes (labels on photos, frosted bars; 4.128): designers make the light ones dark
+  // (45 sites: median L 0.20, p90 0.34) and leave the dark ones alone (19 sites: median change 0); a middle
+  // gray (0.42-0.75) is 2% / 0% of them, but it is what averaging those two habits predicts.
+  const GLASS = { minA: 0.5, darkMax: 0.5, lightMin: 0.8, maxL: 0.3 };
   const ACCENT_MIN_L = 0.4; // below: kept as dark bg
   const ACCENT_MAX_L = 0.8; // above: pastel surfaces, mapped like light ones
   const ACCENT_BAR_AREA = 0.005;
@@ -149,7 +153,7 @@
   const BRIGHT_BAR_L = 0.45; // bright saturated bars above ACCENT_MAX_L end here (4.108)
   const BRIGHT_BAR_TRIGGER = 0.65; // ...when the model left them this light (mailchimp's yellow at 0.6 was approved)
   const ACCENT_MIN_C = 0.09; // muted decorative tints (joshwcomeau clouds/footer, C ~0.07) are not accents
-  const MAPPING_REV = 17; // 17: a neutral near-black bg covering a viewport sets the page shade (4.107); 16: bright saturated bars take a deep shade (4.108); 15: text/link/border rows weighted by area capped at 0.01 (4.86); 14: page takes the site's own tinted near-black (4.70); 13: site tint on neutral dark surfaces (4.52); 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
+  const MAPPING_REV = 18; // 18: see-through neutral boxes are dark, never a middle gray (4.128); 17: a neutral near-black bg covering a viewport sets the page shade (4.107); 16: bright saturated bars take a deep shade (4.108); 15: text/link/border rows weighted by area capped at 0.01 (4.86); 14: page takes the site's own tinted near-black (4.70); 13: site tint on neutral dark surfaces (4.52); 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -228,11 +232,13 @@
       const lc = Math.hypot(ll[1], ll[2]);
       // Already-dark backgrounds keep their color (4.22): designers left 70-84% of light-theme
       // backgrounds with L < 0.4 unchanged (86% of big ones), e.g. Django's dark-green top bar.
-      if (k.startsWith('bg|') && ll[0] < KEEP_DARK_BG_L && opts.keepDark !== false) {
-        const c = lightOf.get(k);
+      const c = lightOf.get(k);
+      const glass = k.startsWith('bg|') && c[3] >= GLASS.minA && c[3] < 1 && lc <= CHROMA_ACCENT;
+      if (k.startsWith('bg|') && ll[0] < (glass ? GLASS.darkMax : KEEP_DARK_BG_L) && opts.keepDark !== false) {
         mapping[k] = [Math.round(c[0]), Math.round(c[1]), Math.round(c[2])];
         continue;
       }
+      if (glass && ll[0] >= GLASS.lightMin) L = Math.min(L, GLASS.maxL);
       if (big && (bigArea.get(k) || 0) >= big.minArea && ll[0] >= big.lightMin) {
         const L2 = big.target + big.keep * (L - big.target);
         // A lifted near-black keeps an invisible tint that becomes visible (HN: rgb(25,14,13)):
