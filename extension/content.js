@@ -350,6 +350,9 @@
     if (verdict.skip && !forced) {
       notNative = false;
       removeStyle();
+      // Our early style hid this frame's own color-scheme until now (Google's sign-in popup had white
+      // corners for 1.5 s on wix.com, 4.129).
+      if (!isTop) matchEmbedderScheme().catch(() => {});
     } else {
       notNative = true;
       if (enabled && isTop && !hasMapping) buildLearned();
