@@ -183,3 +183,14 @@ test('colorRuleIndex: a :has() rule reaches its own subject only, not every elem
   assert.deepStrictEqual([...idx.keys], [['c:label', ['.label']], ['c:title', ['.card .title']]]);
   assert.deepStrictEqual(A.colorRuleIndex([{ cssRules: [rule('p:not(:has(a))', 'color')] }]).anySels, ['*']);
 });
+
+test('classIndexFor: a sheet that came a moment ago makes other classes wait, a class on <html> does not (4.111, ikea.com)', () => {
+  const sheet = (...rules) => ({ cssRules: rules, media: { mediaText: '' }, disabled: false });
+  const doc = { styleSheets: [sheet(rule('.a', 'color'))], adoptedStyleSheets: [] };
+  const a = { doc, classIdx: null };
+  assert.ok(A.classIndexFor(a).color.has('a'));
+  doc.styleSheets = [...doc.styleSheets, sheet(rule('.b', 'color'))];
+  assert.strictEqual(A.classIndexFor(a), null);
+  assert.ok(A.classIndexFor(a, true).color.has('b'));
+  assert.ok(A.classIndexFor(a).color.has('b')); // and the others have it from then on
+});

@@ -270,7 +270,7 @@
         if (r.attributeName === 'class') {
           const esc = a.win.CSS && a.win.CSS.escape ? (c) => a.win.CSS.escape(c) : null;
           const now = t.getAttribute('class');
-          const idx = esc ? getIdx() : null;
+          const idx = esc ? classIndexFor(a, true) : null; // ikea.com: js-focus-visible set while its sheets arrive (4.111)
           const targets = idx && !classAttrFlips(idx, r.oldValue, now) ? rootClassTargets(a.doc, idx, changedClasses(r.oldValue, now), esc) : null;
           if (targets) for (const el of targets) a.roots.add(el);
           else markRootDirty(a);
@@ -2260,14 +2260,15 @@
     return Array.from(found);
   }
 
-  function classIndexFor(a) {
+  // `fresh`: also when it was built a moment ago and a sheet came since (not knowing would cost a whole-page re-read).
+  function classIndexFor(a, fresh) {
     const sheets = sheetsOf(a.doc);
     let sig;
     try { sig = sheetSig(sheets); } catch (e) { return null; }
     const c = a.classIdx;
     if (c && c.sig === sig) return c.idx;
     const now = Date.now();
-    if (c && now - c.t < CLASS_INDEX_MIN_MS) return null;
+    if (c && !fresh && now - c.t < CLASS_INDEX_MIN_MS) return null;
     a.classIdx = { sig, t: now, idx: perSheetIndex(CLASS_PARTS, sheets, colorClassIndex, mergeClassIndex) };
     return a.classIdx.idx;
   }
@@ -4333,7 +4334,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    glyphOnSvgShape, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
