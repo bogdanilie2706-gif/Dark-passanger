@@ -28,10 +28,10 @@
   // (Wikipedia's white content boxes, 4.29). It is inserted synchronously at document_start and
   // removed at once if the site is skipped. Readers of original colors switch it off (media).
   const PRE = 'html:not([data-dp-settled])';
-  // Elements a theme pass has read leave the blanket one by one (DPApply.leaveBlanket).
+  // Elements a theme pass has read leave the blanket one by one (DPApply.leaveBlanket); <html> only while it is read.
   // The page color is the one saved from the last themed visit when there is one (4.30: the page
   // background never changes between the blanket and the theme).
-  const earlyCss = (bg) => 'html{background:' + bg + ' !important;color-scheme:dark}' +
+  const earlyCss = (bg) => 'html:not([data-dp-read]){background:' + bg + ' !important;color-scheme:dark}' +
     PRE + '>body:not([data-dp-read]){background-color:' + bg + ' !important;color:#dcdcdc !important}' +
     PRE + '>body *:not([data-dp-read]):not(img):not(video):not(picture):not(canvas):not(iframe):not(svg *)' +
     '{background-color:transparent !important;color:#dcdcdc !important;border-color:#3a3a3a !important}';

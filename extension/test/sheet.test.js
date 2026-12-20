@@ -94,11 +94,11 @@ test('leaveBlanket: an element leaves the anti-flash blanket only after its pare
     getRootNode: () => ({}), hasAttribute(n) { return this.attrs.has(n); }, setAttribute(n) { this.attrs.add(n); } });
   const html = el(null), body = el(html), box = el(body), text = el(box), other = el(el(body));
   const out = (e) => e.attrs.has('data-dp-read');
-  assert.strictEqual(A.leaveBlanket([text], html, body), false); // its ancestors are still covered
+  assert.strictEqual(A.leaveBlanket([text], html), false); // its ancestors are still covered
   assert.strictEqual(out(text), false);
-  assert.strictEqual(A.leaveBlanket([html, body, box], html, body), false); // html and body are read their own way
+  assert.strictEqual(A.leaveBlanket([html, body, box], html), true); // <html> has no text color in the blanket
   assert.ok(out(html) && out(body) && out(box));
-  assert.strictEqual(A.leaveBlanket([text], html, body), true);
+  assert.strictEqual(A.leaveBlanket([text], html), true);
   assert.ok(out(text));
-  assert.strictEqual(A.leaveBlanket([other], html, body), false);
+  assert.strictEqual(A.leaveBlanket([other], html), false);
 });

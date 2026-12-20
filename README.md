@@ -60,6 +60,7 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | Computed colors of elements (debug) | `cd collector && node style-peek.js <url> "<selector>"` |
 | PDF viewer check (Phase 7) | `cd extension && node scripts/vendor-pdfjs.mjs`, then `cd collector && node make-test-pdfs.mjs && node pdf-check.js` |
 | Baseline check (approved pages and PDFs, saved offline) | `cd collector && node baseline.js check` (exit 1 on a regression); `add <url>`, `add-pdf <file> --id <name>`, `approve [ids]`; limits in `eval/baseline/config.json` |
+| Where our loading time goes on a saved page, two versions in turns | `cd collector && node phase-compare.mjs <baseline id> --ref <extension folder>` |
 | Cost on animated pages: fps, CPU, our script time (4.80) | `cd collector && node perf-check.js <url> [--slow] [--headful]` |
 | Re-theme stability check (4.12) | `cd collector && node retheme-check.js` |
 | Big background surfaces, light → mapped dark | `cd collector && node bg-probe.js <url>` |

@@ -500,15 +500,14 @@
    * Take the elements of a pass out of the anti-flash blanket for good: this pass reads and themes them.
    * Switching the whole sheet off and on restyled every element of the page twice per pass, ~40% of the first
    * theming on wikipedia.org and notion.com (4.104). Only elements whose parent is out already can go, or they
-   * would inherit the blanket's text color. False: some could not (or <html>/<body> are in the pass, read in
-   * their own way), switch the sheet off for this pass. Unit-tested.
+   * would inherit the blanket's text color. <html> has no text color there; its own rule is off only during the
+   * read (themePass puts it back). False: some could not, switch the sheet off for this pass. Unit-tested.
    */
-  function leaveBlanket(elements, html, body) {
+  function leaveBlanket(elements, html) {
     let all = true;
     const leave = (el) => {
-      if (el === html || el === body) all = false;
       const p = el === html ? null : parentOf(el);
-      if (p && !p.hasAttribute(READ_ATTR)) all = false;
+      if (p && p !== html && !p.hasAttribute(READ_ATTR)) all = false;
       else if (!el.hasAttribute(READ_ATTR)) el.setAttribute(READ_ATTR, '');
     };
     for (const el of elements) if (el.isConnected && el.hasAttribute) leave(el);
@@ -554,7 +553,7 @@
 
   function readHtmlOriginal(doc, win) {
     const html = doc.documentElement;
-    const early = doc.getElementById(EARLY_STYLE_ID);
+    const early = html.hasAttribute(READ_ATTR) ? null : doc.getElementById(EARLY_STYLE_ID);
     const prev = early ? early.media : '';
     if (early) early.media = 'not all';
     try {
@@ -892,8 +891,8 @@
       if (!cardMedia.length) return false;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return false;
-      const hit = cardMedia.find(([m, b, hider]) => (m.localName === 'img' || m.localName === 'video') && !el.contains(m) && (!hider || hider.contains(el)) &&
-        r.left >= b.left - 2 && r.right <= b.right + 2 && r.top >= b.top - 2 && r.bottom <= b.bottom + 2 && meets(r, shownBox(m, el, win, b)));
+      const hit = cardMedia.find(([m, b, hider]) => r.top >= b.top - 2 && r.bottom <= b.bottom + 2 && r.left >= b.left - 2 && r.right <= b.right + 2 &&
+        !el.contains(m) && (!hider || hider.contains(el)) && meets(r, shownBox(m, el, win, b)));
       if (!hit) return false;
       const [m, b] = hit;
       for (let p = el; p && p !== body && !p.contains(m); p = p.parentElement) {
@@ -966,7 +965,10 @@
       // Afterwards it still sets color-scheme: dark on <html>; a page that leaves its text color to the
       // browser would then be read as having light text (4.116), so <html> itself is always read without.
       const early = doc.getElementById(EARLY_STYLE_ID);
-      const out = html.hasAttribute(SETTLED_ATTR) ? !elements.includes(html) : !!early && leaveBlanket(elements, html, body);
+      // Switching the whole sheet restyles every element, the attribute on <html> only what it inherits (4.104).
+      const readsHtml = !!early && elements.includes(html);
+      if (readsHtml) html.setAttribute(READ_ATTR, '');
+      const out = html.hasAttribute(SETTLED_ATTR) || (!!early && leaveBlanket(elements, html));
       const blanket = out ? null : early;
       const blanketMedia = blanket ? blanket.media : '';
       if (blanket) blanket.media = 'not all';
@@ -985,19 +987,24 @@
       }
       const pIdx = pseudoIndexFor(doc); // 4.104: skip ::before/::after reads where no rule makes one
       const cIdx = colorRuleIndexFor(doc); // 4.104: no color write on elements that only inherit it
+      const notSkipped = new Set();
       try {
         for (const el of elements) {
           if (!el.isConnected) continue;
-          if (el.closest && el.closest(SKIP_SEL)) continue;
+          if (el.closest) {
+            // Its parent was checked in this pass: only the element itself is left to test.
+            if (el.parentElement && notSkipped.has(el.parentElement) ? el.matches(SKIP_SEL) : el.closest(SKIP_SEL)) continue;
+            notSkipped.add(el);
+          }
           const cs = win.getComputedStyle(el);
           // html's computed bg is our anti-flash gray while the early style is on: use its original.
           let bgCss = cs.backgroundColor;
           if (el === html) {
-            const h = readHtmlOriginal(doc, win);
+            const h = readHtmlOriginal(doc, win); // out of our early rule already
             st.origBg.set(el, h.lum);
             st.origCanvas = h.canvas;
             bgCss = h.bgCss;
-          } else if (el === body && doc.getElementById(EARLY_STYLE_ID)) {
+          } else if (el === body && early && !out) {
             // The anti-flash style also paints body until the page is settled (4.29).
             bgCss = readWithoutEarly(doc, () => win.getComputedStyle(body).backgroundColor);
             st.origBg.set(el, Detect.opaqueLum(bgCss));
@@ -1298,7 +1305,7 @@
           const blend = DARK_BLEND[cs.mixBlendMode];
           if (blend && !isBlendOverlay(el)) writes.push(['mix-blend-mode', blend]);
           let lightUnder = null; // the light-page color around this element's border (4.55)
-          for (const side of SIDES) {
+          if (cs.borderWidth !== '0px') for (const side of SIDES) {
             if (!(parseFloat(cs.getPropertyValue(`border-${side}-width`)) > 0)) continue;
             const css = cs.getPropertyValue(`border-${side}-color`);
             const c = Color.parse(css);
@@ -1384,7 +1391,7 @@
               const m = content === '""' ? mapCached('border', pcolCss, pcol, null) : mapCached('text', pcolCss, pcol, pctx);
               if (!m.same) decls.push(['color', m.css]);
             }
-            for (const side of SIDES) {
+            if (ps.borderWidth !== '0px') for (const side of SIDES) {
               if (!(parseFloat(ps.getPropertyValue(`border-${side}-width`)) > 0)) continue;
               const css = ps.getPropertyValue(`border-${side}-color`);
               const c = Color.parse(css);
@@ -1408,6 +1415,7 @@
         }
       } finally {
         if (blanket) blanket.media = blanketMedia;
+        if (readsHtml) html.removeAttribute(READ_ATTR);
         for (const el of held) el.setAttribute('data-dp-id', el.getAttribute('data-dp-hold')); // hold stays until committed
       }
 
