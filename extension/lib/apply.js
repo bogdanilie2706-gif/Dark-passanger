@@ -3515,6 +3515,14 @@
     const n = w * h;
     const keep = new Uint8Array(n);
     const seen = new Uint8Array(n);
+    // Navy as dark as ink (plos.org's #01156b letters, 4.130) is lettering, not the color of a mark.
+    const inks = new Map();
+    const isInk = (r, g, b) => {
+      const key = (r << 16) | (g << 8) | b;
+      let v = inks.get(key);
+      if (v === undefined) inks.set(key, (v = Color.rgbToOklch({ r, g, b, a: 1 }).l < RECOLOR_DARK_L));
+      return v;
+    };
     for (let s0 = 0; s0 < n; s0++) {
       if (seen[s0] || data[s0 * 4 + 3] < 51) continue;
       const comp = [s0];
@@ -3523,7 +3531,7 @@
       for (let q = 0; q < comp.length; q++) {
         const i = comp[q];
         const p = i * 4;
-        if (Math.max(data[p], data[p + 1], data[p + 2]) - Math.min(data[p], data[p + 1], data[p + 2]) > 90) color++;
+        if (Math.max(data[p], data[p + 1], data[p + 2]) - Math.min(data[p], data[p + 1], data[p + 2]) > 90 && !isInk(data[p], data[p + 1], data[p + 2])) color++;
         const x = i % w;
         for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
           if (j < 0 || j >= n || seen[j] || data[j * 4 + 3] < 51) continue;
@@ -4218,6 +4226,10 @@
     if (x < 0 || y < 0) return null;
     return { x, y, w: boxW, h: boxH };
   }
+  /** Pure: the width a `contain` picture is drawn at in a box (one value for one layer), else the box's. Unit-tested (4.131). */
+  function drawnWidth(size, boxW, boxH, natW, natH) {
+    return String(size).trim() === 'contain' && natW > 0 && natH > 0 ? Math.min(boxW, boxH * natW / natH) : boxW;
+  }
   function applyBgLogos(doc, win) {
     const logos = doc.querySelectorAll('a, [class*="logo" i], [id*="logo" i]');
     const icons = doc.querySelectorAll('[class*="icon" i]:not(a):not(svg):not(img)');
@@ -4243,7 +4255,9 @@
           ? null : spriteCrop(cs.backgroundPosition, cs.backgroundSize, el.clientWidth, el.clientHeight);
         if (!crop && isIcon) continue;
       }
-      if (!(r.width >= 24 && r.height >= 12) || !(isLogoSized(r.width, r.height, 0, 0) || (r.width <= 400 && r.height <= 96 && r.width >= 2 * r.height))) continue;
+      if (!(r.width >= 24 && r.height >= 12) || !(isLogoSized(r.width, r.height, 0, 0) || (r.width <= 400 && r.height <= 96 && r.width >= 2 * r.height) ||
+        // A logo centered in a wide row (dictionary.cambridge.org's privacy dialog, 650x45): its drawn size counts, below.
+        (!isIcon && r.height <= 96 && /\bno-repeat\b/.test(cs.backgroundRepeat) && String(cs.backgroundSize).trim() === 'contain'))) continue;
       bgLogoDone.set(el, 'pending');
       let abs;
       try { abs = new URL(url, doc.baseURI).href; } catch (e) { continue; }
@@ -4260,6 +4274,8 @@
         const nw = crop ? Math.min(crop.w, NW - sx) : NW;
         const nh = crop ? Math.min(crop.h, NH - sy) : NH;
         if (!(nw > 0 && nh > 0)) return;
+        const shownW = drawnWidth(cs.backgroundSize, r.width, r.height, nw, nh);
+        if (shownW > 400) return;
         const scale = Math.min(1, 64 / Math.max(nw, nh));
         const w = Math.max(1, Math.round(nw * scale));
         const h = Math.max(1, Math.round(nh * scale));
@@ -4271,8 +4287,8 @@
           const ctx = c.getContext('2d', { willReadFrequently: true });
           ctx.drawImage(src, sx, sy, nw, nh, 0, 0, w, h);
           const cls = classifyIconPixels(ctx.getImageData(0, 0, w, h).data, w, h);
-          if (!cls.invert && !cls.backdrop) return;
-          const W = Math.max(1, Math.round(Math.min(RECOLOR_MAX_W, 2 * r.width)));
+          if (!cls.invert && !cls.backdrop && !cls.darkInk) return;
+          const W = Math.max(1, Math.round(Math.min(RECOLOR_MAX_W, 2 * shownW)));
           const H = Math.max(1, Math.round(W * nh / nw));
           const big = doc.createElement('canvas');
           big.width = W;
@@ -4280,7 +4296,8 @@
           const bx = big.getContext('2d', { willReadFrequently: true });
           bx.drawImage(src, sx, sy, nw, nh, 0, 0, W, H);
           const id = bx.getImageData(0, 0, W, H);
-          recolorIconPixels(id.data);
+          if (cls.darkInk) liftDarkInkPixels(id.data);
+          else recolorIconPixels(id.data, { keep: colorMarkMask(id.data, W, H) });
           bx.putImageData(id, 0, 0);
           url2 = big.toDataURL('image/png');
         } catch (e) {
@@ -4334,7 +4351,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    glyphOnSvgShape, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

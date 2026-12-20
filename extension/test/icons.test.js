@@ -307,3 +307,25 @@ test('dark brand-colored letters beside a vivid mark get the dark-ink lift (4.98
   assert.strictEqual(rv.backdrop, true);
   assert.strictEqual(rv.darkInk, false);
 });
+
+test('colorMarkMask: navy lettering as dark as ink is recolored, the vivid mark beside it stays (4.130, plos.org)', () => {
+  const A3 = require('../lib/apply.js');
+  const w = 20, h = 4;
+  const d = new Uint8ClampedArray(w * h * 4);
+  const put = (x0, x1, c) => { for (let y = 0; y < h; y++) for (let x = x0; x < x1; x++) d.set([...c, 255], (y * w + x) * 4); };
+  put(0, 8, [1, 21, 107]);
+  put(12, 20, [240, 63, 16]);
+  const keep = A3.colorMarkMask(d, w, h);
+  assert.strictEqual(keep[0], 0);
+  assert.strictEqual(keep[12], 1);
+  A3.recolorIconPixels(d, { keep });
+  assert.ok(d[2] > 180, 'letters are light now');
+  assert.deepStrictEqual([d[48], d[49], d[50]], [240, 63, 16]);
+});
+
+test('drawnWidth: a contained logo in a wide row counts at its drawn size (4.131, dictionary.cambridge.org)', () => {
+  const { drawnWidth } = require('../lib/apply.js');
+  assert.strictEqual(drawnWidth('contain', 650, 45, 300, 100), 135);
+  assert.strictEqual(drawnWidth('contain', 100, 45, 300, 100), 100);
+  assert.strictEqual(drawnWidth('auto', 200, 45, 300, 100), 200);
+});
