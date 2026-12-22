@@ -129,6 +129,19 @@ test('rootClassTargets: only elements the rules for the changed class reach', ()
   assert.deepStrictEqual(asked, ['.up .header', 'html>* b', ':is(*, .low) i', 'a']);
 });
 
+test('recolorTest: only elements with a changed color, a changed background with its content (4.111)', () => {
+  const reach = A.recolorTest(['text|83,58,253,1', 'link|10,20,30,0.5', 'bg|235,235,235,0.406', 'border|1,2,3,1']);
+  assert.strictEqual(reach('rgb(83, 58, 253)', 'rgba(0, 0, 0, 0)'), 'own');
+  assert.strictEqual(reach('rgba(10, 20, 30, 0.5)', ''), 'own');
+  assert.strictEqual(reach('rgb(0, 0, 0)', 'rgba(235, 235, 235, 0.406)'), 'tree');
+  assert.strictEqual(reach('rgb(0, 0, 0)', 'rgb(83, 58, 253)', new Map([['color', 'red']])), '');
+  assert.strictEqual(reach('rgb(0, 0, 0)', '', new Map([['border-top-color', 'red']])), 'own');
+  assert.strictEqual(reach(undefined, undefined), ''); // never read (a closed menu)
+  const stale = A.recolorTest(['text|1,1,1,1'], ['text|1,1,1,1', 'link|2,2,2,1', 'bg|3,3,3,1']);
+  assert.strictEqual(stale('rgb(2, 2, 2)', ''), '');
+  assert.strictEqual(stale('rgb(3, 3, 3)', ''), 'own'); // the page has no such text any more
+});
+
 test('perSheetIndex: built per sheet, cached while its rule count holds, same result as one build (4.104)', () => {
   const decl = (o) => Object.assign(Object.keys(o), { getPropertyValue: (k) => o[k] });
   const r = (sel, o) => ({ selectorText: sel, style: decl(o) });

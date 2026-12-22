@@ -337,6 +337,58 @@
     }, wait);
   }
 
+  /** Pure: which elements a change of these mapping keys ('text|r,g,b,a') reaches, by their recorded colors. */
+  function recolorTest(keys, found) {
+    const text = new Set(), bg = new Set();
+    const known = found && new Set(found.filter((k) => /^(text|link)\|/.test(k)).map((k) => k.split('|')[1]));
+    for (const k of keys) {
+      const [role, light] = k.split('|');
+      if (role === 'bg') bg.add(light);
+      else if (role !== 'border') text.add(light);
+    }
+    const seen = new Map(); // css color -> 'r,g,b,a'
+    const lightOf = (css) => {
+      let l = seen.get(css);
+      if (l === undefined) {
+        const c = Color.parse(css);
+        seen.set(css, (l = c ? [c.r, c.g, c.b, c.a === undefined ? 1 : Math.round(c.a * 1000) / 1000].join(',') : ''));
+      }
+      return l;
+    };
+    /** 'tree': its background changes, which its content depends on; 'own': the element alone; '': not touched. */
+    return (textCss, bgCss, written) => {
+      if (bgCss && bg.has(lightOf(bgCss))) return 'tree';
+      if (textCss && text.has(lightOf(textCss))) return 'own';
+      // A text color the page no longer has: it was restyled since we read it (khanacademy.org, 73 elements).
+      if (textCss && known && !known.has(lightOf(textCss))) return 'own';
+      // Borders, shadows, drawings: their original colors are not recorded.
+      if (written) for (const p of written.keys()) if (p !== 'color' && p !== 'background-color') return 'own';
+      return '';
+    };
+  }
+
+  /**
+   * The map function changed for these colors only (theme learned again, `found` = all colors it has now): read again
+   * just the elements that use them.
+   * coursera.org and airbnb.com read the whole page twice for 1 and 4 new colors (4.111).
+   */
+  function recolor(doc, keys, found) {
+    const a = active;
+    if (!a || a.doc !== doc) return;
+    const st = getState(doc);
+    const reach = recolorTest(keys, found);
+    const own = [];
+    for (const root of [doc, ...st.shadowRoots]) {
+      for (const el of Array.from(root.querySelectorAll('*'))) {
+        const hit = reach(st.textColor.get(el), st.origBgCss.get(el), st.written.get(el)) || (hasPseudoId(el) ? 'own' : '');
+        if (hit === 'tree') a.roots.add(el);
+        else if (hit) own.push(el);
+      }
+    }
+    a.carry = a.carry.concat(own);
+    if (a.carry.length || a.roots.size) scheduleFlush();
+  }
+
   function observeAll(a) {
     a.mo.observe(a.doc.documentElement, observeOpts());
     for (const [root, mo] of a.shadowMos) mo.observe(root, observeOpts());
@@ -4657,7 +4709,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
-    startObserver, stopObserver, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

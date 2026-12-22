@@ -581,16 +581,17 @@
   }
 
   /**
-   * Pure: would a page themed with mapping `a` look the same with `b`? Every color of b is in a and
-   * moved by less than anyone notices. A theme learned again is then only saved, not applied (4.115).
+   * Pure: the colors (mapping keys) that would look different on a page themed with mapping `a` if it got `b`:
+   * new in b, or moved by more than nobody notices. A theme learned again is always saved, but the open page only
+   * gets these (4.115, 4.111); null when there is nothing to compare.
    */
   const SAME_LOOK = 0.03; // OKLab distance
-  function sameLook(a, b) {
-    if (!a || !b) return false;
-    return Object.keys(b).every((k) => {
-      if (!a[k]) return false;
+  function movedColors(a, b) {
+    if (!a || !b) return null;
+    return Object.keys(b).filter((k) => {
+      if (!a[k]) return true;
       const x = M.rgbToOklab(a[k]), y = M.rgbToOklab(b[k]);
-      return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) <= SAME_LOOK;
+      return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) > SAME_LOOK;
     });
   }
 
@@ -660,7 +661,7 @@
     };
   }
 
-  const api = { BODY_CONTRAST, textTarget, isAccentText, darkenAccentText, accentTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, siteTint, siteNearBlack, siteNearBlackBg, sameLook, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
+  const api = { BODY_CONTRAST, textTarget, isAccentText, darkenAccentText, accentTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, siteTint, siteNearBlack, siteNearBlackBg, movedColors, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
   if (inNode) module.exports = api;
   else root.DPTheme = api;
 })(typeof self !== 'undefined' ? self : this);

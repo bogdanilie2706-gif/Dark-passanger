@@ -180,7 +180,7 @@
   // 4.86: the first build can catch the page half laid out (mailchimp: 22 screens tall instead of
   // 9, extra light text rows), and that theme is cached for the site. The page height at learning
   // time is kept; if it moved by the load event, the theme is learned once more. The new one is always
-  // saved, so later visits get the same theme every time; this page only changes if one would see it.
+  // saved, so later visits get the same theme every time; this page only changes where one would see it.
   const RELEARN_HEIGHT_CHANGE = 0.02; // 0.1 missed mailchimp.com's late footer layout: 7%, one of two themes at random (4.115)
   const RELEARN_DELAY_MS = 500;
   let learnedHeight = 0;
@@ -222,11 +222,19 @@
         if (themeEnabled() && !DPApply.isObserving()) runBaseline();
         return;
       }
-      const same = again && !!lastEntry && DPTheme.sameLook(lastEntry.mapping, res.mapping);
+      const shown = again && lastEntry ? lastEntry.mapping : null;
+      const moved = DPTheme.movedColors(shown, res.mapping);
       const { entry, next } = await DPStorage.updateSite(area, host, Date.now(),
         (e) => ({ ...e, mapping: res.mapping, modelVersion: res.version }));
       if (DPStorage.skipsTheme(entry) || !themeEnabled()) return;
-      if (same && DPApply.isObserving()) return; // keeps the colors already on the page
+      if (moved && DPApply.isObserving()) { // the open page keeps its colors, only the moved and new ones change
+        if (!moved.length) return;
+        const mapping = { ...shown };
+        for (const k of moved) mapping[k] = res.mapping[k];
+        useEntry({ ...next, mapping });
+        DPApply.recolor(document, moved, Object.keys(res.mapping));
+        return;
+      }
       useEntry(next);
       if (!again) watchRelearn();
       if (untouched() && themeInBatches()) return;

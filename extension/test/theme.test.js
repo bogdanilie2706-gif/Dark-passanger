@@ -374,13 +374,13 @@ test('ensureContrast: the walk up reaches pure white before flipping to dark tex
   assert.ok(v[0] < 60, String(v));
 });
 
-test('sameLook: small shade moves are the same look, a visible move or a new color is not (4.115)', () => {
+test('movedColors: small shade moves do not count, a visible move or a new color does (4.115)', () => {
   const a = { 'text|35,30,21,1': [212, 206, 197], 'bg|255,255,255,1': [20, 20, 20] };
-  assert.strictEqual(T.sameLook(a, { ...a, 'text|35,30,21,1': [204, 198, 190] }), true);
-  assert.strictEqual(T.sameLook(a, { 'bg|255,255,255,1': [20, 20, 20] }), true); // a color that is gone
-  assert.strictEqual(T.sameLook(a, { ...a, 'text|35,30,21,1': [188, 183, 176] }), false);
-  assert.strictEqual(T.sameLook(a, { ...a, 'bg|240,240,240,1': [30, 30, 30] }), false);
-  assert.strictEqual(T.sameLook(null, a), false);
+  assert.deepStrictEqual(T.movedColors(a, { ...a, 'text|35,30,21,1': [204, 198, 190] }), []);
+  assert.deepStrictEqual(T.movedColors(a, { 'bg|255,255,255,1': [20, 20, 20] }), []); // a color that is gone
+  assert.deepStrictEqual(T.movedColors(a, { ...a, 'text|35,30,21,1': [188, 183, 176] }), ['text|35,30,21,1']);
+  assert.deepStrictEqual(T.movedColors(a, { ...a, 'bg|240,240,240,1': [30, 30, 30] }), ['bg|240,240,240,1']);
+  assert.strictEqual(T.movedColors(null, a), null);
 });
 
 test('buildMapping: see-through neutral boxes end dark, dark ones stay (4.128, espn.com labels on photos)', () => {
