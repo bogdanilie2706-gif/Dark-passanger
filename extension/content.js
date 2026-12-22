@@ -280,10 +280,12 @@
     if (document.documentElement) document.documentElement.removeAttribute(SETTLED_ATTR);
   }
 
+  let stopBlended = null; // pictures blended with the page are cut out while it loads (4.147)
   function applyStyle() {
     insertEarlyStyle();
     if (!notNative) return;
     if (DPApply.isObserving()) return;
+    if (!stopBlended) stopBlended = DPApply.watchBlended(document, window);
     if (isTop && !hasMapping) {
       // No mapping yet: keep only the dark blanket until the learned one is built, then theme
       // once (one background for the whole visit, one full pass instead of three; 4.30).
@@ -300,6 +302,8 @@
   }
 
   function removeStyle() {
+    if (stopBlended) stopBlended();
+    stopBlended = null;
     const el = document.getElementById(STYLE_ID);
     if (el) el.remove();
     dropHold();

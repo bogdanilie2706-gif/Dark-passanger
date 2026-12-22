@@ -3714,7 +3714,7 @@
   /** Cut-out for a small multiplied picture; true when handled. */
   function unblendImage(doc, img, pre) {
     const view = doc.defaultView;
-    if (!view || !/^(multiply|darken)$/.test(pre ? pre.blend : view.getComputedStyle(img).mixBlendMode)) return false;
+    if (!view || !BLENDS_DARK.test(pre ? pre.blend : view.getComputedStyle(img).mixBlendMode)) return false;
     const r = pre ? pre.rect : img.getBoundingClientRect();
     if (!r.width || !r.height || r.width > CUTOUT_MAX_SIDE || r.height > CUTOUT_MAX_SIDE) return false;
     let res = null;
@@ -3728,7 +3728,51 @@
     if (!ok) return false;
     img.style.setProperty('mix-blend-mode', 'normal', 'important');
     if (res.dark >= 0.35) img.style.setProperty('filter', CUTOUT_HALO, 'important');
+    cutOuts.set(img, img.currentSrc);
     return true;
+  }
+  const BLENDS_DARK = /^(multiply|darken)$/;
+  const cutOuts = new WeakMap(); // picture -> the file its cut-out was made from
+  const hasCutOut = (img) => cutOuts.has(img) && cutOuts.get(img) === img.currentSrc && img.style.getPropertyValue('mix-blend-mode') === 'normal';
+
+  /**
+   * 4.147: a multiplied picture turns dark as soon as it is painted on the anti-flash blanket or on a themed chip,
+   * long before a theme pass reaches it (ikea.com's category chips: 1.3 to 5.6 s). While the page loads, such
+   * pictures are cut out in the very frame they are first painted in. Looks at each frame, not at load events:
+   * those wait behind the page's own long scripts, after the picture is on screen. Returns a function that stops it.
+   */
+  const BLEND_WATCH_AFTER_LOAD_MS = 3000;
+  function watchBlended(doc, win) {
+    let done = new WeakSet();
+    let sheets = -1;
+    let until = 0;
+    let on = true;
+    const step = () => {
+      if (!on) return;
+      if (doc.readyState === 'complete') {
+        until = until || Date.now() + BLEND_WATCH_AFTER_LOAD_MS;
+        if (Date.now() > until) return;
+      }
+      win.requestAnimationFrame(step);
+      if (doc.styleSheets.length !== sheets) { // a new sheet may bring the blend mode
+        sheets = doc.styleSheets.length;
+        done = new WeakSet();
+      }
+      const found = [];
+      for (const img of doc.images) {
+        if (done.has(img) || !(img.complete && img.naturalWidth > 0)) continue;
+        done.add(img);
+        if (!hasCutOut(img) && BLENDS_DARK.test(win.getComputedStyle(img).mixBlendMode)) found.push(img);
+      }
+      if (!found.length) return;
+      const list = found.map((img) => ({ img, pre: readImageBox(doc, img) }));
+      withPaused(() => {
+        const rest = runSlice(list, (x) => { try { unblendImage(doc, x.img, x.pre); } catch (e) { /* never break the page */ } }, 2 * PICTURE_SLICE_MS, () => Date.now());
+        for (const x of rest) done.delete(x.img);
+      });
+    };
+    win.requestAnimationFrame(step);
+    return () => { on = false; };
   }
 
   // Returns 'inverted' | 'dimmed' | 'checked' | 'tainted' | 'skipped'.
@@ -3796,6 +3840,7 @@
 
   function applyIconToImage(doc, img, pre) {
     if (!(img.complete && img.naturalWidth > 0)) return 'skipped';
+    if (hasCutOut(img)) return 'recolored';
     if (unblendImage(doc, img, pre)) return 'recolored';
     // Our own earlier filter is stored in ATTR; only a filter the site set counts here.
     if (img.dataset[ATTR] === undefined) {
@@ -4709,7 +4754,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
-    startObserver, stopObserver, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

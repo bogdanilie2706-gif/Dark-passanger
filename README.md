@@ -52,6 +52,7 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | Review report (sites, PDFs, speed, extension zip) in one command | `cd collector && node make-report.mjs` |
 | Colors of a button or link at rest and while hovered | `cd collector && node hover-check.mjs <url> --text "<label>"` |
 | Do slides and cards still move smoothly with the extension on? | `cd collector && node motion-check.mjs <url> --find "<text in the section>" [--hover "<selector>"] [--click "<selector>"]` |
+| Do pictures blended with the light page (multiply) turn dark while loading? | `cd collector && node blend-frames.mjs <url> [--scroll]` |
 | Are menus, dialogs and tabs dark in the first frame they open in? | `cd collector && node open-check.mjs` |
 | When are the pictures loaded, extension off and on | `cd collector && node image-times.mjs <url>... [--runs 3]` |
 | "Force dark theme" on sites with their own dark theme | `cd collector && node force-check.mjs <url>...` (same look from a light and a dark browser preference) |

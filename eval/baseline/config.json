@@ -47,7 +47,7 @@
       "id": "www.mozilla.org_en-us",
       "type": "page",
       "url": "https://www.mozilla.org/en-US/",
-      "approved": "2026-12-13"
+      "approved": "2026-12-22"
     },
     {
       "id": "www.python.org",
@@ -155,7 +155,7 @@
       "id": "mailchimp.com",
       "type": "page",
       "url": "https://mailchimp.com/",
-      "approved": "2026-12-15"
+      "approved": "2026-12-22"
     },
     {
       "id": "workspace.google.com_products-slides",
@@ -252,6 +252,30 @@
       "type": "page",
       "url": "https://www.nps.gov/index.htm",
       "approved": "2026-12-18"
+    },
+    {
+      "id": "www.instructables.com",
+      "type": "page",
+      "url": "https://www.instructables.com/",
+      "approved": "2026-12-22"
+    },
+    {
+      "id": "www.lonelyplanet.com",
+      "type": "page",
+      "url": "https://www.lonelyplanet.com/",
+      "approved": "2026-12-22"
+    },
+    {
+      "id": "pdf-ch-report-p16",
+      "type": "pdf",
+      "page": 16,
+      "approved": "2026-12-22"
+    },
+    {
+      "id": "pdf-keynote-tech-p6",
+      "type": "pdf",
+      "page": 6,
+      "approved": "2026-12-22"
     }
   ]
 }
