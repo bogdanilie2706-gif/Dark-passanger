@@ -54,7 +54,8 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | Do slides and cards still move smoothly with the extension on? | `cd collector && node motion-check.mjs <url> --find "<text in the section>" [--hover "<selector>"] [--click "<selector>"]` |
 | Do pictures blended with the light page (multiply) turn dark while loading? | `cd collector && node blend-frames.mjs <url> [--scroll]` |
 | Are menus, dialogs and tabs dark in the first frame they open in? | `cd collector && node open-check.mjs` |
-| When are the pictures loaded, extension off and on | `cd collector && node image-times.mjs <url>... [--runs 3]` |
+| When do pictures show, and how long are the frames, extension off and on | `cd collector && node image-times.mjs <url>... [--runs 3]` |
+| How long do our own functions take while a page opens and scrolls | `cd collector && node func-times.mjs <url>... [--slow]` |
 | "Force dark theme" on sites with their own dark theme | `cd collector && node force-check.mjs <url>...` (same look from a light and a dark browser preference) |
 | End-to-end check in Firefox | `cd collector && node ext-check.js <url>` |
 | Text contrast on the themed page (4.19) | `cd collector && node text-contrast.js <url> [--full]` |

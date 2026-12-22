@@ -2329,13 +2329,78 @@
   // inserting a rule, a lazily loaded file) doesn't re-walk the other ~100 (ikea.com). ----
   const PSEUDO_PARTS = new WeakMap(); // sheet -> { n: rule count, part }
   const CLASS_PARTS = new WeakMap();
+  /**
+   * Pure: the declarations of a rule as text -> [names], with getPropertyValue. Names are as written, so a
+   * shorthand is not split up (border-color stays one name); the color tests know the shorthands.
+   */
+  function plainStyle(text) {
+    const names = [];
+    const values = new Map();
+    const parts = /["'(\\]/.test(text) ? splitDeclarations(text) : text.split(';');
+    for (const d of parts) {
+      const at = d.indexOf(':');
+      if (at < 1) continue;
+      const n = d.slice(0, at).trim();
+      names.push(n);
+      values.set(n, d.slice(at + 1).replace(/\s*!important\s*$/i, '').trim());
+    }
+    names.getPropertyValue = (n) => values.get(n) || '';
+    return names;
+  }
+  /** Pure: split at the ';' that are not in a string or brackets (data: addresses have them). */
+  function splitDeclarations(text) {
+    const out = [];
+    let depth = 0, quote = '', start = 0;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (ch === '\\') i++;
+      else if (quote) { if (ch === quote) quote = ''; } else if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === '(' || ch === '[' || ch === '{') depth++;
+      else if (ch === ')' || ch === ']' || ch === '}') depth--;
+      else if (ch === ';' && depth <= 0) { out.push(text.slice(start, i)); start = i + 1; }
+    }
+    out.push(text.slice(start));
+    return out;
+  }
+  /**
+   * A stylesheet's rules as plain objects. Three indexes walk every rule, and each touch of a browser rule object is
+   * slow in a content script (ikea.com, notion.com: 0.5-0.65 s before the page is themed, 4.148): here a rule costs
+   * two reads, its selector and its text, and the indexes share the copy.
+   */
+  function plainRule(r) {
+    const sel = r.selectorText;
+    if (sel !== undefined) {
+      const text = r.cssText;
+      if (typeof text === 'string' && text.startsWith(sel)) {
+        const open = text.indexOf('{', sel.length);
+        const body = text.slice(open + 1, text.lastIndexOf('}'));
+        if (open > 0 && !body.includes('{')) return { selectorText: sel, style: plainStyle(body), cssRules: [] };
+      }
+      return { selectorText: sel, style: r.style, cssRules: r.cssRules ? Array.from(r.cssRules, plainRule) : r.cssRules }; // nested rules, or not a browser's rule (tests)
+    }
+    if (r.href !== undefined && r.styleSheet !== undefined) return r; // @import
+    if (r.type === 7 || r.type === 5) return {}; // @keyframes, @font-face
+    return { style: r.style, media: r.media, cssRules: r.cssRules ? Array.from(r.cssRules, plainRule) : undefined };
+  }
+  const PLAIN_KEEP_MS = 5000; // long enough for the three indexes of the first pass
+  let plainSheets = null;
+  function plainSheet(sheet, n) {
+    if (!plainSheets) {
+      plainSheets = new WeakMap();
+      const t = setTimeout(() => { plainSheets = null; }, PLAIN_KEEP_MS);
+      if (t.unref) t.unref();
+    }
+    let c = plainSheets.get(sheet);
+    if (!c || c.n !== n) plainSheets.set(sheet, (c = { n, sheet: { cssRules: Array.from(sheet.cssRules, plainRule) } }));
+    return c.sheet;
+  }
   function perSheetIndex(cache, sheets, build, merge) {
     const parts = [];
     for (const s of sheets) {
       let n;
       try { n = s.cssRules.length; } catch (e) { return null; }
       let c = cache.get(s);
-      if (!c || c.n !== n) cache.set(s, (c = { n, part: build([s]) }));
+      if (!c || c.n !== n) cache.set(s, (c = { n, part: build([plainSheet(s, n)]) }));
       if (!c.part) return null;
       parts.push(c.part);
     }
@@ -4798,7 +4863,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
