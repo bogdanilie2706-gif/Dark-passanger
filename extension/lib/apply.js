@@ -67,6 +67,8 @@
         cacheMap: null,
         htmlDone: false,
         iconSeen: new WeakSet(),
+        photos: new Set(), // big pictures waiting to be read in idle time (4.148)
+        photoRun: false,
         origBg: new WeakMap(), // element -> original opaque background luminance, or null
         origBgCss: new WeakMap(), // element -> original computed background-color (4.19 highlights)
         seeThrough: false, // a frame inside a page we themed: a canvas the site left see-through stays so (4.125)
@@ -3854,7 +3856,7 @@
       isNamedLogo(img.currentSrc || img.getAttribute('src'), img.getAttribute('alt'), img.getAttribute('class'), r.width, r.height);
     // A line of text drawn as a picture (goodreads.com's headline, 6.12): checked for dark ink too.
     const textShaped = !small && logoFetchAllowed(r.width, r.height) && r.width >= 2 * r.height;
-    if (!small && !textShaped) return dimWhiteBoxImage(doc, img, r);
+    if (!small && !textShaped) return pre ? queuePhoto(doc, img, r) : dimWhiteBoxImage(doc, img, r);
     const scale = sampleScale(img.naturalWidth, img.naturalHeight);
     const w = Math.max(1, Math.round(img.naturalWidth * scale));
     const h = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -4232,6 +4234,47 @@
     return false;
   }
 
+  /** Pure (4.148): a picture of another host, loaded without CORS, can never be read: drawing it only costs its decoding. */
+  function isUnreadable(url, crossOrigin, pageUrl) {
+    if (crossOrigin !== null && crossOrigin !== undefined) return false;
+    try {
+      const u = new URL(url, pageUrl);
+      return /^https?:$/.test(u.protocol) && u.origin !== new URL(pageUrl).origin;
+    } catch (e) { return false; }
+  }
+
+  // 4.148: reading a photo's pixels decodes it at full size, 6-12 ms and up to 100 for a big one. In slices of 24 ms
+  // that was 1 s of long frames while ikea.com scrolled. The browser decodes it off the main thread first, then
+  // photos are read one at a time, each in an idle moment between frames.
+  const PHOTO_IDLE_TIMEOUT_MS = 1500;
+  function queuePhoto(doc, img, r) {
+    if (!(r.width >= 64 && r.height >= 64)) return 'skipped';
+    if (isUnreadable(img.currentSrc, img.crossOrigin, doc.URL)) return 'tainted';
+    const view = doc.defaultView;
+    if (!view || typeof view.requestIdleCallback !== 'function' || typeof img.decode !== 'function') return dimWhiteBoxImage(doc, img, r);
+    const st = getState(doc);
+    st.photos.add(img);
+    if (st.photoRun) return 'queued';
+    st.photoRun = true;
+    const next = () => {
+      const m = st.photos.values().next().value;
+      if (!m || states.get(doc) !== st) { // nothing left, or the theme was switched off
+        st.photoRun = false;
+        return;
+      }
+      st.photos.delete(m);
+      const check = () => {
+        if (states.get(doc) === st && m.isConnected && m.complete && m.naturalWidth > 0) {
+          try { dimWhiteBoxImage(doc, m, m.getBoundingClientRect()); } catch (e) { /* never break the page */ }
+        }
+        next();
+      };
+      m.decode().catch(() => {}).then(() => view.requestIdleCallback(check, { timeout: PHOTO_IDLE_TIMEOUT_MS }));
+    };
+    next();
+    return 'queued';
+  }
+
   function dimWhiteBoxImage(doc, img, r) {
     if (!(r.width >= 64 && r.height >= 64)) return 'skipped';
     const scale = sampleScale(img.naturalWidth, img.naturalHeight);
@@ -4251,11 +4294,13 @@
     if (!isWhiteBoxPixels(data, w, h)) return 'checked';
     // A filter lifts the image into its own layer, painted above later in-flow siblings: a label
     // drawn on the picture (lego.com's category cards, 4.85) would vanish behind it. Left undimmed.
-    if (textOverBox(img, r)) return 'checked';
-    if (img.dataset[ATTR] === undefined) {
-      img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
-    }
-    img.style.setProperty('filter', WHITE_BOX_DIM, 'important');
+    if (textOverBox(img, img.getBoundingClientRect())) return 'checked'; // the page may have scrolled since r was read
+    withPaused(() => { // only the write: stopping the observer costs some ms on a big page
+      if (img.dataset[ATTR] === undefined) {
+        img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
+      }
+      img.style.setProperty('filter', WHITE_BOX_DIM, 'important');
+    });
     return 'dimmed';
   }
 
@@ -4754,7 +4799,7 @@
   const api = {
     keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
-    startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {
