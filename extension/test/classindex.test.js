@@ -181,7 +181,25 @@ test('colorRuleIndex: a :has() rule reaches its own subject only, not every elem
   const idx = A.colorRuleIndex([{ cssRules: [rule('.label:has(input:disabled):hover', 'color'), rule('.card:has(img) .title', 'color')] }]);
   assert.deepStrictEqual(idx.anySels, []);
   assert.deepStrictEqual([...idx.keys], [['c:label', ['.label']], ['c:title', ['.card .title']]]);
-  assert.deepStrictEqual(A.colorRuleIndex([{ cssRules: [rule('p:not(:has(a))', 'color')] }]).anySels, ['*']);
+  assert.deepStrictEqual([...A.colorRuleIndex([{ cssRules: [rule('p:not(:has(a))', 'color')] }]).keys], [['t:p', ['p']]]);
+});
+
+test('withoutLooseNot: conditions that may change are dropped, so the rest matches at least as much (4.104)', () => {
+  assert.strictEqual(A.withoutLooseNot('.btn:not(:disabled):not(.x)'), '.btn:not(.x)');
+  assert.strictEqual(A.withoutLooseNot('.a > input:not(:focus, :focus-visible) + label'), '.a > input + label');
+  assert.strictEqual(A.withoutLooseNot('.a :not(:hover) b'), '.a * b');
+  assert.strictEqual(A.withoutLooseNot('.a :not(:hover).b'), '.a .b');
+  assert.strictEqual(A.withoutLooseNot('.a:not(:is(.b:has(i), .c))'), '.a');
+});
+
+test('colorRuleIndex: print blocks and :focus-visible (4.104)', () => {
+  const print = { media: { mediaText: 'print' }, cssRules: [rule('*', 'color')] };
+  const idx = A.colorRuleIndex([{ cssRules: [print, rule('.a:focus-visible', 'color')] }]);
+  assert.deepStrictEqual(idx.anySels, []);
+  assert.deepStrictEqual([...idx.keys], [['c:a', ['.a']]]);
+  assert.ok(A.isPrintOnly('only print and (orientation: landscape)'));
+  assert.ok(!A.isPrintOnly('screen, print'));
+  assert.ok(!A.isPrintOnly(''));
 });
 
 test('classIndexFor: a sheet that came a moment ago makes other classes wait, a class on <html> does not (4.111, ikea.com)', () => {
