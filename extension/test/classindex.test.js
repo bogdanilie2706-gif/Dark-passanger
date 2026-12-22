@@ -117,6 +117,16 @@ test('rootClassTargets: only elements the rules for the changed class reach', ()
   asked.length = 0;
   assert.deepStrictEqual(A.rootClassTargets(doc, idx2, ['below-title'], esc), ['h1', 'h2']);
   assert.deepStrictEqual(asked, ['.sticky-header']);
+  // workspace.google.com: the class inside :not() of a rule for the header; `html > .c b` must not become `html > b` (4.111).
+  const idx3 = A.colorClassIndex([{ cssRules: [
+    rule('.up:not(.at-top) .header', 'border-color'),
+    rule('html > .at-top b', 'color'),
+    rule(':is(.at-top, .low) i', 'color'),
+    rule('.at-top a:not(:hover):focus-visible', 'color'),
+  ] }]);
+  asked.length = 0;
+  assert.deepStrictEqual(A.rootClassTargets(doc, idx3, ['at-top'], esc), ['h1', 'h2']);
+  assert.deepStrictEqual(asked, ['.up .header', 'html>* b', ':is(*, .low) i', 'a']);
 });
 
 test('perSheetIndex: built per sheet, cached while its rule count holds, same result as one build (4.104)', () => {

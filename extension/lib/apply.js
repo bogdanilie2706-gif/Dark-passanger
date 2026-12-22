@@ -1864,7 +1864,7 @@
   const CLASS_COLOR_PROP = /^(color|background(-[a-z-]+)?|border(-[a-z-]+)?|fill(-[a-z-]+)?|stroke(-[a-z-]+)?|text-shadow|box-shadow|outline(-[a-z-]+)?|text-decoration(-[a-z-]+)?|column-rule(-[a-z-]+)?|caret-color|accent-color|-webkit-text-fill-color|-webkit-text-stroke(-[a-z-]+)?|mix-blend-mode|filter|backdrop-filter|all|--.*)$/;
   const CLASS_SEL = /\.((?:[\w-]|\\[0-9a-fA-F]{1,6} ?|\\[^0-9a-fA-F])+)/g;
   const CLASS_INDEX_MIN_MS = 250;
-  const STATE_PSEUDO = /::?(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b(\([^)]*\))?|::[\w-]+(\([^)]*\))?|:(hover|focus|focus-visible|focus-within|active|visited|link|any-link|target)\b/g;
+  const STATE_PSEUDO = /::?(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b(\([^)]*\))?|::[\w-]+(\([^)]*\))?|:(hover|focus|focus-visible|focus-within|active|visited|link|any-link|target)(?![\w-])/g;
 
   /**
    * A class change on html/body (4.104): the elements the color rules naming the changed classes can
@@ -1886,8 +1886,11 @@
           drop.lastIndex = 0;
           if (!drop.test(part)) continue; // another selector of the list: the change does not touch it
           drop.lastIndex = 0;
+          // `.up:not(.c) .bar` (workspace.google.com, 4.111): without the :not() it matches at least as much.
+          const open = withoutNot(part, (inner) => { drop.lastIndex = 0; return !inner.trim() || drop.test(inner); });
+          drop.lastIndex = 0;
           // A leading combinator left behind (`.c > .bar`): any element there, a superset.
-          const p = part.replace(drop, '').replace(/\s*([>+~])\s*/g, '$1').replace(/\s+/g, ' ').trim();
+          const p = open.replace(drop, (m, i) => starFor(open.slice(0, i), open.slice(i + m.length))).replace(/\s*([>+~])\s*/g, '$1').replace(/\s+/g, ' ').trim().replace(/^\* (?=.)/, '');
           if (!p || /[>+~]$|[>+~][>+~]|\(\)/.test(p)) return null; // the root itself was the subject
           parts.push(/^[>+~]/.test(p) ? '*' + p : p);
         }
@@ -2146,23 +2149,25 @@
     }
     return -1;
   }
-  /**
-   * The selector without the :not(...) parts that depend on something we treat as "may hold any time": a :has(), and
-   * the states (:not(:disabled)). Matches everything the full one can match. Pure.
-   */
-  function withoutLooseNot(sel) {
+  /** '*' when a part taken out between these two stood alone, so its combinators or brackets keep an element. */
+  const starFor = (before, after) => (/(^|[\s>+~(,])$/.test(before) && !/^[.#[:]/.test(after) ? '*' : '');
+  /** The selector without the :not(...) parts whose content passes `test`: matches everything the full one can match. */
+  function withoutNot(sel, test) {
     let out = sel;
     for (let from = 0; ; ) {
       const i = out.toLowerCase().indexOf(':not(', from);
       const end = i < 0 ? -1 : closingBracket(out, i + 4);
       if (end < 0) return out;
       const inner = out.slice(i + 5, end);
-      if (/:has\(/i.test(inner) || inner.search(STATE_CLASS) >= 0) {
-        const before = out.slice(0, i);
-        out = before + (/(^|[\s>+~(,])$/.test(before) && !/^[.#[:]/.test(out.slice(end + 1)) ? '*' : '') + out.slice(end + 1);
-      } else from = i + 5;
+      if (test(inner)) out = out.slice(0, i) + starFor(out.slice(0, i), out.slice(end + 1)) + out.slice(end + 1);
+      else from = i + 5;
     }
   }
+  /**
+   * The selector without the :not(...) parts that depend on something we treat as "may hold any time": a :has(), and
+   * the states (:not(:disabled)). Pure.
+   */
+  const withoutLooseNot = (sel) => withoutNot(sel, (inner) => /:has\(/i.test(inner) || inner.search(STATE_CLASS) >= 0);
   /**
    * The selector without its :has(...) parts: matches everything the full one can match, whatever the
    * descendants are now. '' when that can't be said (inside :not() less would match, or bad brackets).
