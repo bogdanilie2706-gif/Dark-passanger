@@ -4193,13 +4193,14 @@
   // Such an SVG reports 300 x something (or something x 150) and leaves the rest of a 300x150 canvas empty.
   // Returns where it is drawn in that canvas (defaultSizeRect's `at`), null for any other picture.
   function sizelessSvg(doc, source, nw, nh) {
-    if (!((nw === 300 && nh < 149) || (nh === 150 && nw < 299))) return null;
+    const tall = nw === 300 && nh > 151; // 300 x 470: fitted to the box by its height (manchester.ac.uk, 4.153)
+    if (!((nw === 300 && nh < 149) || (nh === 150 && nw < 299) || tall)) return null;
     const c = doc.createElement('canvas');
     c.width = 300;
     c.height = 150;
     const x = c.getContext('2d', { willReadFrequently: true });
     x.drawImage(source, 0, 0, 300, 150);
-    return sizelessAt(x.getImageData(0, 0, 300, 150).data, nw, nh);
+    return sizelessAt(x.getImageData(0, 0, 300, 150).data, tall ? 300 * 150 / nh : nw, tall ? 150 : nh);
   }
 
   // preserveAspectRatio decides the place: centered by default, canada.ca's logo is xMinYMin (4.137). Pure, unit-tested.
@@ -4502,6 +4503,88 @@
     if (String(cs.backgroundRepeat).trim() !== 'no-repeat') return null;
     return (img.match(/^url\(\s*["']?([^"')]+)["']?\s*\)$/) || [])[1] || null;
   }
+  const BG_LAYERS_MAX = 4;
+  const BG_LAYER_MAX_W = 64;
+  /**
+   * Pure (4.153): several small pictures as one background (manchester.ac.uk's black corner brackets around
+   * "Give"): [{ url, width }], or null unless every layer is a small no-repeat picture of a given px width,
+   * not cut from a sprite. Unit-tested.
+   */
+  function bgLayerUrls(cs) {
+    const list = (v) => String(v || '').split(/,(?![^(]*\))/).map((x) => x.trim());
+    const imgs = list(cs.backgroundImage);
+    if (imgs.length < 2 || imgs.length > BG_LAYERS_MAX || isSpritePosition(cs.backgroundPosition)) return null;
+    if (!list(cs.backgroundRepeat).every((x) => x === 'no-repeat')) return null;
+    const sizes = list(cs.backgroundSize);
+    const out = imgs.map((img, i) => {
+      const url = (img.match(/^url\(\s*["']?([^"')]+)["']?\s*\)$/) || [])[1];
+      const width = (sizes[i % sizes.length].match(/^([\d.]+)px\b/) || [])[1];
+      return url && !/^data:/.test(url) && width > 0 && width <= BG_LAYER_MAX_W ? { url, width: Number(width) } : null;
+    });
+    return out.every(Boolean) ? out : null;
+  }
+  /** Recolor the dark layers of such a background; the others keep their address. */
+  function queueBgLayers(doc, el, layers) {
+    bgLogoDone.set(el, 'pending');
+    Promise.all(layers.map((l) => {
+      const abs = new URL(l.url, doc.baseURI).href;
+      return /^https?:/i.test(abs) ? loadReadable(doc, abs).then((src) => src && recoloredBg(doc, src, null, l.width)) : null;
+    })).then((copies) => {
+      bgLogoDone.set(el, null);
+      if (!el.isConnected || !copies.some(Boolean)) return;
+      const res = { css: copies.map((c, i) => Color.cssUrl(c ? c.url : new URL(layers[i].url, doc.baseURI).href)).join(', ') };
+      bgLogoDone.set(el, res);
+      writeBgLogo(el, res);
+    }).catch(() => {});
+  }
+  /**
+   * A light copy of a dark picture (or of its part `crop`), drawn `shownW` px wide on the page:
+   * { url, nw, nh }, or null when it is not a dark glyph or wordmark, or can't be read.
+   */
+  function recoloredBg(doc, src, crop, shownW) {
+    const NW = src.naturalWidth || src.width;
+    const NH = src.naturalHeight || src.height;
+    if (!NW || !NH) return null;
+    if (crop && (crop.x + crop.w > NW + 1 || crop.y + crop.h > NH + 1)) return null;
+    const sx = crop ? crop.x : 0;
+    const sy = crop ? crop.y : 0;
+    const nw = crop ? Math.min(crop.w, NW - sx) : NW;
+    const nh = crop ? Math.min(crop.h, NH - sy) : NH;
+    if (!(nw > 0 && nh > 0)) return null;
+    const drawn = typeof shownW === 'function' ? shownW(nw, nh) : shownW;
+    if (drawn > 400) return null;
+    const scale = sampleScale(nw, nh);
+    const w = Math.max(1, Math.round(nw * scale));
+    const h = Math.max(1, Math.round(nh * scale));
+    try {
+      const at = crop ? null : sizelessSvg(doc, src, nw, nh); // an SVG without its own size (4.76)
+      const draw = (x, dw, dh) => {
+        if (at === null) x.drawImage(src, sx, sy, nw, nh, 0, 0, dw, dh);
+        else x.drawImage(src, ...defaultSizeRect(dw, dh, at));
+      };
+      const c = doc.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      draw(ctx, w, h);
+      const cls = classifyIconPixels(ctx.getImageData(0, 0, w, h).data, w, h);
+      if (!cls.invert && !cls.backdrop && !cls.darkInk) return null;
+      const W = Math.max(1, Math.round(Math.min(RECOLOR_MAX_W, 2 * drawn)));
+      const H = Math.max(1, Math.round(W * nh / nw));
+      const big = doc.createElement('canvas');
+      big.width = W;
+      big.height = H;
+      const bx = big.getContext('2d', { willReadFrequently: true });
+      draw(bx, W, H);
+      const id = bx.getImageData(0, 0, W, H);
+      if (cls.darkInk) liftDarkInkPixels(id.data);
+      else recolorIconPixels(id.data, { keep: colorMarkMask(id.data, W, H) });
+      bx.putImageData(id, 0, 0);
+      return { url: big.toDataURL('image/png'), nw, nh };
+    } catch (e) {
+      return null;
+    }
+  }
   function loadReadable(doc, url) {
     const svgImage = (b) => b.text().then((text) => new Promise((resolve) => {
       const im = doc.createElement('img');
@@ -4660,7 +4743,7 @@
       }
       if (res.size) el.style.setProperty('background-size', res.size, 'important');
       if (res.pos) el.style.setProperty('background-position', res.pos, 'important');
-      el.style.setProperty('background-image', Color.cssUrl(res.url), 'important');
+      el.style.setProperty('background-image', res.css || Color.cssUrl(res.url), 'important');
       ownBg.add(el);
     });
   }
@@ -4935,7 +5018,11 @@
       }
       const cs = win.getComputedStyle(el);
       const url = bgLogoUrl(cs);
-      if (!url) continue;
+      if (!url) {
+        const layers = bgLayerUrls(cs);
+        if (layers) queueBgLayers(doc, el, layers);
+        continue;
+      }
       const r = el.getBoundingClientRect();
       // Sprite sheets: only the part the box shows is checked and recolored (a box-sized copy at 0 0).
       let crop = null;
@@ -4954,44 +5041,9 @@
       loadReadable(doc, abs).then((src) => {
         bgLogoDone.set(el, null);
         if (!src || !el.isConnected) return;
-        const NW = src.naturalWidth || src.width;
-        const NH = src.naturalHeight || src.height;
-        if (!NW || !NH) return;
-        if (crop && (crop.x + crop.w > NW + 1 || crop.y + crop.h > NH + 1)) return;
-        const sx = crop ? crop.x : 0;
-        const sy = crop ? crop.y : 0;
-        const nw = crop ? Math.min(crop.w, NW - sx) : NW;
-        const nh = crop ? Math.min(crop.h, NH - sy) : NH;
-        if (!(nw > 0 && nh > 0)) return;
-        const shownW = drawnWidth(cs.backgroundSize, r.width, r.height, nw, nh);
-        if (shownW > 400) return;
-        const scale = sampleScale(nw, nh);
-        const w = Math.max(1, Math.round(nw * scale));
-        const h = Math.max(1, Math.round(nh * scale));
-        let url2;
-        try {
-          const c = doc.createElement('canvas');
-          c.width = w;
-          c.height = h;
-          const ctx = c.getContext('2d', { willReadFrequently: true });
-          ctx.drawImage(src, sx, sy, nw, nh, 0, 0, w, h);
-          const cls = classifyIconPixels(ctx.getImageData(0, 0, w, h).data, w, h);
-          if (!cls.invert && !cls.backdrop && !cls.darkInk) return;
-          const W = Math.max(1, Math.round(Math.min(RECOLOR_MAX_W, 2 * shownW)));
-          const H = Math.max(1, Math.round(W * nh / nw));
-          const big = doc.createElement('canvas');
-          big.width = W;
-          big.height = H;
-          const bx = big.getContext('2d', { willReadFrequently: true });
-          bx.drawImage(src, sx, sy, nw, nh, 0, 0, W, H);
-          const id = bx.getImageData(0, 0, W, H);
-          if (cls.darkInk) liftDarkInkPixels(id.data);
-          else recolorIconPixels(id.data, { keep: colorMarkMask(id.data, W, H) });
-          bx.putImageData(id, 0, 0);
-          url2 = big.toDataURL('image/png');
-        } catch (e) {
-          return;
-        }
+        const made = recoloredBg(doc, src, crop, (nw, nh) => drawnWidth(cs.backgroundSize, r.width, r.height, nw, nh));
+        if (!made) return;
+        const { url: url2, nw, nh } = made;
         const size = String(cs.backgroundSize).trim();
         // An auto size took the file's own size: keep it, since the copy has other pixel dimensions.
         // An SVG's reported size can exceed what the box showed (un.org: 300x92 in a 275x78 link):
@@ -5039,7 +5091,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

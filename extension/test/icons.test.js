@@ -387,3 +387,14 @@ test('isFullInvert: only a filter that is one full invert (4.143, inkscape.org)'
   assert.strictEqual(isFullInvert('invert(0.5)'), false);
   assert.strictEqual(isFullInvert('none'), false);
 });
+
+test('bgLayerUrls: several small pictures as one background; gradients, big, repeated or sprite layers are left alone (4.153)', () => {
+  const { bgLayerUrls } = require('../lib/apply.js');
+  const cs = { backgroundImage: 'url("https://a.uk/l.svg"), url("https://a.uk/r.svg")', backgroundPosition: '0px 100%, 100% 0px', backgroundSize: '21px auto, 21px auto', backgroundRepeat: 'no-repeat, no-repeat' };
+  assert.deepStrictEqual(bgLayerUrls(cs), [{ url: 'https://a.uk/l.svg', width: 21 }, { url: 'https://a.uk/r.svg', width: 21 }]);
+  assert.strictEqual(bgLayerUrls({ ...cs, backgroundImage: 'url("https://a.uk/l.svg")' }), null);
+  assert.strictEqual(bgLayerUrls({ ...cs, backgroundImage: 'url("https://a.uk/l.svg"), linear-gradient(rgb(0, 0, 0), rgb(9, 9, 9))' }), null);
+  assert.strictEqual(bgLayerUrls({ ...cs, backgroundSize: '21px auto, cover' }), null);
+  assert.strictEqual(bgLayerUrls({ ...cs, backgroundRepeat: 'no-repeat, repeat-x' }), null);
+  assert.strictEqual(bgLayerUrls({ ...cs, backgroundPosition: '-20px 0px, 0px 0px' }), null);
+});
