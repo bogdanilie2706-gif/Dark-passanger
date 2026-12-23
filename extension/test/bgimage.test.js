@@ -83,3 +83,20 @@ test('a drawing on a light ground: light fills go dark, the drawing stays (4.149
   const out = darkenSvgGround('<path fill="#E5F6FF"/><path style="fill:white" stroke="#0F62FE"/><path fill="#123456"/><g fill="none"/>', () => 'rgb(0, 32, 61)');
   assert.strictEqual(out, '<path fill="rgb(0, 32, 61)"/><path style="fill:rgb(0, 32, 61)" stroke="#0F62FE"/><path fill="#123456"/><g fill="none"/>');
 });
+
+test('an SVG ground of middle tones under dark text gets dark in all its fills, hue kept (manchester.ac.uk)', () => {
+  const { isLightGroundPixels, darkenSvgGround } = require('../lib/apply.js');
+  const Color = require('../lib/color.js');
+  const px = [[214, 142, 209], [110, 208, 152], [244, 239, 233], [60, 184, 97]].flatMap((c) => [...c, 255]);
+  assert.strictEqual(isLightGroundPixels(px), false);
+  assert.strictEqual(isLightGroundPixels(px, 0.6, 0.85), true);
+  const src = '<stop stop-color="#6ED098"/><stop stop-color="#F4EFE9"/><path fill="#1C1C50"/>';
+  const same = (css) => css;
+  const out = darkenSvgGround(src, same, true);
+  const got = [...out.matchAll(/rgb\([^)]*\)/g)].map((m) => Color.parse(m[0]));
+  assert.strictEqual(got.length, 2);
+  for (const c of got) assert.ok(Color.contrast({ r: 227, g: 230, b: 233, a: 1 }, c) >= 7, JSON.stringify(c));
+  assert.ok(got[0].g > got[0].r, 'still green');
+  assert.ok(out.includes('#1C1C50'), 'dark drawing kept');
+  assert.ok(darkenSvgGround(src, same).includes('#6ED098'), 'light-ground rule unchanged');
+});

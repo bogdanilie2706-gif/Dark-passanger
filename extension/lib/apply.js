@@ -1306,7 +1306,7 @@
                 const t = bgTextureDone.get(el);
                 if (t === true) remove = true;
                 else if (t && t.svg) {
-                  writes.push(['background-image', groundSvgUrl(t.svg, (css, c) => mapCached('bg', css, c, null).css)]);
+                  writes.push(['background-image', groundSvgUrl(t.svg, (css, c) => mapCached('bg', css, c, null).css, t.mid)]);
                 } else if (t === undefined && r.width >= TEXTURE_MIN_BOX && r.height >= TEXTURE_MIN_BOX) queueBgTexture(doc, el, cs, (css, c) => mapCached('bg', css, c, null).css);
               }
               if (remove) {
@@ -4528,26 +4528,39 @@
   const GROUND_MEAN_L = 0.8; // OKLab L
   const GROUND_FILL_L = 0.8;
   const GROUND_SVG_MAX = 200000; // characters
+  // Dark text on a ground of middle tones too (manchester.ac.uk: the whole home page lies on a pink, cream
+  // and green gradient): those fills keep their hue and get dark enough for light text.
+  const MID_GROUND_L = 0.6;
+  const MID_GROUND_SHARE = 0.85;
+  const MID_GROUND_TEXT_L = 0.55;
+  const MID_GROUND_MAX_L = 0.32;
+  const MID_GROUND_MAX_C = 0.08;
   /** Pure: RGBA pixels of a sampled picture: opaque everywhere and mostly light. */
-  function isLightGroundPixels(data) {
+  function isLightGroundPixels(data, minL = GROUND_MEAN_L, share = 0.6) {
     const n = Math.floor(data.length / 4);
     if (!n) return false;
     let light = 0;
     for (let i = 0; i < n; i++) {
       if (data[i * 4 + 3] < 250) return false;
-      if (Color.rgbToOklch({ r: data[i * 4], g: data[i * 4 + 1], b: data[i * 4 + 2] }).l >= GROUND_MEAN_L) light++;
+      if (Color.rgbToOklch({ r: data[i * 4], g: data[i * 4 + 1], b: data[i * 4 + 2] }).l >= minL) light++;
     }
-    return light >= n * 0.6;
+    return light >= n * share;
   }
-  /** Pure: SVG source with its light fills mapped by `mapBg(css, color)`. */
-  function darkenSvgGround(text, mapBg) {
+  /** Pure: SVG source with its light fills mapped by `mapBg(css, color)`; `mid`: middle tones too, all of them dark. */
+  function darkenSvgGround(text, mapBg, mid = false) {
     return text.replace(/((?:fill|stop-color)\s*[=:]\s*["']?\s*)(#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|white\b)/gi, (all, head, css) => {
       const c = Color.parse(/^white$/i.test(css) ? '#ffffff' : css);
-      return c && c.a > 0.5 && Color.rgbToOklch(c).l >= GROUND_FILL_L ? head + mapBg(Color.toCss(c), c) : all;
+      if (!c || Color.rgbToOklch(c).l < (mid ? MID_GROUND_L : GROUND_FILL_L) || (!mid && c.a <= 0.5)) return all;
+      const css2 = mapBg(Color.toCss(c), c);
+      const m = mid && Color.parse(css2);
+      const o = m && Color.rgbToOklch(m);
+      if (!o || o.l <= MID_GROUND_MAX_L) return head + css2;
+      const d = Color.oklchToRgb({ l: MID_GROUND_MAX_L, c: Math.min(o.c, MID_GROUND_MAX_C), h: o.h });
+      return head + Color.toCss({ r: Math.round(d.r), g: Math.round(d.g), b: Math.round(d.b), a: m.a === undefined ? 1 : m.a });
     });
   }
-  function groundSvgUrl(text, mapBg) {
-    return Color.cssUrl('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(darkenSvgGround(text, mapBg)));
+  function groundSvgUrl(text, mapBg, mid) {
+    return Color.cssUrl('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(darkenSvgGround(text, mapBg, mid)));
   }
   /** The source of a same-origin SVG picture, or null (another type, too long, photos inside). */
   function svgSource(url) {
@@ -4568,9 +4581,12 @@
     bgTextureDone.set(el, 'pending');
     // A sprite sheet at its own size shows one part of it (itu.int's white card, 4.103).
     const crop = /no-repeat/.test(cs.backgroundRepeat) ? textureCrop(spriteCrop(cs.backgroundPosition, cs.backgroundSize, el.offsetWidth, el.offsetHeight)) : null;
+    const ink = Color.parse(cs.color);
+    const darkText = !!ink && Color.rgbToOklch(ink).l < MID_GROUND_TEXT_L;
     loadReadable(doc, abs.href).then((src) => {
       let drop = false;
       let ground = false;
+      let mid = false;
       try {
         if (src) {
           const c = doc.createElement('canvas');
@@ -4585,9 +4601,10 @@
           const data = ctx.getImageData(0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE).data;
           drop = isLightTexturePixels(data);
           ground = !drop && isLightGroundPixels(data);
+          mid = !drop && !ground && darkText && isLightGroundPixels(data, MID_GROUND_L, MID_GROUND_SHARE);
         }
       } catch (e) { drop = false; }
-      if (ground) return svgSource(abs.href).then((svg) => finish(svg ? { svg } : false));
+      if (ground || mid) return svgSource(abs.href).then((svg) => finish(svg ? { svg, mid } : false));
       return finish(drop);
     });
     const finish = (drop) => {
@@ -4595,7 +4612,7 @@
       if (!drop || !el.isConnected || !doc.documentElement.hasAttribute('data-dp-applied')) return;
       withPaused(() => {
         if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
-        el.style.setProperty('background-image', drop.svg ? groundSvgUrl(drop.svg, mapBg) : 'none', 'important');
+        el.style.setProperty('background-image', drop.svg ? groundSvgUrl(drop.svg, mapBg, drop.mid) : 'none', 'important');
         ownBg.add(el);
       });
     };
