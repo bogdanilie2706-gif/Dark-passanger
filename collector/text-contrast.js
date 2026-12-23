@@ -254,6 +254,7 @@ const PROBE = (full, min, insetSrc) => {
     seen.add(el);
     const cs = getComputedStyle(el);
     if (cs.visibility === 'hidden' || cs.display === 'none' || Number(cs.opacity) === 0) continue;
+    if (el.checkVisibility && !el.checkVisibility()) continue; // in a closed <details>: not shown, themed when it opens (nodejs.org)
     const range = document.createRange();
     range.selectNodeContents(n);
     const r = range.getBoundingClientRect();
