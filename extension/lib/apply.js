@@ -1111,6 +1111,7 @@
             continue;
           }
           let bgEff = parentBg(st, win, el, map, defaultBg);
+          const around = bgEff; // the ground the element stands on
           const writes = [];
           let onHighlight = false;
           let iconBar = false; // this box is a stroke of an icon: not a surface for what is in it (4.92)
@@ -1411,7 +1412,9 @@
             if (c.a >= 0.99) {
               if (!lightUnder) lightUnder = bg && bg.a >= 0.99 ? bg : originalParentBg(st, win, el);
               const mp = Color.parse(m.css);
-              const vis = mp && visibleOutline(c, lightUnder, mp, bgEff);
+              // Against the same ground as on the light page: its own color, or what is around it (a face painted by a
+              // pseudo-element or an inner box is not what the outline stands out from, 4.151).
+              const vis = mp && visibleOutline(c, lightUnder, mp, bg && bg.a >= 0.99 ? bgEff : around);
               if (vis) {
                 const v = Color.toCss(vis);
                 m = { same: v === css, css: v };
@@ -3383,6 +3386,17 @@
   function pseudoPaintsButton(ps, box) {
     if (ps.display === 'none' || ps.visibility === 'hidden' || Number(ps.opacity) === 0) return false;
     if (/^matrix\(\s*0\s*,|^matrix\([^,]+,[^,]+,[^,]+,\s*0\s*,/.test(String(ps.transform || ''))) return false; // scaled to 0
+    // Slid out of the button until it is hovered (eib.org's fill at translateX(-110%), 4.151).
+    const m = /^matrix\(([^)]*)\)/.exec(String(ps.transform || ''));
+    const [tx, ty] = m ? m[1].split(',').slice(4).map(Number) : [0, 0];
+    const out = (at, shift, size, full) => {
+      if (!(full > 0)) return false;
+      const from = (parseFloat(at) || 0) + shift;
+      const to = from + (Number.isFinite(parseFloat(size)) ? parseFloat(size) : full);
+      return Math.min(to, full) - Math.max(from, 0) < 0.05 * full;
+    };
+    const placed = ps.position === 'absolute';
+    if (out(placed ? ps.left : 0, tx, ps.width, box.width) || out(placed ? ps.top : 0, ty, ps.height, box.height)) return false;
     const small = (size, full) => Number.isFinite(size) && full > 0 && size < 0.5 * full;
     return !small(parseFloat(ps.height), box.height) && !small(parseFloat(ps.width), box.width);
   }

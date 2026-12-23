@@ -131,6 +131,13 @@ test('pseudoPaintsButton: a full-size pseudo paints the button; a hidden or thin
   assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(1, 0, 0, 0, 0, 0)' }, { width: 200, height: 40 }), false);
   assert.strictEqual(pseudoPaintsButton({ ...base, transform: 'matrix(1, 0, 0, 1, 0, 0)' }, { width: 200, height: 40 }), true);
   assert.strictEqual(pseudoPaintsButton({ ...base, display: 'none' }, { width: 200, height: 40 }), false);
+  const box = { width: 212, height: 59 }; // eib.org's hover fill waits beside the button (4.151)
+  const fill = { ...base, position: 'absolute', width: '207.7px', height: '55.2px', left: '-2px', top: '-2px' };
+  assert.strictEqual(pseudoPaintsButton({ ...fill, transform: 'matrix(1, 0, 0, 1, -228.47, 0)' }, box), false);
+  assert.strictEqual(pseudoPaintsButton({ ...fill, left: '-212px' }, box), false);
+  assert.strictEqual(pseudoPaintsButton({ ...fill, transform: 'matrix(1, 0, 0, 1, 0, 60)' }, box), false);
+  assert.strictEqual(pseudoPaintsButton(fill, box), true);
+  assert.strictEqual(pseudoPaintsButton({ ...fill, left: '106px', top: '29px', transform: 'matrix(1, 0, 0, 1, -104, -27.6)' }, box), true); // centered
 });
 
 test('4.63: a flat wordmark on opaque white is a flat white logo', () => {
