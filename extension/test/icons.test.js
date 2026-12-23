@@ -371,3 +371,12 @@ test('isCssTriangle: an arrow drawn with borders is a glyph, a framed box is not
   assert.strictEqual(isCssTriangle(box('40px', [5, 5, 5, 5], [black, clear, clear, clear])), false);
   assert.strictEqual(isCssTriangle(box('0px', [1, 1, 1, 1], [black, clear, clear, clear])), false);
 });
+
+test('isFullInvert: only a filter that is one full invert (4.143, inkscape.org)', () => {
+  const { isFullInvert } = require('../lib/apply.js');
+  assert.strictEqual(isFullInvert('invert(1)'), true);
+  assert.strictEqual(isFullInvert('invert(100%)'), true);
+  assert.strictEqual(isFullInvert('invert(1) hue-rotate(180deg)'), false);
+  assert.strictEqual(isFullInvert('invert(0.5)'), false);
+  assert.strictEqual(isFullInvert('none'), false);
+});

@@ -499,8 +499,9 @@
   // batch's own bookkeeping): while that write is there, the saved page style must stay, or turning
   // the theme off would leave the recolored copy behind (4.87).
   const ownBg = new WeakSet();
+  const flipped = new WeakSet(); // the same for a site filter we switched off (4.143)
   function keepsOwnBg(el) {
-    return ownBg.has(el) && el.style.getPropertyValue('background-image') !== '';
+    return (ownBg.has(el) && el.style.getPropertyValue('background-image') !== '') || (flipped.has(el) && el.style.getPropertyValue('filter') !== '');
   }
 
   // Parent element, crossing a shadow root boundary to its host.
@@ -879,6 +880,8 @@
     const jobOf = new Map(); // element -> its writes array in jobs
     const stacks = []; // text drawn with a contrast blend over a copy of itself (4.47)
     const pseudoJobs = [];
+    const flips = new Set(); // boxes the site inverts although they are dark inside (4.143)
+    const flipSeen = new Map();
     const keeps = []; // kept buttons, marked for the state rules below (4.106)
     let bgImagesRemoved = 0;
     let gradientsMapped = 0;
@@ -1158,6 +1161,10 @@
             if (!m.same) writes.push(['background-color', m.css]);
           } else if (bg && bg.a > 0) {
             let m = mapCached('bg', bgCss, bg, null);
+            if (bg.a >= 0.99 && el !== html && el !== body && Color.luminance(bg) < DARK_GROUND_LUM) {
+              const f = invertedBox(el, win, flipSeen);
+              if (f) flips.add(f);
+            }
             // A strong face on a span inside a button (ikea.com's "Accept all") is the button, not a highlight.
             const btnFace = !!el.parentElement && isButtonEl(el.parentElement) && Color.contrast(bg, originalParentBg(st, win, el)) >= PLAIN_BTN_LIGHT_CONTRAST;
             if (el !== html && el !== body && !btnFace && /^inline/.test(cs.display) && isTextHighlight({
@@ -1639,6 +1646,11 @@
           if (el.getAttribute('style') !== null && el.getAttribute('style').trim() === '') el.removeAttribute('style');
           if (!st.written.has(el) && !keepsOwnBg(el)) delete el.dataset[ATTR];
         }
+      }
+      for (const el of flips) {
+        if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+        el.style.setProperty('filter', 'none', 'important');
+        flipped.add(el);
       }
       for (const [el] of jobs) st.after.set(el, el.getAttribute('style'));
       for (const el of keeps) el.setAttribute(KEEP_ATTR, '');
@@ -3050,6 +3062,30 @@
    * `.card-img-top`). Icon sprites often keep the default `repeat`, so only big repeating boxes
    * *behind text* count as tiles. A box with no text of its own is a picture/banner: keep it.
    */
+  // 4.143: inkscape.org turns its dark cards light with `filter: invert(1)` on the list around them. On
+  // our page they are what we want without it: dark boxes with light text, white icons.
+  const FLIP_LEVELS = 3;
+  /** Pure: a filter that does nothing but invert everything. */
+  function isFullInvert(filter) {
+    return /^invert\((1|100%)\)$/.test(String(filter || '').trim());
+  }
+  /** The box the site inverts as a whole around this dark box (or the box itself), or null. Photos in it, or a second filter, keep it. */
+  function invertedBox(el, win, seen) {
+    for (let e = el, i = 0; e && i < FLIP_LEVELS; e = e.parentElement, i++) {
+      if (seen.has(e)) { if (seen.get(e)) return e; continue; }
+      let ok = isFullInvert(win.getComputedStyle(e).filter) && (e.textContent || '').trim() !== '';
+      if (ok) {
+        for (const pic of e.querySelectorAll('img, video, canvas')) {
+          const r = pic.getBoundingClientRect();
+          if (r.width > 96 || r.height > 96 || win.getComputedStyle(pic).filter !== 'none') { ok = false; break; }
+        }
+      }
+      seen.set(e, ok);
+      if (ok) return e;
+    }
+    return null;
+  }
+
   const OWN_BOX_ALPHA = 0.5;
   const OWN_BOX_MAX_TEXTS = 60;
   /** Whether every text inside el sits on a descendant with its own background (color a >= 0.5 or picture). */
@@ -4928,7 +4964,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isLightGroundPixels, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFullInvert, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

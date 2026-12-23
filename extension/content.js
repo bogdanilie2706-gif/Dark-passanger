@@ -455,7 +455,10 @@
     if (!dark.matches) return;
     if (getComputedStyle(root).colorScheme !== 'normal' || !clear(root) || !clear(document.body)) return;
     const ownDark = DPDetect.hasDarkSchemeSupport(document).supported;
-    if (!(await browser.runtime.sendMessage({ type: 'dp-page-themed', cover: ownDark ? null : cover })) || root.hasAttribute('data-dp-applied')) return;
+    // A frame too small to be themed (who.int's Donate button, 4.144) lost its see-through canvas the same
+    // way: a white box on our dark page. Only when its texts stand on boxes of their own.
+    const tiny = (window.innerWidth < FRAME_MIN || window.innerHeight < FRAME_MIN) && DPApply.textOnOwnBoxes(document.body, window);
+    if (!(await browser.runtime.sendMessage({ type: 'dp-page-themed', cover: ownDark || tiny ? null : cover })) || root.hasAttribute('data-dp-applied')) return;
     const set = [];
     const put = (el, prop, val) => { if (!el.style.getPropertyValue(prop)) { el.style.setProperty(prop, val, 'important'); set.push([el, prop]); } };
     // A light frame we left alone (sciencenews.org's consent dialog) keeps its light look: only its root,
