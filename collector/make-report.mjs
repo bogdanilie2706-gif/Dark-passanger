@@ -1,10 +1,13 @@
 // One command for the whole morning report (0.9): screenshots, PDF pages, speed numbers, baseline check, HTML, package.
-// Usage: node make-report.mjs [--date YYYY-MM-DD[x]] [--resume] [--only text,text] [--skip shots,pdf,perf,baseline,speedcheck,zip]
+// Usage: node make-report.mjs [--date YYYY-MM-DD[x]] [--resume] [--only text,text] [--skip shots,pdf,perf,baseline,speedcheck,zip] [--perf text,text | all]
 // Sites: report-sites.json; PDFs: review-pdfs.json; approved (baseline) pages are left out. Every site runs in its own
 // process with a time limit and one retry, one at a time (the speed numbers need a quiet machine). Never stops on a
 // failed site: failures are listed. Output: reports/<date>/ (index.html + img/ to publish, summary.json, summary.txt).
+// Live speed: 4 fixed sites (PERF_SITES) plus those named with --perf; `--perf all` for a run that changed theming speed.
+// The baseline result is reused when it was a full check of the same extension files less than 12 hours ago.
 // --resume keeps the finished sites of an interrupted run. Exit code 0 unless the page itself could not be built.
 import { spawn, execFileSync } from 'node:child_process';
+import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +15,8 @@ import { baselineItems } from './approved.mjs';
 import { buildReport, collectSites, localDate, speedSummary } from './report.js';
 import { hostDir } from './render.js';
 import { reviewPdfList } from './pdf-check.js';
+import { codeHash } from './code-hash.mjs';
+import { buildDatedZip } from './dated-zip.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..');
@@ -42,6 +47,35 @@ function lastReportCommit(reports, date) {
   try { return execFileSync('git', ['rev-list', '-1', `--before=${new Date(last.t - last.s.minutes * MIN).toISOString()}`, 'HEAD'], { cwd: repo }).toString().trim() || null; } catch { return null; }
 }
 
+export const PERF_SITES = ['stripe.com', 'ikea.com', 'coursera.org', 'notion.com'];
+/** Is the live speed of this site measured? `extra`: the --perf option (null, 'all' or 'text,text'). */
+export function measured(id, extra) {
+  if (extra === 'all') return true;
+  return [...PERF_SITES, ...(extra || '').split(',').filter(Boolean)].some((t) => id.includes(t));
+}
+
+/** Can the last baseline check stand for this one: full, same extension files, same approved pages, under 12 hours old? */
+export function reusable(last, hash, ids, now = Date.now()) {
+  if (!last || !last.code || last.code !== hash) return false;
+  const age = now - Date.parse(last.at);
+  if (!(age >= 0 && age < 12 * 3600000)) return false;
+  const had = new Set(last.results.map((x) => x.id));
+  return had.size === ids.length && ids.every((id) => had.has(id));
+}
+
+/** Speed rows of the newest other report made on this machine: { url: rows }. */
+function lastSpeed(reports, date, machine) {
+  const out = {};
+  const all = fs.readdirSync(reports).filter((d) => d !== date).map((d) => path.join(reports, d, 'summary.json')).filter((f) => fs.existsSync(f));
+  for (const f of all.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)) {
+    const s = readJson(f);
+    if (!s || s.machine !== machine) continue;
+    const seen = new Set(Object.keys(out)); // a site not measured last time: its newest older numbers
+    for (const row of s.perf || []) if (!seen.has(row.url)) (out[row.url] = out[row.url] || []).push(row);
+  }
+  return out;
+}
+
 /** At most 20 lines, each at most 200 characters. */
 export function summaryText(s) {
   const cut = (l) => (l.length > 200 ? l.slice(0, 197) + '...' : l);
@@ -55,6 +89,7 @@ export function summaryText(s) {
     ...some(s.speed.flags, (f) => `  ${f.id}: ${f.what.join("; ")}`, 4),
     ...(s.speedCheck ? [`speed of approved pages vs the last report: ${s.speedCheck}`] : []),
     `package: ${s.zip}`,
+    ...(s.testZip ? [`test zip: ${s.testZip}`] : []),
     `publish: ${s.folder} (${s.files} files)`,
   ].map(cut).join('\n');
 }
@@ -100,7 +135,7 @@ async function main() {
   const cfg = readJson(path.join(here, 'report-sites.json'));
   const sites = [...cfg.noDark, ...cfg.ownDark].map((s) => ({ ...s, id: hostDir(s.url) })).filter((s) => !approved.has(s.id) && wanted(s.id));
   const pdfs = (await reviewPdfList()).map((p) => ({ ...p, short: p.id, id: `pdf-${p.id}` })).filter((p) => !approved.has(p.id) && wanted(p.id));
-  const S = { date, commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo }).toString().trim(), sites: { ok: 0, failed: [] }, pdfs: { ok: 0, failed: [] }, baseline: { items: 0, regressions: [] }, speed: { measured: 0, flags: [], failed: [] } };
+  const S = { date, machine: `${os.hostname()} ${os.cpus()[0].model.trim()}`, commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo }).toString().trim(), sites: { ok: 0, failed: [] }, pdfs: { ok: 0, failed: [] }, baseline: { items: 0, regressions: [] }, speed: { measured: 0, flags: [], failed: [] } };
   say(`${sites.length} sites, ${pdfs.length} PDF pages -> reports/${date}`);
 
   // One item, at most two tries. check() returns '' when fine.
@@ -128,9 +163,11 @@ async function main() {
   }
   if (!skip.has('baseline')) {
     const file = path.join(repo, 'eval', 'baseline', 'last.json'), from = new Date().toISOString();
-    const r = await run(node, ['baseline.js', 'check'], { limit: 40 * MIN, log: path.join(logs, 'baseline.log') });
+    const reuse = reusable(readJson(file), codeHash(path.join(repo, 'extension')), baselineItems().map((i) => i.id));
+    const r = reuse ? {} : await run(node, ['baseline.js', 'check'], { limit: 40 * MIN, log: path.join(logs, 'baseline.log') });
     const last = readJson(file);
-    if (!last || last.at < from) S.baseline.problem = `check did not finish (${r.timedOut ? 'time limit' : `exit ${r.code}`}), see ${path.join(logs, 'baseline.log')}`;
+    if (reuse) say(`baseline: result of ${last.at} reused, same code`);
+    if (!last || (!reuse && last.at < from)) S.baseline.problem = `check did not finish (${r.timedOut ? 'time limit' : `exit ${r.code}`}), see ${path.join(logs, 'baseline.log')}`;
     else {
       S.baseline.items = last.results.length;
       S.baseline.regressions = last.results.filter((x) => x.regression).map((x) => ({ id: x.id, reasons: x.reasons }));
@@ -139,17 +176,19 @@ async function main() {
   }
   // Speed last and alone: nothing else of ours runs meanwhile.
   const perf = [];
+  const before = lastSpeed(reports, date, S.machine);
   if (!skip.has('perf')) for (const s of sites) {
+    if (!measured(s.id, opt('perf'))) continue;
     if (shotsProblem(readJson(path.join(shots, s.id, 'meta.json'))).startsWith('skip:')) continue; // bot check: don't visit again
     const file = path.join(perfDir, `${s.id}.json`);
     const why = await attempt(`perf-${s.id}`, ['load-check.js', s.url, '--slow', '--json', file], 14 * MIN, () => { const rows = readJson(file); return rows && rows.length === 4 ? '' : `${rows ? rows.length : 0} of 4 measurements`; });
     const rows = readJson(file);
     if (rows) perf.push(...rows);
     if (why) S.speed.failed.push(s.id);
-    const sp = speedSummary(rows, s.url);
+    const sp = speedSummary(rows, s.url, before[s.url]);
     if (!sp) continue;
     S.speed.measured++;
-    const what = sp.visits.flatMap((v) => v.items.filter((i) => i.bad).map((i) => `${v.visit}: ${i.k.replace(/ \(.*/, '')} ${i.off ?? '-'} -> ${i.on}`));
+    const what = sp.visits.flatMap((v) => v.items.filter((i) => i.bad).map((i) => `${v.visit}: ${i.k.replace(/ \(.*/, '')} ${i.was ?? '-'} -> ${i.on}`));
     if (what.length) S.speed.flags.push({ id: s.id, what });
   }
   if (perf.length) fs.writeFileSync(path.join(WORK, 'perf.json'), JSON.stringify(perf, null, 1));
@@ -169,7 +208,8 @@ async function main() {
 
   const destDir = path.join(reports, date);
   fs.mkdirSync(destDir, { recursive: true });
-  const { files } = buildReport({ date, groups: collectSites(shots, approved), outDir: shots, destDir, perf, baseSpeed });
+  const { files } = buildReport({ date, groups: collectSites(shots, approved), outDir: shots, destDir, perf, prevPerf: before, baseSpeed });
+  S.perf = perf;
   S.folder = destDir;
   S.files = files.length;
 
@@ -182,6 +222,9 @@ async function main() {
     const before = Date.now();
     await run(node, [path.join(ext, 'node_modules', 'web-ext', 'bin', 'web-ext.js'), 'build', '--artifacts-dir', path.join('..', 'release'), '--overwrite-dest'], { cwd: ext, limit: 5 * MIN, log });
     S.zip = fs.existsSync(zip) && fs.statSync(zip).mtimeMs >= before - 2000 ? `${zip} (${Math.round(fs.statSync(zip).size / 1024)} KB)` : `BUILD FAILED, see ${log}`;
+  }
+  if (!skip.has('zip')) {
+    try { const z = buildDatedZip(date.slice(0, 10)); S.testZip = `${path.basename(z.zip)} (lint: 0 errors, ${z.warnings} warnings)`; } catch (e) { S.testZip = `FAILED: ${e.message}`; }
   }
   S.minutes = Math.round((Date.now() - t0) / MIN);
   fs.writeFileSync(path.join(destDir, 'summary.json'), JSON.stringify(S, null, 1));

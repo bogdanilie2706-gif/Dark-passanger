@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findFirefox, FIREFOX_SCHEME_PREF } from './browsers.js';
+import { codeHash } from './code-hash.mjs';
 import { deltaE, pixelDiff } from './deltae.js';
 import { hostDir } from './render.js';
 import * as viewer from './pdf-check.js';
@@ -283,6 +284,9 @@ async function main() {
     return have;
   });
   if (cmd === 'approve') {
+    // The last check compared with other pictures: it can't stand for the next one.
+    const f = path.join(ROOT, 'last.json');
+    if (existsSync(f)) { const l = JSON.parse(await readFile(f, 'utf8')); delete l.code; await writeFile(f, JSON.stringify(l, null, 1)); }
     const failures = await run(items, extDir, 'approved.png', async (it, record) => {
       await writeFile(path.join(ITEMS, it.id, 'approved.json'), JSON.stringify(record));
       it.approved = new Date().toISOString().slice(0, 10);
@@ -307,6 +311,7 @@ async function main() {
     for (const f of failures) out.push({ id: f, regression: true, reasons: ['the page did not render'], numbers: {}, details: {} });
     return out;
   };
+  const code = codeHash(extDir);
   let results = await compare(items, false);
   // A real regression repeats in a fresh browser; a one-off difference is reported as unstable only.
   const suspects = results.filter((r) => r.regression);
@@ -317,7 +322,7 @@ async function main() {
   const unstable = results.filter((r) => r.unstable);
   if (unstable.length) console.log(`Unstable (differed once, then matched): ${unstable.map((r) => r.id).join(', ')}`);
   const bad = results.filter((r) => r.regression);
-  if (!only) await writeFile(path.join(ROOT, 'last.json'), JSON.stringify({ at: new Date().toISOString(), thresholds: cfg.thresholds, results }, null, 1));
+  if (!only) await writeFile(path.join(ROOT, 'last.json'), JSON.stringify({ at: new Date().toISOString(), ...(codeHash(extDir) === code ? { code } : {}), thresholds: cfg.thresholds, results }, null, 1));
   console.log(`Baseline: ${results.length} items, ${bad.length ? `${bad.length} regression(s)` : 'all OK'}`);
   if (bad.length) process.exitCode = 1;
 }

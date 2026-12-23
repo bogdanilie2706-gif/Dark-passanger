@@ -27,22 +27,21 @@ test('ownDark puts their own dark theme first', () => {
   assert.equal(FRAMES.noDark.length, 4);
 });
 
-test('speedSummary: off vs on per visit, red when on is clearly worse', async () => {
+test('speedSummary: red only when clearly worse than in the last report (0.20)', async () => {
   const { speedSummary } = await import('../report.js');
   const u = 'https://x.test/';
-  const rows = [
-    { url: u, mode: 'off', visit: 'cached', load: 2000, cpuLoad: 5, scrollFps: 30, lateColorChanges: 0 },
-    { url: u, mode: 'on', visit: 'cached', load: 2100, lastWrite: 6000, cpuLoad: 5.5, scrollFps: 12, ourMsScroll: 900, ourLong: 3, ourLongScroll: 0, lateColorChanges: 4 },
-  ];
-  const sp = speedSummary(rows, u);
-  assert.strictEqual(sp.visits.length, 1);
-  const bad = Object.fromEntries(sp.visits[0].items.map((i) => [i.k.split(' ')[0], i.bad]));
-  assert.deepStrictEqual(bad, { Load: false, Last: true, CPU: false, Scroll: true, Extension: false, 'First-screen': true });
-  assert.strictEqual(sp.visits[0].items[1].on, 6);
-  // The site itself keeps changing styles (stripe's carousel): not our delay.
-  const busy = speedSummary([{ ...rows[0], lastWrite: 21400 }, { ...rows[1], lastWrite: 21700 }], u);
-  assert.strictEqual(busy.visits[0].items[1].bad, false);
-  assert.strictEqual(speedSummary(rows, 'https://other.test/'), null);
+  const off = { url: u, mode: 'off', visit: 'cached', load: 2000, cpuLoad: 5, scrollFps: 30, lateColorChanges: 0 };
+  const on = { url: u, mode: 'on', visit: 'cached', load: 4100, lastWrite: 6000, cpuLoad: 9, scrollFps: 12, ourMsScroll: 900, ourLong: 3, ourLongScroll: 1, lateColorChanges: 4 };
+  const red = (rows, prev) => speedSummary(rows, u, prev).visits[0].items.filter((i) => i.bad).map((i) => i.k.split(' ')[0]);
+  assert.deepStrictEqual(red([off, on]), []); // much slower than without us, but nothing to compare with
+  assert.strictEqual(speedSummary([off, on], u).compared, false);
+  assert.deepStrictEqual(red([off, on], [off, on]), []);
+  assert.deepStrictEqual(red([off, { ...on, load: 4600, cpuLoad: 10, scrollFps: 10 }], [off, on]), []); // noise
+  assert.deepStrictEqual(red([off, { ...on, load: 7000, lastWrite: 9000, cpuLoad: 14, scrollFps: 5, ourMsScroll: 2000, ourLongScroll: 9, lateColorChanges: 40 }], [off, on]).length, 7);
+  assert.deepStrictEqual(red([{ ...off, load: 5000 }, { ...on, load: 7100, lastWrite: 7100 }], [off, on]), []); // the site itself got slower
+  const item = speedSummary([off, on], u, [off, { ...on, load: 3000 }]).visits[0].items[0];
+  assert.deepStrictEqual([item.off, item.was, item.on], [2, 3, 4.1]);
+  assert.strictEqual(speedSummary([off, on], 'https://other.test/'), null);
   assert.strictEqual(speedSummary(null, u), null);
 });
 

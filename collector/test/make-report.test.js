@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { groupSites } from '../report.js';
 import { baselineItems, pendingApprovals } from '../approved.mjs';
-import { freeDate, shotsProblem, summaryText } from '../make-report.mjs';
+import { freeDate, measured, reusable, shotsProblem, summaryText } from '../make-report.mjs';
+import { datedVersion, oldDatedZips } from '../dated-zip.mjs';
 
 test('approved items never come back in the review part (0.8)', () => {
   const items = baselineItems();
@@ -40,4 +41,30 @@ test('report names, retry rule and the short summary', () => {
   }).split('\n');
   assert.ok(text.length <= 20, `${text.length} lines`);
   assert.ok(text.every((l) => l.length <= 200));
+});
+
+test('baseline result is reused only for the same code, the same pages, under 12 hours (0.20)', () => {
+  const now = Date.parse('2026-12-23T12:00:00Z');
+  const last = { at: '2026-12-23T08:00:00Z', code: 'abc', results: [{ id: 'a' }, { id: 'b' }] };
+  assert.equal(reusable(last, 'abc', ['b', 'a'], now), true);
+  assert.equal(reusable(last, 'abd', ['a', 'b'], now), false);
+  assert.equal(reusable(last, 'abc', ['a', 'b', 'c'], now), false);
+  assert.equal(reusable({ ...last, at: '2026-12-22T23:00:00Z' }, 'abc', ['a', 'b'], now), false);
+  assert.equal(reusable({ ...last, code: undefined }, undefined, ['a', 'b'], now), false);
+  assert.equal(reusable(null, 'abc', [], now), false);
+});
+
+test('live speed: the fixed sites, the named ones, or all (0.20)', () => {
+  assert.equal(measured('www.ikea.com_gb-en', null), true);
+  assert.equal(measured('www.airbnb.com', null), false);
+  assert.equal(measured('www.airbnb.com', 'airbnb,sanity'), true);
+  assert.equal(measured('www.airbnb.com', 'all'), true);
+});
+
+test('dated test zip: the version grows and only its own old zips go (0.23)', () => {
+  assert.equal(datedVersion('0.2.0', '2026-12-23'), '0.2.0.261223');
+  assert.equal(datedVersion('0.2.0', '2027-01-02'), '0.2.0.270102');
+  const z = (d) => `dark_passenger-0.2.0.${d}.zip`;
+  const names = ['dark_passenger-0.2.0.zip', z('1222'), ...['261223', '270102', '261224', '261225', '261226', '261227'].map(z)];
+  assert.deepEqual(oldDatedZips(names), [z('261223')]);
 });
