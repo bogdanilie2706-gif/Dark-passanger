@@ -48,3 +48,22 @@ test('watchBlended: a stylesheet that arrives later brings the blend mode; stopp
   p.frame();
   assert.strictEqual(p.waiting(), 0);
 });
+
+test('dropBlend: a multiplied picture on a light ground is drawn plainly; over a colored box or another picture it stays (4.150)', () => {
+  const { dropBlend } = require('../lib/apply.js');
+  const white = { r: 245, g: 245, b: 245, a: 1 };
+  const make = (rects = []) => {
+    const set = {};
+    const box = (left) => ({ getBoundingClientRect: () => ({ left, right: left + 300, top: 0, bottom: 300, width: 300, height: 300 }) });
+    const img = { ...box(0), dataset: {}, set, hasAttribute: () => false, getAttribute: () => null, style: { setProperty: (k, v) => { set[k] = v; } } };
+    img.parentElement = { querySelectorAll: () => [img, ...rects.map(box)] };
+    return img;
+  };
+  const doc = (blend) => ({ defaultView: { getComputedStyle: () => ({ mixBlendMode: blend }) } });
+  const a = make([300]); // a neighbour beside it
+  assert.strictEqual(dropBlend(doc('multiply'), a, null, white), true);
+  assert.strictEqual(a.set['mix-blend-mode'], 'normal');
+  assert.strictEqual(dropBlend(doc('multiply'), make([100]), null, white), false, 'over another picture');
+  assert.strictEqual(dropBlend(doc('multiply'), make(), null, { r: 180, g: 30, b: 40, a: 1 }), false, 'on a red box');
+  assert.strictEqual(dropBlend(doc('normal'), make(), null, white), false);
+});

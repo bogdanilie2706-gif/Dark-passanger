@@ -3851,6 +3851,26 @@
     cutOuts.set(img, img.currentSrc);
     return true;
   }
+  /**
+   * 4.150: a multiplied picture that can't be cut out (too big, another host's, a photo) was almost invisible
+   * on the dark page. On a light ground 'multiply' changes nearly nothing, so there it is switched off. Blended
+   * on purpose over a dark or colored box, or over another picture: left alone. True when switched off.
+   */
+  function dropBlend(doc, img, pre, ground) {
+    const view = doc.defaultView;
+    if (!view || !BLENDS_DARK.test(pre ? pre.blend : view.getComputedStyle(img).mixBlendMode)) return false;
+    if (Color.rgbToOklch(ground).l < BLEND_GROUND_L) return false;
+    const r = pre ? pre.rect : img.getBoundingClientRect();
+    for (const o of img.parentElement ? img.parentElement.querySelectorAll('img, video, canvas') : []) {
+      if (o === img) continue;
+      const q = o.getBoundingClientRect();
+      if (Math.min(q.right, r.right) - Math.max(q.left, r.left) > 4 && Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) > 4) return false;
+    }
+    if (img.dataset[ATTR] === undefined) img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
+    img.style.setProperty('mix-blend-mode', 'normal', 'important');
+    return true;
+  }
+  const BLEND_GROUND_L = 0.85; // OKLab L of the light page's surface under the picture
   const BLENDS_DARK = /^(multiply|darken)$/;
   const cutOuts = new WeakMap(); // picture -> the file its cut-out was made from
   const hasCutOut = (img) => cutOuts.has(img) && cutOuts.get(img) === img.currentSrc && img.style.getPropertyValue('mix-blend-mode') === 'normal';
@@ -3967,6 +3987,8 @@
     if (!(img.complete && img.naturalWidth > 0)) return 'skipped';
     if (hasCutOut(img)) return 'recolored';
     if (unblendImage(doc, img, pre)) return 'recolored';
+    const themed = states.get(doc);
+    if (themed && doc.defaultView) dropBlend(doc, img, pre, originalParentBg(themed, doc.defaultView, img)); // then like any other picture
     // Our own earlier filter is stored in ATTR; only a filter the site set counts here.
     if (img.dataset[ATTR] === undefined) {
       const view = doc.defaultView;
@@ -4964,7 +4986,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFullInvert, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
