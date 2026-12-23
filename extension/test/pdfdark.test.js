@@ -270,3 +270,35 @@ test('lightPanels: panels of the same size only, not the body under a dark heade
   assert.deepEqual(find([0, 0, w, 112]), []); // a report with a dark header
   assert.deepEqual(find([0, 0, w, 90], [0, 480, w, 560]), []); // header and footer bands
 });
+
+test('darkenPixels: the slanted outline of a shape is light along its whole length, the line between two shapes dark (7.32)', () => {
+  const w = 240;
+  const h = 200;
+  const data = new Uint8ClampedArray(w * h * 4);
+  const top = (x) => 40 + 0.23 * x; // paper above it, the shape below: green left, magenta right
+  const slope = Math.hypot(1, 0.23);
+  const color = (x, y) => {
+    const d = (y - top(x)) / slope;
+    if (Math.abs(d) < 0.8 || (d > 0 && Math.abs(x - 120) < 0.8)) return [0, 0, 0];
+    return d < 0 ? [255, 255, 255] : x < 120 ? [90, 230, 90] : [225, 0, 225];
+  };
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const sum = [0, 0, 0];
+      for (let k = 0; k < 16; k++) color(x + (k % 4) / 4 + 0.125, y + (k >> 2) / 4 + 0.125).forEach((v, c) => { sum[c] += v / 16; });
+      data.set([...sum, 255], (y * w + x) * 4);
+    }
+  }
+  D.darkenPixels(data, w, h);
+  const at = (x, y) => [...data.slice((y * w + x) * 4, (y * w + x) * 4 + 3)];
+  for (let x = 20; x < 220; x++) {
+    if (Math.abs(x - 120) < 8) continue;
+    const column = [-1, 0, 1].map((d) => Math.min(...at(x, Math.floor(top(x + 0.5)) + d)));
+    assert.ok(Math.max(...column) >= 110, `outline at ${x}: ${column}`);
+  }
+  for (let y = 110; y < 190; y++) {
+    const row = [118, 119, 120, 121].map((x) => at(x, y));
+    assert.ok(row.some((c) => Math.max(...c) <= 60), `line at ${y}: ${row.join(' | ')}`);
+    assert.ok(row.every((c) => Math.min(...c) <= 120), `no light dots at ${y}: ${row.join(' | ')}`);
+  }
+});

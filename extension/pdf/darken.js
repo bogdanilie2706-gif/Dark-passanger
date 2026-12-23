@@ -400,6 +400,8 @@
   const HOLE_SHARE = 0.8; // of a white drawing beside small colored areas: the hole of a bold letter
   const HOLE_REACH = 6; // times thin: how far outside a letter its hole's color is looked for
   const LETTER_PX = 12; // white pixels that make a label
+  const OUTLINE = 0.55; // of `thin`: how far the paper can be from the dark side of a shape's outline
+  const FILL_NOISE = 48; // RGB steps: a speck this close to the fill around it is noise
   const NEAR = 3; // px: how far an edge pixel looks for the fills beside it
   // The part of the page with colored pixels, with room around it: [x0, y0, x1, y1] or null.
   function coloredBox(data, w, h, tint, room) {
@@ -466,6 +468,7 @@
     const first = [0]; // one pixel of each area, for its color
     const means = [null]; // and its mean color
     const tiny = [false]; // at most a bold letter: white inside is its hole (D, R, A), not a label
+    const speck = [false]; // only a few pixels
     const slim = [false]; // and is it as small as a letter (colored text)? Then nothing is written on it
     const isAccent = (p) => {
       const o = rgbToOklab(data[p * 4], data[p * 4 + 1], data[p * 4 + 2]);
@@ -492,6 +495,7 @@
       areas++;
       first.push(s);
       tiny.push(deep <= thin && n < 6 * thin * thin);
+      speck.push(n <= 0.25 * thin * thin);
       slim.push(deep <= thin && n < 3 * thin * thin);
       let sample = 0;
       let vivid = 0;
@@ -545,6 +549,24 @@
         gap.set(a, q >= 0 && kind[q] === 2 && dist[p] < 4 * thin);
       }
       for (const [a, is] of gap) if (is) slim[a] = false;
+      // ... or, in almost the same color, noise of a compressed picture: a part of that fill (7.32).
+      const noise = new Set();
+      const around = 2 * thin;
+      for (const [a, is] of gap) {
+        if (!is || !speck[a]) continue;
+        const x = first[a] % w;
+        const y = (first[a] - x) / w;
+        for (let Y = Math.max(0, y - around); Y <= Math.min(h - 1, y + around) && !noise.has(a); Y++) {
+          for (let X = Math.max(0, x - around); X <= Math.min(w - 1, x + around); X++) {
+            const c = area[Y * w + X];
+            if (!c || gap.has(c) || kind[Y * w + X] !== 2) continue;
+            const [m, f] = [means[a], means[c]];
+            if (Math.abs(m[0] - f[0]) + Math.abs(m[1] - f[1]) + Math.abs(m[2] - f[2]) <= FILL_NOISE) { noise.add(a); break; }
+          }
+        }
+      }
+      for (const a of noise) gap.delete(a);
+      if (noise.size) for (let p = 0; p < size; p++) if (kind[p] === 2 && noise.has(area[p])) kind[p] = 0;
       for (let p = 0; p < size; p++) if (kind[p] === 2 && gap.has(area[p])) seed(p);
       spread();
     }
@@ -626,7 +648,7 @@
     for (let a = 1; a <= areas; a++) if (!slim[a] && keptColors.some((q) => diff(first[a], q) <= FLAT_STEP)) keepArea[a] = 1;
     const kept = new Uint8Array(size);
     for (let p = 0; p < size; p++) if (kind[p] === 2 && keepArea[area[p]]) kept[p] = 1;
-    return { kind, near, dist, white, kept, area, means, skipped, line: new Uint8Array(size), reach: 2 * (thin + NEAR) };
+    return { kind, near, dist, white, kept, area, means, skipped, line: new Uint8Array(size), outline: Math.max(4.4, OUTLINE * thin), reach: 2 * (thin + NEAR) };
   }
 
   /** Is the page's most common color a pale tint (a light blue slide)? Then tints are neutrals (7.20). */
@@ -752,13 +774,36 @@
     if (isOtherColor(P, base, ink, dark)) return mapped(P[0], P[1], P[2]);
     const p = y * w + x;
     // What the ink adds as designed, and what it becomes where the fill under it is dark now.
+    // One choice for the whole width of a line, or it breaks into light and dark dots (7.32).
     let turned = m.divider && !dark ? 1 : 0;
-    if (dark) {
-      const s = m.toB * m.toB / (m.toB * m.toB + (1 - m.toB) * (1 - m.toB));
-      turned = map.line[p] ? 1 : m.darkA + s * (m.darkB - m.darkA);
-    }
+    if (dark && ink > 0) turned = map.line[p] ? 1 : m.darkA === m.darkB ? m.darkA : isOutline(map, src, w, x, y, m) ? 1 : 0;
     const other = dark ? light : page;
     return P.map((c, k) => Math.round((1 - ink) * base2[k] + (1 - turned) * (c - (1 - ink) * base[k]) + turned * ink * other[k]));
+  }
+
+  // Dark ink with a fill that stays bright on one side and one that is dark now on the other. Between two
+  // colored fills it stays dark; the outline of a shape on the paper, and ink on the paper itself, turn
+  // light; letters on the bright fill (it lies between them and the paper) stay dark.
+  const PALE_STEP = 60; // RGB distance
+  function isOutline(map, src, w, x, y, m) {
+    const paper = m.darkA ? m.a : m.b;
+    const fill = (m.darkA ? m.b : m.a) * 4;
+    if (map.kind[paper] !== 1) return false;
+    const dx = (paper % w) - x;
+    const dy = Math.floor(paper / w) - y;
+    const steps = Math.max(Math.abs(dx), Math.abs(dy));
+    if (Math.hypot(dx, dy) > map.outline) return false;
+    const F = [src[fill], src[fill + 1], src[fill + 2]];
+    const W = [src[paper * 4], src[paper * 4 + 1], src[paper * 4 + 2]];
+    // A pale fill looks like the paper: there a letter shows by the gap between it and the outline.
+    const pale = Math.hypot(F[0] - W[0], F[1] - W[1], F[2] - W[2]) < PALE_STEP;
+    let gap = false;
+    for (let k = 1; k < steps; k++) {
+      const q = ((y + Math.round((k * dy) / steps)) * w + x + Math.round((k * dx) / steps)) * 4;
+      const u = unmix([src[q], src[q + 1], src[q + 2]], F, W, 0);
+      if (!pale) { if ((1 - u.ink) * (1 - u.t) > 0.5) return false; } else if (u.ink < 0.3) gap = true; else if (gap && u.ink > 0.5) return false;
+    }
+    return true;
   }
 
   // A color of its own, not a shade of the fill beside it: a thin yellow rim on a red shape.
@@ -771,61 +816,113 @@
     return accentWeight(o[1], o[2]) >= 1;
   }
 
+  const MIX_NOISE = 16; // RGB distance: closer to a plain mix of the two fills there is no ink
+  // The pixel as a mix of the fills A and B and black (z = 0) or white (z = 255) ink: the closest point
+  // of that triangle. `t`: the part of B in the fill, `ink`: the part of the ink, `off`: squared distance.
+  function unmix(P, A, B, z) {
+    let aa = 0, bb = 0, ab = 0, pa = 0, pb = 0, pp = 0;
+    for (let k = 0; k < 3; k++) {
+      const u = A[k] - z;
+      const v = B[k] - z;
+      const q = P[k] - z;
+      aa += u * u; bb += v * v; ab += u * v; pa += q * u; pb += q * v; pp += q * q;
+    }
+    const left = (a, b) => pp - 2 * (a * pa + b * pb) + a * a * aa + b * b * bb + 2 * a * b * ab;
+    const at = (a, b) => ({ t: b > 0 ? b / (a + b) : 0, ink: 1 - a - b, off: left(a, b) });
+    const det = aa * bb - ab * ab;
+    if (det > 0.001 * aa * bb) {
+      const a = (pa * bb - pb * ab) / det;
+      const b = (pb * aa - pa * ab) / det;
+      if (a >= 0 && b >= 0 && a + b <= 1) return at(a, b);
+    }
+    const cut = (v) => Math.min(1, Math.max(0, v));
+    const onA = at(aa ? cut(pa / aa) : 0, 0);
+    const onB = at(0, bb ? cut(pb / bb) : 0);
+    const len = aa + bb - 2 * ab;
+    const t = len ? cut((aa - ab - pa + pb) / len) : 0;
+    const onAB = at(1 - t, t);
+    const best = onA.off <= onB.off ? onA : onB;
+    return onAB.off <= best.off ? onAB : best;
+  }
+
   // Reads the pixel as a mix of the fill(s) beside it (base, and base2 in their new colors) and ink.
   function readMix(map, src, w, h, x, y, mapped) {
     const { kind, near, white, kept } = map;
     const p = y * w + x;
     const a = near[p];
     let b = -1; // the closest fill of another color
-    let da = 1e9;
     let db = 1e9;
     let divider = false;
     const ai = a * 4;
-    for (let dy = -NEAR; dy <= NEAR; dy++) {
-      for (let dx = -NEAR; dx <= NEAR; dx++) {
-        const X = x + dx;
-        const Y = y + dy;
-        if (X < 0 || X >= w || Y < 0 || Y >= h) continue;
-        const q = Y * w + X;
-        if (white[q] === 2) divider = true;
-        if (kind[q] !== 1 && kind[q] !== 2) continue;
-        const d = dx * dx + dy * dy;
-        const j = q * 4;
-        if (Math.abs(src[j] - src[ai]) + Math.abs(src[j + 1] - src[ai + 1]) + Math.abs(src[j + 2] - src[ai + 2]) <= 2 * FLAT_STEP) { if (d < da) da = d; } else if (d < db) { db = d; b = q; }
+    const look = (from, to) => {
+      for (let dy = -to; dy <= to; dy++) {
+        for (let dx = -to; dx <= to; dx++) {
+          if (from && Math.abs(dx) < from && Math.abs(dy) < from) { dx = from - 1; continue; }
+          const X = x + dx;
+          const Y = y + dy;
+          if (X < 0 || X >= w || Y < 0 || Y >= h) continue;
+          const q = Y * w + X;
+          if (white[q] === 2 && !from) divider = true;
+          if ((kind[q] !== 1 && kind[q] !== 2) || map.area[q] === map.area[a]) continue;
+          const d = dx * dx + dy * dy;
+          const j = q * 4;
+          if (d < db && Math.abs(src[j] - src[ai]) + Math.abs(src[j + 1] - src[ai + 1]) + Math.abs(src[j + 2] - src[ai + 2]) > (kind[q] === kind[a] ? 2 : 0.7) * FLAT_STEP) { db = d; b = q; }
+        }
       }
-    }
+    };
+    look(0, NEAR);
+    // On the fill's side of a slanted outline the paper is a little further away (7.32).
+    if (b < 0 && src[p * 4] + src[p * 4 + 1] + src[p * 4 + 2] < 0.85 * (src[ai] + src[ai + 1] + src[ai + 2])) look(NEAR + 1, 2 * NEAR);
     if (kind[a] !== 2 && (b < 0 || kind[b] !== 2)) return null;
-    const A = [src[ai], src[ai + 1], src[ai + 2]];
+    // The color of a fill is that of its whole area: single pixels of compressed pictures are noisy.
+    const colorOf = (q) => {
+      const c = [src[q * 4], src[q * 4 + 1], src[q * 4 + 2]];
+      const m = map.means[map.area[q]];
+      return m && Math.abs(m[0] - c[0]) + Math.abs(m[1] - c[1]) + Math.abs(m[2] - c[2]) <= 2 * FLAT_STEP ? m : c;
+    };
+    const newColor = (q, c) => {
+      if (kept[q]) return c;
+      return c === map.means[map.area[q]] ? mapped(c[0], c[1], c[2]) : mapFill(map, src, w, h, q % w, Math.floor(q / w), mapped);
+    };
+    const A = colorOf(a);
     const P = [src[p * 4], src[p * 4 + 1], src[p * 4 + 2]];
-    const A2 = kept[a] ? A : mapFill(map, src, w, h, a % w, Math.floor(a / w), mapped);
+    const A2 = newColor(a, A);
     let base = A;
     let base2 = A2;
-    let toB = 0; // how much the pixel belongs to b, by distance
+    let share = 0; // of the fill under the ink, how much is b
+    let dark = false;
+    let ink = 0;
     let B2 = A2;
     if (b >= 0) {
-      const B = [src[b * 4], src[b * 4 + 1], src[b * 4 + 2]];
-      B2 = kept[b] ? B : mapFill(map, src, w, h, b % w, Math.floor(b / w), mapped);
+      const B = colorOf(b);
+      B2 = newColor(b, B);
       const v = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
-      const t = Math.min(1, Math.max(0, ((P[0] - A[0]) * v[0] + (P[1] - A[1]) * v[1] + (P[2] - A[2]) * v[2]) / (v[0] * v[0] + v[1] * v[1] + v[2] * v[2])));
+      const t = Math.min(1, Math.max(0, ((P[0] - A[0]) * v[0] + (P[1] - A[1]) * v[1] + (P[2] - A[2]) * v[2]) / Math.max(1, v[0] * v[0] + v[1] * v[1] + v[2] * v[2])));
       base = A.map((c, k) => c + t * v[k]);
-      base2 = A2.map((c, k) => c + t * (B2[k] - c));
-      const ra = Math.sqrt(Math.min(da, 2 * NEAR * NEAR));
-      toB = ra / (ra + Math.sqrt(db));
+      const off = (c, k) => (c - P[k]) * (c - P[k]);
+      const plain = off(base[0], 0) + off(base[1], 1) + off(base[2], 2);
+      share = t;
+      if (plain > MIX_NOISE * MIX_NOISE) {
+        const onBlack = unmix(P, A, B, 0);
+        const onWhite = unmix(P, A, B, 255);
+        const best = onWhite.off < onBlack.off ? onWhite : onBlack;
+        dark = best === onBlack;
+        ink = best.ink;
+        share = best.t;
+        base = A.map((c, k) => c + share * v[k]);
+      }
+      base2 = A2.map((c, k) => c + share * (B2[k] - c));
+    } else {
+      const yb = (A[0] + A[1] + A[2]) / 3;
+      const yp = (P[0] + P[1] + P[2]) / 3;
+      dark = yp < yb;
+      if (Math.hypot(P[0] - A[0], P[1] - A[1], P[2] - A[2]) > MIX_NOISE) ink = dark ? (yb - yp) / Math.max(1, yb) : (yp - yb) / Math.max(1, 255 - yb);
     }
-    const yb = (base[0] + base[1] + base[2]) / 3;
-    const yp = (P[0] + P[1] + P[2]) / 3;
-    const dark = yp < yb;
-    const ink = dark ? (yb - yp) / Math.max(1, yb) : (yp - yb) / Math.max(1, 255 - yb);
     // Decided once per area, so a line along it doesn't flicker between black and white.
-    const isDark = (q, now) => {
-      if (kept[q]) return 0;
-      const m = map.means[map.area[q]];
-      const flat = m && Math.abs(m[0] - src[q * 4]) + Math.abs(m[1] - src[q * 4 + 1]) + Math.abs(m[2] - src[q * 4 + 2]) <= 2 * FLAT_STEP;
-      return isDarkNow(flat ? mapped(m[0], m[1], m[2]) : now) ? 1 : 0;
-    };
+    const isDark = (q, now) => (!kept[q] && isDarkNow(now) ? 1 : 0);
     const darkA = isDark(a, A2);
     const darkB = b < 0 ? darkA : isDark(b, B2);
-    return { P, base, base2, ink, dark, toB, divider, darkA, darkB, a };
+    return { P, base, base2, ink, dark, divider, darkA, darkB, a, b };
   }
 
   // A dark line that runs from a colored shape out onto the paper (an arrow) turns light there; it
