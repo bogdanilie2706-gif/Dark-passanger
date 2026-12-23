@@ -70,6 +70,17 @@ export function pixelsPass(fg, data, min) {
   return !!bg && bg.share >= 0.4 && contrast(fg, bg) >= min && inkShare(fg, data) >= 0.01;
 }
 
+/**
+ * Pure: text over a picture (fine by its CSS colors) fails only when the pixels prove it: one color fills
+ * the box, the text color is there and too close to it. Returns { k, bg } or null (4.149).
+ */
+export function pictureFail(fg, data, min) {
+  const bg = dominantColor(data);
+  if (!bg || bg.share < 0.4 || inkShare(fg, data) < 0.01) return null;
+  const k = contrast(fg, bg);
+  return k < min ? { k, bg } : null;
+}
+
 /** Pure: share of the pixels that show (nearly) the text color. */
 export function inkShare(fg, data) {
   let ink = 0;
@@ -125,10 +136,16 @@ async function confirmFails(page, fails, min, outDir) {
       const png = s && Buffer.from(await page.screenshot({ clip: s.box, captureBeyondViewport: false }));
       if (png) {
         const { data } = PNG.sync.read(png);
-        ok = pixelsPass(s.fg, data, min) || (s.covered && inkShare(s.fg, data) < 0.02); // another slide lies over it
+        if (f.picture) {
+          const bad = pictureFail(s.fg, data, min);
+          if (!bad || s.covered) continue;
+          f.k = bad.k;
+          f.bg = '#' + [bad.bg.r, bad.bg.g, bad.bg.b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+        } else ok = pixelsPass(s.fg, data, min) || (s.covered && inkShare(s.fg, data) < 0.02); // another slide lies over it
       }
       if (png && !ok) await writeFile(path.join(outDir, f.shot = `fail-${i}.png`), png);
     } catch (e) { f.note = e.message.slice(0, 80); }
+    if (f.picture && !f.shot) continue; // nothing proven
     if (!ok) left.push(f);
   }
   return left;
@@ -181,11 +198,16 @@ const PROBE = (full, min, insetSrc) => {
     const layers = [];
     const extra = [];
     let base = { r: 255, g: 255, b: 255, a: 1 };
+    let picture = null; // a url() background nearer than the first opaque color: only the pixels tell (4.149)
     for (let e = el; e; e = e.parentElement) {
       const cs = getComputedStyle(e);
       const line = /(^|[ ,])[0-3](\.\d+)?px/.test(cs.backgroundSize || ''); // thin gradient = underline, not a surface
       if (!line && !textStops(cs).length && cs.backgroundImage && cs.backgroundImage.includes('gradient')) {
         for (const c of colorsIn(cs.backgroundImage)) if (c.a > 0.3) extra.push({ c, from: desc(e) + ' gradient' });
+      }
+      if (!picture && /url\(/.test(cs.backgroundImage || '')) {
+        const b = e.getBoundingClientRect();
+        if (b.width >= 64 && b.height >= 24) picture = desc(e) + ' picture';
       }
       if (cs.boxShadow && cs.boxShadow !== 'none' && cs.boxShadow.includes('inset')) {
         for (const part of cs.boxShadow.split(/,(?![^(]*\))/)) {
@@ -214,12 +236,13 @@ const PROBE = (full, min, insetSrc) => {
     }
     let solid = base;
     for (let i = layers.length - 1; i >= 0; i--) solid = over(layers[i], solid);
-    return { solid, extra: extra.map((x) => ({ c: over(x.c, solid), from: x.from })) };
+    return { solid, picture, extra: extra.map((x) => ({ c: over(x.c, solid), from: x.from })) };
   };
   const vh = innerHeight, vw = innerWidth;
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const seen = new Set();
   const fails = [];
+  const onPicture = []; // [element, run]: fine by the colors, checked on the pixels after the real suspects
   window.dpFailed = []; // their elements, for SETTLE_RUN
   const shadows = [];
   let runs = 0;
@@ -242,7 +265,7 @@ const PROBE = (full, min, insetSrc) => {
     const stops = textStops(cs);
     if (!stops.length && (!fg || fg.a === 0)) continue;
     runs++;
-    const { solid, extra } = backgrounds(el);
+    const { solid, picture, extra } = backgrounds(el);
     let fgc = fg.a < 1 ? over(fg, solid) : fg;
     if (stops.length) { // the faintest stop, over the element's own color (it paints the letters too)
       const ink = over(parse(cs.backgroundColor) || { r: 0, g: 0, b: 0, a: 0 }, solid);
@@ -253,9 +276,9 @@ const PROBE = (full, min, insetSrc) => {
       const k = ratio(fgc, x.c);
       if (k < worst.k) worst = { k, bg: x.c, from: x.from };
     }
-    if (worst.k < min) {
-      window.dpFailed.push(el);
-      fails.push({ el: desc(el), parent: el.parentElement ? desc(el.parentElement) : '', text: text.slice(0, 40), fg: hex(fgc), bg: hex(worst.bg), from: worst.from, k: Math.round(worst.k * 100) / 100, y: Math.round(r.top + scrollY) });
+    if (worst.k < min || picture) {
+      const run = { el: desc(el), parent: el.parentElement ? desc(el.parentElement) : '', text: text.slice(0, 40), fg: hex(fgc), bg: hex(worst.bg), from: worst.from, k: Math.round(worst.k * 100) / 100, y: Math.round(r.top + scrollY) };
+      if (worst.k < min) { window.dpFailed.push(el); fails.push(run); } else { run.from = picture; run.picture = true; onPicture.push([el, run]); }
     }
     if (cs.textShadow && cs.textShadow !== 'none') {
       for (const c of colorsIn(cs.textShadow)) {
@@ -265,6 +288,7 @@ const PROBE = (full, min, insetSrc) => {
       }
     }
   }
+  for (const [el, run] of onPicture.slice(0, Math.max(0, 80 - fails.length))) { window.dpFailed.push(el); fails.push(run); }
   return { runs, fails, shadows: shadows.slice(0, 40), shadowCount: shadows.length };
 };
 

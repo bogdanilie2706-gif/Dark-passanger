@@ -354,3 +354,20 @@ test('isMaskIcon: a small box cut by a mask picture, not a gradient fade or a bi
   assert.strictEqual(A.isMaskIcon(600, 300, 'url("a.svg")'), false);
   assert.strictEqual(A.isMaskIcon(NaN, NaN, 'url("a.svg")'), false);
 });
+
+test('isCssTriangle: an arrow drawn with borders is a glyph, a framed box is not (4.146, vatican.va)', () => {
+  const { isCssTriangle } = require('../lib/apply.js');
+  const box = (width, w, colors, boxSizing = 'content-box') => ({
+    width, height: width, boxSizing,
+    getPropertyValue(n) {
+      const side = ['top', 'right', 'bottom', 'left'].findIndex((x) => n.includes(x));
+      return n.endsWith('width') ? w[side] + 'px' : colors[side];
+    },
+  });
+  const black = 'rgb(0, 0, 0)', clear = 'rgba(0, 0, 0, 0)';
+  assert.strictEqual(isCssTriangle(box('0px', [5, 5, 0, 5], [black, clear, black, clear])), true);
+  assert.strictEqual(isCssTriangle(box('10px', [5, 5, 5, 5], [black, clear, clear, clear], 'border-box')), true);
+  assert.strictEqual(isCssTriangle(box('0px', [5, 5, 5, 5], [black, black, black, black])), false);
+  assert.strictEqual(isCssTriangle(box('40px', [5, 5, 5, 5], [black, clear, clear, clear])), false);
+  assert.strictEqual(isCssTriangle(box('0px', [1, 1, 1, 1], [black, clear, clear, clear])), false);
+});

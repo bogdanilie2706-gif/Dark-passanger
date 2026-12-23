@@ -1174,7 +1174,7 @@
             // A thin box with no text painting its bg is a rule (gnu.org `div.thin`, 2px): keep it gray (4.25).
             if (el !== html && el !== body && !el.firstElementChild && !(el.textContent || '').trim()) {
               const r = el.getBoundingClientRect();
-              if (r.width > 0 && r.height > 0 && Math.min(r.width, r.height) <= 3) {
+              if (r.width > 0 && r.height > 0 && Math.min(r.width, r.height) <= 4) {
                 const mp0 = Color.parse(m.css);
                 const line = mp0 && lineGray(mp0);
                 // A short dark bar on a light surface is a stroke of an icon (mediafax.ro's menu
@@ -1183,7 +1183,7 @@
                   iconBar = true;
                   const t = mapCached('text', bgCss, bg, bgEff);
                   m = { same: t.css === bgCss, css: t.css };
-                } else if (line) {
+                } else if (line && Math.min(r.width, r.height) <= 3) {
                   const css = Color.toCss(line);
                   m = { same: css === bgCss, css };
                 }
@@ -1298,7 +1298,9 @@
               if (!remove && !isRoot && hasText) {
                 const t = bgTextureDone.get(el);
                 if (t === true) remove = true;
-                else if (t === undefined && r.width >= TEXTURE_MIN_BOX && r.height >= TEXTURE_MIN_BOX) queueBgTexture(doc, el, cs);
+                else if (t && t.svg) {
+                  writes.push(['background-image', groundSvgUrl(t.svg, (css, c) => mapCached('bg', css, c, null).css)]);
+                } else if (t === undefined && r.width >= TEXTURE_MIN_BOX && r.height >= TEXTURE_MIN_BOX) queueBgTexture(doc, el, cs, (css, c) => mapCached('bg', css, c, null).css);
               }
               if (remove) {
                 writes.push(['background-image', 'none']);
@@ -1484,7 +1486,9 @@
               const css = ps.getPropertyValue(`border-${side}-color`);
               const c = Color.parse(css);
               if (!c || c.a === 0) continue;
-              const m = mapCached('border', css, c, null);
+              // An arrow drawn with borders (0x0 box, the other sides see-through) is a glyph (vatican.va, 4.146).
+              const arrow = isCssTriangle(ps);
+              const m = arrow ? mapCached('text', css, c, pctx) : mapCached('border', css, c, null);
               if (!m.same) decls.push([`border-${side}-color`, m.css]);
             }
             if (decls.length || hasPseudoId(el)) pseudoJobs.push([el, pseudo, decls]);
@@ -3602,6 +3606,19 @@
     return /^text(\s*,\s*text)*$/.test(clip || '');
   }
 
+  /** Pure: a box of no size whose borders draw an arrow: thick sides, some of them see-through. */
+  function isCssTriangle(cs) {
+    const edges = (x, y) => (cs.boxSizing === 'border-box' ? parseFloat(cs.getPropertyValue(`border-${x}-width`)) + parseFloat(cs.getPropertyValue(`border-${y}-width`)) : 0);
+    if (parseFloat(cs.width) - edges('left', 'right') > 1 || parseFloat(cs.height) - edges('top', 'bottom') > 1) return false;
+    let clear = 0, ink = 0;
+    for (const side of SIDES) {
+      if (!(parseFloat(cs.getPropertyValue(`border-${side}-width`)) >= 3)) continue;
+      const c = Color.parse(cs.getPropertyValue(`border-${side}-color`));
+      if (c && c.a > 0) ink++; else clear++;
+    }
+    return ink > 0 && clear > 0;
+  }
+
   /** Pure: a background-size this thin (any px side <= 3) paints a line (gradient underline), not a surface. */
   function isLineSize(size) {
     return String(size || '').split(',').some((layer) => (layer.match(/[\d.]+px/g) || []).some((v) => parseFloat(v) <= 3));
@@ -3905,6 +3922,11 @@
     else run();
   }
 
+  function contentHeight(img, h) {
+    const cs = img.ownerDocument.defaultView.getComputedStyle(img);
+    return h - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
+  }
+
   function applyIconToImage(doc, img, pre) {
     if (!(img.complete && img.naturalWidth > 0)) return 'skipped';
     if (hasCutOut(img)) return 'recolored';
@@ -3915,9 +3937,11 @@
       if (view && keepsSiteFilter(pre ? pre.filter : view.getComputedStyle(img).filter)) return 'checked';
     }
     const r = pre ? pre.rect : img.getBoundingClientRect();
+    // The picture itself, without padding: debian.org's 60px icons in 80px boxes (4.145).
+    const pic = r.height > 64 && r.height <= 128 ? contentHeight(img, r.height) : r.height;
     const small = (r.width > 0 && r.height > 0 && r.width <= 48 && r.height <= 48) ||
       (img.naturalWidth <= 64 && img.naturalHeight <= 64) ||
-      isLogoSized(r.width, r.height, img.naturalWidth, img.naturalHeight) ||
+      isLogoSized(r.width, pic, img.naturalWidth, img.naturalHeight) ||
       isNamedLogo(img.currentSrc || img.getAttribute('src'), img.getAttribute('alt'), img.getAttribute('class'), r.width, r.height);
     // A line of text drawn as a picture (goodreads.com's headline, 6.12): checked for dark ink too.
     const textShaped = !small && logoFetchAllowed(r.width, r.height) && r.width >= 2 * r.height;
@@ -4440,7 +4464,42 @@
     const d = Math.min(TEXTURE_EDGE, c.w / 4, c.h / 4);
     return { x: c.x + d, y: c.y + d, w: c.w - 2 * d, h: c.h - 2 * d };
   }
-  function queueBgTexture(doc, el, cs) {
+  // 4.149: a drawing on a light ground of its own (careers.ibm.com's job banner, an SVG): the box and
+  // the text were mapped as if the picture were not there, light text on light blue. The light fills of
+  // such an SVG get the dark color a box of that color gets; the drawing on it keeps its colors.
+  const GROUND_MEAN_L = 0.8; // OKLab L
+  const GROUND_FILL_L = 0.8;
+  const GROUND_SVG_MAX = 200000; // characters
+  /** Pure: RGBA pixels of a sampled picture: opaque everywhere and mostly light. */
+  function isLightGroundPixels(data) {
+    const n = Math.floor(data.length / 4);
+    if (!n) return false;
+    let light = 0;
+    for (let i = 0; i < n; i++) {
+      if (data[i * 4 + 3] < 250) return false;
+      if (Color.rgbToOklch({ r: data[i * 4], g: data[i * 4 + 1], b: data[i * 4 + 2] }).l >= GROUND_MEAN_L) light++;
+    }
+    return light >= n * 0.6;
+  }
+  /** Pure: SVG source with its light fills mapped by `mapBg(css, color)`. */
+  function darkenSvgGround(text, mapBg) {
+    return text.replace(/((?:fill|stop-color)\s*[=:]\s*["']?\s*)(#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|white\b)/gi, (all, head, css) => {
+      const c = Color.parse(/^white$/i.test(css) ? '#ffffff' : css);
+      return c && c.a > 0.5 && Color.rgbToOklch(c).l >= GROUND_FILL_L ? head + mapBg(Color.toCss(c), c) : all;
+    });
+  }
+  function groundSvgUrl(text, mapBg) {
+    return Color.cssUrl('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(darkenSvgGround(text, mapBg)));
+  }
+  /** The source of a same-origin SVG picture, or null (another type, too long, photos inside). */
+  function svgSource(url) {
+    if (typeof fetch !== 'function') return Promise.resolve(null);
+    return fetch(url, { cache: 'force-cache' })
+      .then((res) => (res.ok && /svg/i.test(res.headers.get('content-type') || '') ? res.text() : null))
+      .then((text) => (text && text.length <= GROUND_SVG_MAX && !/<image\b/i.test(text) ? text : null))
+      .catch(() => null);
+  }
+  function queueBgTexture(doc, el, cs, mapBg) {
     const url = bgLogoUrl({ backgroundImage: cs.backgroundImage, backgroundRepeat: 'no-repeat' });
     let abs;
     try { abs = new URL(url, doc.baseURI); } catch (e) { bgTextureDone.set(el, false); return; }
@@ -4453,6 +4512,7 @@
     const crop = /no-repeat/.test(cs.backgroundRepeat) ? textureCrop(spriteCrop(cs.backgroundPosition, cs.backgroundSize, el.offsetWidth, el.offsetHeight)) : null;
     loadReadable(doc, abs.href).then((src) => {
       let drop = false;
+      let ground = false;
       try {
         if (src) {
           const c = doc.createElement('canvas');
@@ -4464,17 +4524,23 @@
           const part = crop && (sw > crop.w * 1.02 || sh > crop.h * 1.02);
           if (part) ctx.drawImage(src, crop.x, crop.y, crop.w, crop.h, 0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE);
           else ctx.drawImage(src, 0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE);
-          drop = isLightTexturePixels(ctx.getImageData(0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE).data);
+          const data = ctx.getImageData(0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE).data;
+          drop = isLightTexturePixels(data);
+          ground = !drop && isLightGroundPixels(data);
         }
       } catch (e) { drop = false; }
+      if (ground) return svgSource(abs.href).then((svg) => finish(svg ? { svg } : false));
+      return finish(drop);
+    });
+    const finish = (drop) => {
       bgTextureDone.set(el, drop);
       if (!drop || !el.isConnected || !doc.documentElement.hasAttribute('data-dp-applied')) return;
       withPaused(() => {
         if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
-        el.style.setProperty('background-image', 'none', 'important');
+        el.style.setProperty('background-image', drop.svg ? groundSvgUrl(drop.svg, mapBg) : 'none', 'important');
         ownBg.add(el);
       });
-    });
+    };
   }
   function writeBgLogo(el, res) {
     withPaused(() => {
@@ -4862,7 +4928,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, isLightTexturePixels, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, isLightTexturePixels, isLightGroundPixels, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

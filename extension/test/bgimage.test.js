@@ -72,3 +72,14 @@ test('textureCrop: the shown part of a sprite without its edges (4.103, itu.int)
   assert.deepStrictEqual(textureCrop({ x: 10, y: 5, w: 40, h: 20 }), { x: 15, y: 10, w: 30, h: 10 });
   assert.strictEqual(textureCrop(null), null);
 });
+
+test('a drawing on a light ground: light fills go dark, the drawing stays (4.149, careers.ibm.com)', () => {
+  const { isLightGroundPixels, darkenSvgGround } = require('../lib/apply.js');
+  const banner = px(576, (i) => (i % 5 === 0 ? [15, 98, 254, 255] : [229, 246, 255, 255]));
+  assert.strictEqual(isLightTexturePixels(banner), false);
+  assert.strictEqual(isLightGroundPixels(banner), true);
+  assert.strictEqual(isLightGroundPixels(px(576, (i) => (i % 2 ? [15, 98, 254, 255] : [229, 246, 255, 255]))), false, 'half dark');
+  assert.strictEqual(isLightGroundPixels(px(576, () => [229, 246, 255, 100])), false, 'see-through');
+  const out = darkenSvgGround('<path fill="#E5F6FF"/><path style="fill:white" stroke="#0F62FE"/><path fill="#123456"/><g fill="none"/>', () => 'rgb(0, 32, 61)');
+  assert.strictEqual(out, '<path fill="rgb(0, 32, 61)"/><path style="fill:rgb(0, 32, 61)" stroke="#0F62FE"/><path fill="#123456"/><g fill="none"/>');
+});
