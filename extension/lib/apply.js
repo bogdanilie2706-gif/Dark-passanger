@@ -3158,6 +3158,22 @@
       cx >= s.rect.left && cx <= s.rect.left + s.rect.width && cy >= s.rect.top && cy <= s.rect.top + s.rect.height);
   }
 
+  /**
+   * Pure: is a dark colored rect the field of a flag: at least 3 light vivid shapes {rect, L, C} drawn
+   * after it lie on it (the EU flag in eib.org's logo turned pale blue and its stars vanished)?
+   */
+  function isFlagField(o, rect, later) {
+    if (!(o.l < SVG_GLYPH_MAX_L) || o.c < SVG_BACKDROP_C || !(rect.width > 0 && rect.height > 0)) return false;
+    let n = 0;
+    for (const s of later) {
+      if (s.L < SVG_BACKDROP_L || s.C < SVG_BACKDROP_C || s.rect.width > rect.width * 0.5) continue;
+      const cx = s.rect.left + s.rect.width / 2;
+      const cy = s.rect.top + s.rect.height / 2;
+      if (cx > rect.left && cx < rect.left + rect.width && cy > rect.top && cy < rect.top + rect.height && ++n >= 3) return true;
+    }
+    return false;
+  }
+
   /** Pure: a short thin dark bar (w x h px) on a light surface: a stroke of an icon such as a menu button (4.92). */
   function isIconBar(w, h, color, under) {
     if (!(w > 0 && h > 0) || Math.min(w, h) > 4 || Math.max(w, h) > 48 || Math.max(w, h) < 8) return false;
@@ -3253,6 +3269,8 @@
     // Only shapes drawn before the glyph (earlier in document order) can be under it.
     // One in the glyph's own color is another piece of the same wordmark (stripe.com's Decathlon, 4.82).
     const at = info.order.get(el);
+    if (el.localName === 'rect' && at !== undefined &&
+      isFlagField(Color.rgbToOklch(c), el.getBoundingClientRect(), info.shapes.filter((s) => info.order.get(s.node) > at))) return true;
     const before = info.shapes.filter((s) => s.node !== el && !sameInk(s.rgb, c) &&
       (at !== undefined && info.order.has(s.node) ? info.order.get(s.node) < at : !!(s.node.compareDocumentPosition(el) & 4)));
     // Inside a <symbol> nothing has a size (it is drawn only through <use>): a backdrop rect that
@@ -5007,7 +5025,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
+    keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, pseudoPaintsButton,
     glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
