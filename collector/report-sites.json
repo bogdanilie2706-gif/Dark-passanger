@@ -48,6 +48,18 @@
     {
       "url": "https://www.lonelyplanet.com/",
       "label": "Travel guide (photo cards, colored labels, maps) · no dark theme"
+    },
+    {
+      "url": "https://www.manchester.ac.uk/",
+      "label": "University home page (the whole page lies on a pink, cream and green drawing) · no dark theme"
+    },
+    {
+      "url": "https://www.eib.org/en/index",
+      "label": "European bank (logo with the EU flag, dark and light bands) · no dark theme"
+    },
+    {
+      "url": "https://inkscape.org/",
+      "label": "Drawing program (artwork hero, cards the site inverts) · no dark theme"
     }
   ],
   "ownDark": [
