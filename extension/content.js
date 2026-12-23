@@ -39,7 +39,8 @@
   const RGB_RE = /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/;
   const SETTLED_ATTR = 'data-dp-settled';
   const SETTLE_MAX_MS = 8000;
-  const LEARN_MAX_MS = 8000; // learn-first: baseline theme if no mapping arrived by then
+  const LEARN_MAX_MS = 8000; // learn-first: if no mapping arrived by then, learn from what is there, or the baseline theme
+  const LEARN_EARLY_MIN = 500; // elements a page still loading needs for that
 
   // True once we know the site is not natively dark (cached or detected).
   let notNative = false;
@@ -293,7 +294,11 @@
         if (decided && notNative) buildLearned();
       });
       setTimeout(() => {
-        if (!hasMapping && themeEnabled() && !DPApply.isObserving()) runBaseline();
+        if (hasMapping || building || !themeEnabled() || DPApply.isObserving()) return;
+        // Slow pages (workspace.google.com: parsed after 13 s) got the baseline theme here and the learned one
+        // later, so the whole page was read and recolored twice (4.111). If it differs by load, watchRelearn() corrects it.
+        if (document.body && !sheetsPending() && document.body.getElementsByTagName('*').length >= LEARN_EARLY_MIN) buildLearned();
+        else runBaseline();
       }, LEARN_MAX_MS);
       return;
     }
@@ -381,9 +386,9 @@
     }).catch(() => {});
   }
 
+  const sheetsPending = () =>
+    Array.from(document.querySelectorAll('link[rel~="stylesheet"]')).some((l) => !l.disabled && !l.sheet);
   function scheduleAfterSheets(fn) {
-    const sheetsPending = () =>
-      Array.from(document.querySelectorAll('link[rel~="stylesheet"]')).some((l) => !l.disabled && !l.sheet);
     const run = () => {
       const t0 = Date.now();
       const tick = () => {
