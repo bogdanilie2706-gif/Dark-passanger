@@ -50,6 +50,7 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | Evaluate | `node eval/predict.js && model/.venv/Scripts/python.exe eval/metrics.py` |
 | Dark Reader comparison | `cd collector && node darkreader-pairs.js`, then `node eval/predict.js --pairs eval/data/darkreader-pairs.jsonl --out eval/data/predictions-dr.jsonl` and `eval/metrics.py --in … --append` |
 | Review report (sites, PDFs, speed, extension zip) in one command | `cd collector && node make-report.mjs` |
+| Test zip with the day in its version (made by the report too) | `cd collector && node dated-zip.mjs` |
 | Colors of a button or link at rest and while hovered | `cd collector && node hover-check.mjs <url> --text "<label>"` |
 | Do slides and cards still move smoothly with the extension on? | `cd collector && node motion-check.mjs <url> --find "<text in the section>" [--hover "<selector>"] [--click "<selector>"]` |
 | Do pictures blended with the light page (multiply) turn dark while loading? | `cd collector && node blend-frames.mjs <url> [--scroll]` |
@@ -59,6 +60,7 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | "Force dark theme" on sites with their own dark theme | `cd collector && node force-check.mjs <url>...` (same look from a light and a dark browser preference) |
 | End-to-end check in Firefox | `cd collector && node ext-check.js <url>` |
 | Text contrast on the themed page (4.19) | `cd collector && node text-contrast.js <url> [--full]` |
+| Quality sweep of many sites at once (skip list, robots.txt, contrast, contact sheets) | `cd collector && node sweep.mjs <url>...` or `--file list.txt` (`--again` repeats swept sites, never bot-check ones) |
 | Computed colors of elements (debug) | `cd collector && node style-peek.js <url> "<selector>"` |
 | PDF viewer check (Phase 7) | `cd extension && node scripts/vendor-pdfjs.mjs`, then `cd collector && node make-test-pdfs.mjs && node pdf-check.js` |
 | Baseline check (approved pages and PDFs, saved offline) | `cd collector && node baseline.js check` (exit 1 on a regression); `add <url>`, `add-pdf <file> --id <name>`, `approve [ids]`; limits in `eval/baseline/config.json` |
