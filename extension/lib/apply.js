@@ -1360,7 +1360,8 @@
           // Light text over a big canvas/video/image (stripe.com nav over its hero artwork, 4.47a):
           // the designer made it dark for the bright parts of the artwork. A soft dark halo keeps it
           // readable there and is invisible over the dark page.
-          if (cs.textShadow === 'none' && hasOwnText(el)) {
+          const textShadow = cs.textShadow; // each read crosses into the page: read once (4.104)
+          if (textShadow === 'none' && hasOwnText(el)) {
             const cw = writes.find((w) => w[0] === 'color');
             const tc = Color.parse(cw ? cw[1] : colorCss);
             const was = Color.parse(colorCss);
@@ -1400,7 +1401,8 @@
           }
           // Darkening blend modes make light-on-dark content vanish (stripe's "Global GDP" eyebrow and
           // hairlines use multiply): use their lightening counterparts (4.46).
-          const blend = DARK_BLEND[cs.mixBlendMode];
+          const blendMode = cs.mixBlendMode;
+          const blend = DARK_BLEND[blendMode];
           if (blend && !isBlendOverlay(el)) writes.push(['mix-blend-mode', blend]);
           let lightUnder = null; // the light-page color around this element's border (4.55)
           if (cs.borderWidth !== '0px') for (const side of SIDES) {
@@ -1432,7 +1434,8 @@
               if (!m.same) writes.push(['outline-color', m.css]);
             }
           }
-          for (const [prop, val] of [['text-shadow', cs.textShadow], ['box-shadow', cs.boxShadow]]) {
+          for (const [prop, val] of [['text-shadow', textShadow], ['box-shadow', cs.boxShadow]]) {
+            if (val === 'none') continue;
             // Halos and fills (Django extends its white column with `-1200px 0 0 0 #fff`) are
             // background; a thin outer box-shadow ring is a border.
             const mapped = mapShadowColors(val, (css, c, layer) =>
@@ -1454,7 +1457,7 @@
           }
           if (el === body && st.canvasClear === 'light') writes.push(['color-scheme', 'dark']); // fields and scrollbars
           if (writes.length) { jobs.push([el, writes, hasTransition(cs) ? motionOnly(cs.transitionProperty) : ""]); jobOf.set(el, writes); }
-          if (STACK_BLENDS.has(cs.mixBlendMode) && el.parentElement && (el.textContent || '').trim()) stacks.push([el, cs.mixBlendMode]);
+          if (STACK_BLENDS.has(blendMode) && el.parentElement && (el.textContent || '').trim()) stacks.push([el, blendMode]);
 
           // SVG elements have no ::before/::after boxes (4.104: duolingo's thousands of SVG nodes).
           if (el.namespaceURI !== SVG_NS && (hasPseudoId(el) || mayHavePseudoBox(pIdx, el))) for (const pseudo of ['::before', '::after']) {
