@@ -1291,6 +1291,7 @@
                 width: r ? r.width : 0,
                 height: r ? r.height : 0,
                 vw,
+                darkButton: el.localName === 'button' && Color.rgbToOklch(Color.parse(cs.color) || { r: 255, g: 255, b: 255 }).l < 0.55,
               });
               // 4.89: on a box with no color of its own, drawn over a dark surface already on the
               // light page (debian.org's wave logo on its dark-blue banner), the picture was made
@@ -3112,11 +3113,14 @@
     return n > 0;
   }
 
-  function shouldDropBgImage({ isRoot, repeat, size, hasText, width, height, vw }) {
+  function shouldDropBgImage({ isRoot, repeat, size, hasText, width, height, vw, darkButton }) {
     if (isRoot) return true;
     const tile = String(repeat || '').split(',').some((x) => x.trim() !== 'no-repeat');
     const sized = /cover|contain/.test(String(size || ''));
     const bigTile = tile && !sized && hasText && width >= 64 && height >= 64;
+    // The light skin of an old-style button: a strip repeated only sideways under a dark label
+    // (manchester.ac.uk's Search, a white GIF of another host: white on white).
+    if (darkButton && hasText && width >= 40 && String(repeat || '').split(',').every((x) => x.trim() === 'repeat-x')) return true;
     // An image drawn at an explicit size well under the box (data.gov's hero icon cluster at 35%)
     // is an illustration beside the text, not a texture behind it: kept (4.59).
     const first = String(size || '').split(',')[0].trim().split(/\s+/)[0];

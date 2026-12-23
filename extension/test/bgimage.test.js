@@ -100,3 +100,11 @@ test('an SVG ground of middle tones under dark text gets dark in all its fills, 
   assert.ok(out.includes('#1C1C50'), 'dark drawing kept');
   assert.ok(darkenSvgGround(src, same).includes('#6ED098'), 'light-ground rule unchanged');
 });
+
+test('the sideways-repeated light skin of a button with a dark label is dropped (manchester.ac.uk Search)', () => {
+  const b = { isRoot: false, repeat: 'repeat-x', size: 'auto', hasText: true, width: 126, height: 46, vw: 1280, darkButton: true };
+  assert.strictEqual(shouldDropBgImage(b), true);
+  assert.strictEqual(shouldDropBgImage({ ...b, darkButton: false }), false);
+  assert.strictEqual(shouldDropBgImage({ ...b, repeat: 'repeat' }), false);
+  assert.strictEqual(shouldDropBgImage({ ...b, width: 24 }), false);
+});
