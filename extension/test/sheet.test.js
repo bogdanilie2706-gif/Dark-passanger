@@ -38,13 +38,15 @@ test('sheetColorSelectors: custom properties that hold numbers or sizes are not 
 });
 
 test('sameSheetLoaded: a second <link> to a file already applied', () => {
-  const mk = (href, extra = {}) => ({ href, media: '', sheet: {}, disabled: false, getAttribute: (n) => (n === 'rel' ? 'stylesheet' : null), ...extra });
-  const a = mk('https://x/a.css'), b = mk('https://x/a.css'), c = mk('https://x/c.css'), p = mk('https://x/c.css', { getAttribute: () => 'preload' });
-  const doc = (links) => ({ querySelectorAll: () => links });
+  const mk = (href, extra = {}) => ({ localName: 'link', href, media: '', disabled: false, ...extra });
+  const a = mk('https://x/a.css'), b = mk('https://x/a.css'), c = mk('https://x/c.css'), p = mk('https://x/c.css', { preload: true });
+  // A preload link has no sheet, so it is not in the list.
+  const doc = (links) => ({ styleSheets: links.filter((l) => !l.preload).map((l) => ({ href: l.href, ownerNode: l, disabled: !!l.off })) });
   assert.strictEqual(A.sameSheetLoaded(doc([a, b]), b), true);
   assert.strictEqual(A.sameSheetLoaded(doc([a, c]), c), false);
   assert.strictEqual(A.sameSheetLoaded(doc([p, c]), c), false);
   assert.strictEqual(A.sameSheetLoaded(doc([mk('https://x/a.css', { media: 'print' }), b]), b), false);
+  assert.strictEqual(A.sameSheetLoaded(doc([mk('https://x/a.css', { off: true }), b]), b), false);
 });
 
 test('sheetColorSelectors: container-unit sizes on :root are not colors (4.111, stripe.com)', () => {

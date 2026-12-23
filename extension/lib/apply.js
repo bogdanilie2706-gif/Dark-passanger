@@ -1901,9 +1901,12 @@
     const href = link.href;
     if (!href) return false;
     const media = link.media || '';
-    for (const l of Array.from(doc.querySelectorAll('link[href]'))) {
-      if (l === link || l.href !== href || (l.media || '') !== media || !isStylesheetLink(l)) continue;
-      if (l.sheet && !l.sheet.disabled && !l.disabled) return true;
+    // Asked of the loaded sheets, not of every <link>: ikea.com has hundreds of preload links (6 ms per question, 4.104).
+    for (const s of Array.from(doc.styleSheets)) {
+      if (s.href !== href) continue;
+      const l = s.ownerNode;
+      if (!l || l === link || l.localName !== 'link' || l.href !== href || (l.media || '') !== media) continue;
+      if (!s.disabled && !l.disabled) return true;
     }
     return false;
   }
@@ -2663,10 +2666,15 @@
 
   function expandRoots(doc, roots) {
     const out = [];
+    const seen = new Set(); // a root inside one that is already expanded adds nothing
     for (const r of roots) {
-      if (!r.isConnected) continue;
+      if (seen.has(r) || !r.isConnected) continue;
       out.push(r);
-      if (r.querySelectorAll) for (const d of Array.from(r.querySelectorAll('*'))) out.push(d);
+      if (!r.querySelectorAll) continue;
+      for (const d of Array.from(r.querySelectorAll('*'))) {
+        out.push(d);
+        seen.add(d);
+      }
     }
     // Nodes of a huge drawing never reach a pass: thousands of them filled whole passes (4.104).
     const win = doc.defaultView;
@@ -2694,6 +2702,12 @@
     if (i === ca.length) return -1;
     if (i === cb.length) return 1;
     return ca[i].compareDocumentPosition(cb[i]) & 4 ? -1 : 1;
+  }
+
+  /** The same for a page without shadow roots: one DOM call per comparison instead of about nine (4.104). */
+  function lightOrder(a, b) {
+    if (a === b) return 0;
+    return a.compareDocumentPosition(b) & 4 ? -1 : 1;
   }
 
   // Drawn although they have no box of their own: parts of an SVG picture (through <use>) and the options of a closed list.
@@ -2821,7 +2835,7 @@
       list.unshift(html);
       st.htmlDone = true;
     }
-    if (list.length > 1) list = splitBatch(list, Infinity).batch.sort(docOrder);
+    if (list.length > 1) list = splitBatch(list, Infinity).batch.sort(st.shadowRoots.size ? docOrder : lightOrder);
     // Always full batches: per-batch overhead (sheet scans, commit restyle) made small batches far
     // costlier in total (4.104 measurement: allrecipes scroll 1 fps with ~50-element batches).
     let queue = splitBatch(list.concat(carry), Infinity).batch;
@@ -5092,7 +5106,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

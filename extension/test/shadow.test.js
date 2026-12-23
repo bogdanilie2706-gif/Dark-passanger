@@ -181,3 +181,10 @@ test('lateShadowHosts: a root attached after the first look is found once, remov
   assert.deepStrictEqual(A.lateShadowHosts(hosts), [late]);
   assert.deepStrictEqual([...hosts], [plain]);
 });
+
+test('expandRoots: a root inside one that is already expanded is not expanded again; order kept (4.104)', () => {
+  const el = (name, kids = []) => ({ name, isConnected: true, querySelectorAll: () => kids.flatMap((k) => [k, ...k.querySelectorAll()]) });
+  const leaf = el('leaf'), child = el('child', [leaf]), top = el('top', [child]), other = el('other');
+  const out = A.expandRoots({ defaultView: null }, [top, child, other, leaf]).map((e) => e.name);
+  assert.deepStrictEqual(out, ['top', 'child', 'leaf', 'other']);
+});
