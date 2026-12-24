@@ -104,6 +104,8 @@ export function assetName(url, type) {
 
 /** Resource URLs inside a stylesheet, replaced by fn(absoluteUrl) when it returns a string. */
 export function rewriteCss(css, base, fn) {
+  // 'optional' fonts are used only when they arrive within 0.1 s, so a copy looked different from run to run (mailchimp.com).
+  css = css.replace(/(font-display\s*:\s*)(optional|fallback|swap)\b/gi, '$1block');
   const one = (raw, m, wrap) => {
     if (!raw || raw.startsWith('#') || /^(data|blob|about):/i.test(raw)) return m;
     let u;
