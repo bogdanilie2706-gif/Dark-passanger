@@ -107,3 +107,15 @@ test('isLineSize: a 4px progress strip is a line, not the card behind the text (
   assert.strictEqual(isLineSize('4px 0%'), true);
   assert.strictEqual(isLineSize('8px 8px'), false);
 });
+
+test('plateBefore: an empty painted box under the text is what it stands on (fashiondays.ro)', () => {
+  const box = (bg, l, t, r, b, text) => ({ childElementCount: 0, textContent: text || '', bg, getBoundingClientRect: () => ({ left: l, top: t, right: r, bottom: b }) });
+  const win = { getComputedStyle: (e) => ({ backgroundColor: e.bg }) };
+  const r = { left: 10, top: 10, right: 60, bottom: 27 };
+  const at = (s) => A.plateBefore({ previousElementSibling: s }, r, win);
+  assert.strictEqual(at(box('rgb(247, 247, 247)', 4, 7, 72, 30)), true);
+  assert.strictEqual(at(box('rgba(0, 0, 0, 0)', 4, 7, 72, 30)), false);
+  assert.strictEqual(at(box('rgb(247, 247, 247)', 4, 7, 30, 30)), false);
+  assert.strictEqual(at(box('rgb(247, 247, 247)', 4, 7, 72, 30, 'New')), false);
+  assert.strictEqual(at(null), false);
+});

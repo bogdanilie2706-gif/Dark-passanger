@@ -74,7 +74,7 @@ export function robotsAnswer(status, text = '') {
   return { skip: status ? `robots.txt answers ${status}` : 'robots.txt did not answer' };
 }
 
-const BOT_WORDS = /verify (that )?you('| a)re (a )?human|are you a robot|captcha|access denied|just a moment|press (and|&) hold/i;
+const BOT_WORDS = /verify (that )?you('| a)re (a )?human|are you a robot|captcha|access denied|just a moment|press (and|&) hold|security (verification|check)|you have been blocked/i;
 
 /** Pure: why this visit is a bot check, or null. */
 export function botCheck({ status = 200, title = '', text = '', html = '', frames = [] }) {
@@ -226,7 +226,7 @@ async function sweepSite(url, { sites, again, outRoot }) {
   const res = parseContrast(run.output);
   if (!res) return skip(run.timedOut ? 'time limit' : `text-contrast failed (${run.output.trim().split('\n')[0].slice(0, 80)})`);
   // Plenty of text on the light visit, next to none with the extension: a check on the later visit.
-  if (res.runs < 5 && seen.textLength >= 1500) return skip(`only ${res.runs} texts on the themed visit, taken as a bot check`, 'bot-check');
+  if (res.runs < 15 && seen.textLength >= 1500) return skip(`only ${res.runs} texts on the themed visit, taken as a bot check`, 'bot-check');
   return { line: siteLine(host, res), record: res.below ? 'defect' : 'ok', light, ours: path.join(dir, 'contrast-themed.png'), final: hostKey(final) };
 }
 
