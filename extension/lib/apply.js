@@ -952,14 +952,14 @@
       if (!media.length) return false;
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return false;
-      return media.some(([m, b, hider]) => !el.contains(m) && (!hider || hider.contains(el)) && meets(r, b) && meets(r, shownBox(m, el, win, b)));
+      return media.some(([m, b, hider]) => !el.contains(m) && (!hider || hider.contains(el)) && meets(r, b) && meets(r, shownBox(m, el, win, b)) && !cutOffFrom(el, m, win, b));
     };
     // Same, but only media that can show behind the text: an opaque panel between them (stripe.com's
     // checkout mock-up on a photo) hides it, and a halo there costs paint time for nothing (4.80).
     const bareOverMedia = (el) => {
       if (!overMedia(el)) return false;
       const r = el.getBoundingClientRect();
-      const under = media.filter(([m, b, hider]) => !el.contains(m) && (!hider || hider.contains(el)) && meets(r, b) && meets(r, shownBox(m, el, win, b))).map(([m]) => m);
+      const under = media.filter(([m, b, hider]) => !el.contains(m) && (!hider || hider.contains(el)) && meets(r, b) && meets(r, shownBox(m, el, win, b)) && !cutOffFrom(el, m, win, b)).map(([m]) => m);
       for (let p = el; p && p !== body && under.length; p = p.parentElement) {
         for (let i = under.length - 1; i >= 0; i--) if (p.contains(under[i])) return true; // nothing opaque up to here
         const pb = Color.parse(win.getComputedStyle(p).backgroundColor);
@@ -988,7 +988,7 @@
       const r = el.getBoundingClientRect();
       if (!r.width || !r.height) return false;
       const hit = cardMedia.find(([m, b, hider]) => r.top >= b.top - 2 && r.bottom <= b.bottom + 2 && r.left >= b.left - 2 && r.right <= b.right + 2 &&
-        !el.contains(m) && (!hider || hider.contains(el)) && meets(r, shownBox(m, el, win, b)));
+        !el.contains(m) && (!hider || hider.contains(el)) && meets(r, shownBox(m, el, win, b)) && !cutOffFrom(el, m, win, b));
       if (!hit) return false;
       const [m, b] = hit;
       for (let p = el; p && p !== body && !p.contains(m); p = p.parentElement) {
@@ -3850,6 +3850,25 @@
     }
     return box;
   }
+  /**
+   * Whether a text can never show on a picture it seems to lie on: a box that cuts the text (overflow: hidden) and does
+   * not hold the picture has no part of it. simplyrecipes.com: the next names of a slider wait outside its window, above
+   * the light picture of the card beside it, and stayed black for when they slide in (4.165). A mask that a headline
+   * rises from lies on the picture itself, so that headline still counts.
+   */
+  function cutOffFrom(el, m, win, b) {
+    let pos = win.getComputedStyle(el).position;
+    for (let p = el.parentElement; p && !p.contains(m); p = p.parentElement) {
+      if (pos === 'fixed') return false;
+      const cs = win.getComputedStyle(p);
+      if (pos === 'absolute' && cs.position === 'static') continue;
+      pos = cs.position;
+      if (!cs.overflow || /visible/.test(cs.overflow)) continue;
+      const c = p.getBoundingClientRect();
+      if (c.left >= b.right || c.right <= b.left || c.top >= b.bottom || c.bottom <= b.top) return true;
+    }
+    return false;
+  }
   const HALO_MEDIA_AREA = 0.05; // of the viewport
   const CARD_MEDIA_AREA = 0.02; // of the viewport: pictures a label may be drawn on (4.85)
   const CARD_MEDIA_MIN = 96; // px, both sides
@@ -5778,7 +5797,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

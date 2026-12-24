@@ -107,3 +107,17 @@ test('shownBox: a picture cut off by its own card is not under a text outside it
   assert.deepStrictEqual(A.shownBox(pic(node({ overflow: 'hidden' }, [33, 959, 33, 959], page), abs), h, win, photo), photo);
   assert.deepStrictEqual(A.shownBox(pic(node({ ...abs, overflow: 'hidden' }, [33, 959, 33, 959], page, [h]), abs), h, win, photo), photo);
 });
+
+test('cutOffFrom: a text waiting outside its slider is not on the picture beside it (4.165, simplyrecipes.com)', () => {
+  const win = { getComputedStyle: (e) => e.cs };
+  const node = (cs, box, parent, holds = []) => ({ cs: { position: 'static', overflow: 'visible', ...cs }, parentElement: parent, getBoundingClientRect: () => ({ left: box[0], top: box[1], right: box[2], bottom: box[3] }), contains: (e) => holds.includes(e) });
+  const pic = {};
+  const page = node({}, [0, 0, 1280, 5000], null, [pic]);
+  const photo = { left: 657, top: 140, right: 1248, bottom: 720 };
+  const name = (box, cs = {}) => node(cs, [691, 430, 845, 448], box);
+  assert.strictEqual(A.cutOffFrom(name(node({ overflow: 'hidden' }, [66, 410, 591, 640], page)), pic, win, photo), true);
+  assert.strictEqual(A.cutOffFrom(name(node({}, [66, 410, 591, 640], page)), pic, win, photo), false); // nothing cuts it
+  assert.strictEqual(A.cutOffFrom(name(node({ overflow: 'hidden' }, [691, 470, 845, 470], page)), pic, win, photo), false); // rises from a mask on the photo
+  assert.strictEqual(A.cutOffFrom(name(node({ overflow: 'hidden' }, [66, 410, 591, 640], page, [pic])), pic, win, photo), false); // a slider that holds both
+  assert.strictEqual(A.cutOffFrom(name(node({ overflow: 'hidden' }, [66, 410, 591, 640], page), { position: 'absolute' }), pic, win, photo), false); // does not cut an absolute text
+});
