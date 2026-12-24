@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { shouldDropBgImage, gradientAt } = require('../lib/apply.js');
+const A = require('../lib/apply.js');
+const { shouldDropBgImage, gradientAt } = A;
 
 const base = { isRoot: false, repeat: 'repeat', size: 'auto', hasText: false, width: 300, height: 150, vw: 1280 };
 
@@ -129,4 +130,18 @@ test('gradientAt: a see-through gradient at the height of the text (4.166, polim
   assert.deepStrictEqual(at('linear-gradient(rgb(0, 0, 0), rgb(100, 100, 100), rgb(200, 200, 200))', 375, 375), { r: 100, a: 1 }); // stops without a place, downwards
   assert.strictEqual(at('linear-gradient(45deg, rgb(0, 0, 0), rgb(255, 255, 255))', 60, 120), null);
   assert.strictEqual(at('radial-gradient(rgb(0, 0, 0), rgb(255, 255, 255))', 60, 120), null);
+});
+
+test('strips: a gradient drawn as a thin repeated picture is mapped, a dark one stays (4.169, edecon.ro)', () => {
+  assert.strictEqual(A.mayBeStrip('repeat', 186, 28), true);
+  assert.strictEqual(A.mayBeStrip('repeat-x', 186, 28), true);
+  assert.strictEqual(A.mayBeStrip('no-repeat', 186, 28), false);
+  assert.strictEqual(A.mayBeStrip('repeat', 186, 4), false);
+  const map = () => 'rgb(20, 21, 22)';
+  const light = Uint8ClampedArray.from([255, 255, 255, 255, 242, 242, 242, 255, 200, 200, 200, 0]);
+  assert.strictEqual(A.darkenStripPixels(light, map), true);
+  assert.deepStrictEqual(Array.from(light), [20, 21, 22, 255, 20, 21, 22, 255, 200, 200, 200, 0]);
+  const dark = Uint8ClampedArray.from([30, 60, 30, 255, 40, 80, 40, 255]);
+  assert.strictEqual(A.darkenStripPixels(dark, map), false);
+  assert.deepStrictEqual(Array.from(dark), [30, 60, 30, 255, 40, 80, 40, 255]);
 });
