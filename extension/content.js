@@ -343,6 +343,9 @@
   // arrive misses dark-scheme rules and the real look (seen on developer.mozilla.org).
   const DETECT_DELAY_MS = 30;
   const DETECT_MAX_WAIT_MS = 400;
+  // Sheets in <head> hold back the page's first paint, so waiting for them shows nothing later. With 400 ms for all of
+  // them, developer.mozilla.org (20 sheets) was judged unstyled on a slow line: "not dark", for good (4.160).
+  const HEAD_SHEETS_MAX_WAIT_MS = 2500;
   const DETECT_POLL_MS = 25;
   let decided = false;
 
@@ -363,7 +366,8 @@
     }
     // Dark rules but a light page: keep the optimistic theme and look once more after load
     // (a dark theme switched on by a script would show up by then).
-    if (verdict.recheck && !late) {
+    // Same when stylesheets are still missing: nothing is stored before the loaded page was seen.
+    if (!late && (verdict.recheck || (!verdict.skip && sheetsPending(true)))) {
       if (enabled && isTop && !hasMapping) buildLearned(); // reverted if the recheck finds it native
       let queued = false;
       const again = () => {
@@ -376,7 +380,13 @@
         window.addEventListener('load', again, { once: true });
         // Pages with a very late load event (Wikipedia: many images) must not stay on the
         // baseline: recheck after a bounded wait anyway.
-        setTimeout(again, RECHECK_MAX_WAIT_MS);
+        // While its stylesheets are missing there is nothing to look at yet.
+        let waits = 0;
+        const bounded = () => {
+          if (sheetsPending(true) && ++waits < 6) setTimeout(bounded, RECHECK_MAX_WAIT_MS);
+          else again();
+        };
+        setTimeout(bounded, RECHECK_MAX_WAIT_MS);
       }
       return;
     }
@@ -386,6 +396,7 @@
       // Our early style hid this frame's own color-scheme until now (Google's sign-in popup had white
       // corners for 1.5 s on wix.com, 4.129).
       if (!isTop) matchEmbedderScheme().catch(() => {});
+      else if (enabled) recheckMark();
     } else {
       notNative = true;
       if (enabled && isTop && !hasMapping) buildLearned();
@@ -395,19 +406,59 @@
     if (!isTop) return;
     DPStorage.updateSite(area, host, Date.now(), (entry) => {
       const next = { ...entry, native: verdict.skip };
+      if (!verdict.skip && entry.nativeSeen) delete next.native; // a light page of a dark site: every visit decides (4.160)
       if (verdict.skip) next.nativeReason = verdict.reason;
       else delete next.nativeReason;
       return next;
     }).catch(() => {});
   }
 
-  const sheetsPending = () =>
-    Array.from(document.querySelectorAll('link[rel~="stylesheet"]')).some((l) => !l.disabled && !l.sheet);
+  // 4.160: the mark "has its own dark theme" was never looked at again, so one wrong verdict stayed for good. It can be
+  // wrong when the stylesheets come late: github.com's light home page is an empty dark canvas until then. So the loaded
+  // page is asked: still dark = confirmed (nativeSeen), clearly light = the mark goes and the page is judged like on a
+  // first visit. A site once confirmed as dark never gets the opposite mark: it has pages of both kinds.
+  let markLooked = false;
+  function recheckMark() {
+    if (markLooked) return;
+    markLooked = true;
+    const look = () => {
+      if (document.hidden) {
+        document.addEventListener('visibilitychange', look, { once: true });
+        return;
+      }
+      if (forced || notNative) return;
+      const says = DPDetect.checkNativeMark(document, window);
+      if (!says) return;
+      DPStorage.updateSite(area, host, Date.now(), (e) => {
+        if (e.native !== true || (says === 'right' && e.nativeSeen)) return null;
+        const next = { ...e };
+        if (says === 'right') next.nativeSeen = true;
+        else {
+          delete next.native;
+          delete next.nativeReason;
+        }
+        return next;
+      }).then(({ next }) => {
+        if (says !== 'wrong' || !next || notNative || !next.enabled) return;
+        decided = false;
+        begin(next);
+      }).catch(() => {});
+    };
+    const later = () => setTimeout(look, RECHECK_AFTER_LOAD_MS);
+    if (document.readyState === 'complete') later();
+    else window.addEventListener('load', later, { once: true });
+  }
+
+  const failedSheets = new WeakSet();
+  document.addEventListener('error', (e) => { if (e.target && e.target.localName === 'link') failedSheets.add(e.target); }, true);
+  const sheetsPending = (inHead) => Array.from(document.querySelectorAll(inHead ? 'head link[rel~="stylesheet"]' : 'link[rel~="stylesheet"]'))
+    .some((l) => !l.disabled && !l.sheet && !failedSheets.has(l) && !!l.getAttribute('href') && DPApply.sheetApplies(window, l));
   function scheduleAfterSheets(fn) {
     const run = () => {
       const t0 = Date.now();
       const tick = () => {
-        if (sheetsPending() && Date.now() - t0 < DETECT_MAX_WAIT_MS) setTimeout(tick, DETECT_POLL_MS);
+        const waited = Date.now() - t0;
+        if (waited < DETECT_MAX_WAIT_MS ? sheetsPending() : waited < HEAD_SHEETS_MAX_WAIT_MS && sheetsPending(true)) setTimeout(tick, DETECT_POLL_MS);
         else fn();
       };
       setTimeout(tick, DETECT_DELAY_MS);
@@ -421,6 +472,45 @@
 
   function scheduleDetect(enabled) {
     scheduleAfterSheets(() => detectNative(enabled));
+  }
+
+  function begin(entry) {
+    try {
+      useEntry(entry);
+    } catch (e) {
+      hasMapping = false;
+    }
+    if (forced && entry.enabled) turnLight(entry);
+    // First visit: theme optimistically until detection decides.
+    if (forced || entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
+    if (entry.enabled) {
+      tintBlanket(entry);
+      applyStyle();
+    } else dropEarlyStyle();
+    if (forced) decided = true; // the switch decides; the page is being turned light, nothing to detect
+    else if (entry.native === undefined) scheduleDetect(entry.enabled);
+    else decided = true;
+    if ((forced || entry.native === false) && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);
+  }
+
+  // 4.114: a forced site with its own dark theme is themed from its light version. When the page
+  // stays dark anyway (sheets we can't read, a script that insists) the popup says so.
+  function turnLight(entry) {
+    DPLightSide.start(document, window);
+    if (!isTop) return;
+    scheduleAfterSheets(() => {
+      let stuck = false;
+      try {
+        DPApply.flushObserver();
+        stuck = DPApply.originalLook(document, window).dark;
+      } catch (e) { return; }
+      if (stuck === !!entry.lightStuck) return;
+      DPStorage.updateSite(area, host, Date.now(), (e) => {
+        const next = { ...e, lightStuck: true };
+        if (!stuck) delete next.lightStuck;
+        return next;
+      }).catch(() => {});
+    });
   }
 
   // 6.11b: sub-frames cost a storage read, a blanket and a theme pass each (ads, trackers, consent
@@ -508,6 +598,7 @@
     // 6.10d: nothing may leave the blanket behind (sandboxed/srcdoc frames, storage errors).
     const giveUp = () => { try { decided = true; removeStyle(); } catch (e) { /* ignore */ } };
     try {
+      DPApply.cleanLeftovers(document);
       insertEarlyStyle();
     } catch (e) {
       giveUp();
@@ -523,45 +614,11 @@
       if (DPStorage.skipsTheme(entry)) {
         decided = true;
         dropEarlyStyle();
+        if (isTop && entry.enabled) recheckMark();
         return;
       }
-      try {
-        useEntry(entry);
-      } catch (e) {
-        hasMapping = false;
-      }
-      if (forced && entry.enabled) turnLight(entry);
-      // First visit: theme optimistically until detection decides.
-      if (forced || entry.native === false || (entry.native === undefined && entry.enabled)) notNative = true;
-      if (entry.enabled) {
-        tintBlanket(entry);
-        applyStyle();
-      } else dropEarlyStyle();
-      if (forced) decided = true; // the switch decides; the page is being turned light, nothing to detect
-      else if (entry.native === undefined) scheduleDetect(entry.enabled);
-      else decided = true;
-      if ((forced || entry.native === false) && entry.enabled && !entry.mapping && isTop) scheduleAfterSheets(buildLearned);
+      begin(entry);
     }).catch(giveUp);
-
-    // 4.114: a forced site with its own dark theme is themed from its light version. When the page
-    // stays dark anyway (sheets we can't read, a script that insists) the popup says so.
-    function turnLight(entry) {
-      DPLightSide.start(document, window);
-      if (!isTop) return;
-      scheduleAfterSheets(() => {
-        let stuck = false;
-        try {
-          DPApply.flushObserver();
-          stuck = DPApply.originalLook(document, window).dark;
-        } catch (e) { return; }
-        if (stuck === !!entry.lightStuck) return;
-        DPStorage.updateSite(area, host, Date.now(), (e) => {
-          const next = { ...e, lightStuck: true };
-          if (!stuck) delete next.lightStuck;
-          return next;
-        }).catch(() => {});
-      });
-    }
 
     // Re-theme in place with the current entry + settings (tweak changes need no regeneration).
     function reapply(entry) {
@@ -606,8 +663,8 @@
       const now = newE ? newE.enabled : undefined;
       const wasNative = oldE ? oldE.native === true : false;
       if (was === now && !wasNative) return;
-      if (now) applyStyle();
-      else removeStyle();
+      if (!now) removeStyle();
+      else if (notNative) applyStyle(); // else only the cover would come, and stay (a tab left alone as dark)
     }
   }
 })();

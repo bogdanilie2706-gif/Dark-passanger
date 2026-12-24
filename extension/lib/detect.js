@@ -277,6 +277,27 @@
     return combineLook(look, pageWideLook(doc, win, lumOf, fallback));
   }
 
+  const CLEARLY_LIGHT_LUM = 0.4; // a dark page with a white dialog over it stays under this
+
+  /**
+   * Pure: what the loaded page says about the mark "has its own dark theme" (4.160): 'right', 'wrong' or '' (can't tell).
+   * Only a clearly light first screen says wrong, and not the light version of a site whose dark one just isn't asked
+   * for by this browser.
+   */
+  function judgeNativeMark(luminance, prefersDark, schemeSupported) {
+    if (luminance < DARK_LUM) return 'right';
+    return luminance > CLEARLY_LIGHT_LUM && (prefersDark || !schemeSupported) ? 'wrong' : '';
+  }
+
+  /** The same for the open page: 48 points of the first screen, cheap enough for every visit. */
+  function checkNativeMark(doc, win) {
+    if (!(win.innerWidth > 0 && win.innerHeight > 0)) return '';
+    const pts = gridPoints({ width: win.innerWidth, height: win.innerHeight });
+    const { luminance } = luminanceFromSamples(pts.map(([x, y]) => backgroundLum(doc.elementFromPoint(x, y) || doc.documentElement, doc, win)));
+    const dark = prefersDarkNow(win);
+    return judgeNativeMark(luminance, dark, luminance > CLEARLY_LIGHT_LUM && !dark && hasDarkSchemeSupport(doc).supported);
+  }
+
   /** Pure verdict from the look test, dark-scheme support and the user's preference. */
   function decide(looksDark, schemeSupported, prefersDark) {
     if (looksDark) return { skip: true, reason: 'already dark' };
@@ -314,6 +335,8 @@
     pageWideLook,
     combineLook,
     shouldSkip,
+    judgeNativeMark,
+    checkNativeMark,
     gridPoints,
     luminanceFromSamples,
     decide,

@@ -66,6 +66,7 @@ or load `extension/manifest.json` from `about:debugging` → *This Firefox* → 
 | Baseline check (approved pages and PDFs, saved offline) | `cd collector && node baseline.js check` (exit 1 on a regression); `add <url>`, `add-pdf <file> --id <name>`, `approve [ids]`; limits in `eval/baseline/config.json` |
 | Where our loading time goes on a saved page, two versions in turns | `cd collector && node phase-compare.mjs <baseline id> --ref <extension folder>` |
 | Cost on animated pages: fps, CPU, our script time (4.80) | `cd collector && node perf-check.js <url> [--slow] [--headful]` |
+| Is a wrong "has its own dark theme" verdict avoided, and forgotten when it happened (4.160) | `cd collector && node native-check.mjs` (`--dark <url>`: a dark site must stay untouched) |
 | Re-theme stability check (4.12) | `cd collector && node retheme-check.js` |
 | Big background surfaces, light → mapped dark | `cd collector && node bg-probe.js <url>` |
 | Sites without a dark theme (5.0) | `cd collector && node light-only-eval.js` (+ `--no-ext --out ../eval/data/light-only-reference.json`), then `node eval/light-only-table.js` → `eval/RESULTS-light-only.md` |

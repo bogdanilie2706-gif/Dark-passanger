@@ -118,3 +118,12 @@ test('isDimmer: an empty see-through box is not the ground of the page (consent 
   assert.strictEqual(D.isDimmer({ childElementCount: 0, textContent: '', o: '1' }, win), false);
   assert.strictEqual(D.isDimmer({ childElementCount: 3, textContent: '', o: '0.65' }, win), false);
 });
+
+test('judgeNativeMark: only a clearly light page that should have been dark loses the mark (4.160)', () => {
+  assert.strictEqual(D.judgeNativeMark(0.98, true, false), 'wrong'); // stripe.com
+  assert.strictEqual(D.judgeNativeMark(0.98, true, true), 'wrong'); // dark rules, but the page stays light
+  assert.strictEqual(D.judgeNativeMark(0.98, false, false), 'wrong');
+  assert.strictEqual(D.judgeNativeMark(0.98, false, true), ''); // its light version was asked for
+  assert.strictEqual(D.judgeNativeMark(0.02, true, true), 'right');
+  assert.strictEqual(D.judgeNativeMark(0.3, true, false), ''); // a white dialog over a dark page
+});
