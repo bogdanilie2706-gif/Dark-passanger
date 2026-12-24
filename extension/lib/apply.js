@@ -1440,6 +1440,7 @@
             let m = mapCached('border', css, c, null);
             if (c.a >= 0.99) {
               if (!lightUnder) lightUnder = bg && bg.a >= 0.99 ? bg : originalParentBg(st, win, el);
+              if (isIconRing(parseFloat(cs.width), parseFloat(cs.height), cs.borderRadius, c, lightUnder) && !(el.textContent || '').trim()) continue;
               const mp = Color.parse(m.css);
               // Against the same ground as on the light page: its own color, or what is around it (a face painted by a
               // pseudo-element or an inner box is not what the outline stands out from, 4.151).
@@ -1498,7 +1499,7 @@
             if (pbg && pbg.a > 0) {
               const glyph = isMaskIcon(parseFloat(ps.width), parseFloat(ps.height), ps.maskImage); // kth.se's menu icons (4.139)
               let m = glyph ? null : liftIfButton(el, pbg, pbgCss, mapCached('bg', pbgCss, pbg, null), cs.color);
-              if (glyph || isIconBar(parseFloat(ps.width), parseFloat(ps.height), pbg, bg && bg.a >= 0.99 && !iconBar ? bg : originalParentBg(st, win, el))) {
+              if (glyph || isIconBar(parseFloat(ps.width), parseFloat(ps.height), pbg, bg && bg.a >= 0.99 && !iconBar ? bg : originalParentBg(st, win, el), ps.transform !== 'none' ? 5 : 8)) {
                 m = mapCached('text', pbgCss, pbg, bgEff); // a bar of an icon drawn by a pseudo (4.92)
               }
               if (!m.same) decls.push(['background-color', m.css]);
@@ -3333,12 +3334,20 @@
    * Pure: a short thin bar (w x h px), dark on a light surface or light on a dark one (leeds.ac.uk's white menu
    * arrows): a stroke of an icon such as a menu button (4.92).
    */
-  function isIconBar(w, h, color, under) {
-    if (!(w > 0 && h > 0) || Math.min(w, h) > 4 || Math.max(w, h) > 48 || Math.max(w, h) < 8) return false;
+  function isIconBar(w, h, color, under, min = 8) {
+    if (!(w > 0 && h > 0) || Math.min(w, h) > 4 || Math.max(w, h) > 48 || Math.max(w, h) < min) return false;
     if (!color || color.a < 0.5 || !under) return false;
     const l = Color.rgbToOklch(color).l;
     const lu = Color.rgbToOklch(under).l;
     return (l < 0.45 && lu > 0.8) || (l > 0.8 && lu < 0.45);
+  }
+
+  /** Pure: a small light circle drawn with a border on a dark ground: the glass of a magnifier (g4media.ro), kept as it is. */
+  function isIconRing(w, h, radius, color, under) {
+    if (!(w >= 6 && h >= 6 && w <= 32 && h <= 32) || Math.abs(w - h) > 3 || !color || !under) return false;
+    const rad = parseFloat(radius);
+    if (!(/%/.test(radius) ? rad >= 50 : rad >= w / 2)) return false;
+    return Color.rgbToOklch(color).l > 0.8 && Color.rgbToOklch(under).l < 0.45;
   }
 
   /**
@@ -5510,7 +5519,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, isFadePixels, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, isFadePixels, isIconRing, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

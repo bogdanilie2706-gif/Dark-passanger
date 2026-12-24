@@ -464,3 +464,13 @@ test('isFadePixels: a light strip fading sideways, not a white icon (clevelandcl
   assert.strictEqual(A.isFadePixels(make(16, 16, (x, y) => [255, 255, 255, Math.hypot(x - 8, y - 8) < 6 ? 255 : 0]), 16, 16), false);
   assert.strictEqual(A.isFadePixels(make(16, 16, () => [255, 255, 255, 255]), 16, 16), false);
 });
+
+test('isIconRing: a small light circle on a dark ground (the magnifier of g4media.ro)', () => {
+  const white = { r: 255, g: 255, b: 255, a: 1 }, navy = { r: 16, g: 28, b: 60, a: 1 };
+  assert.strictEqual(A.isIconRing(14, 14, '100%', white, navy), true);
+  assert.strictEqual(A.isIconRing(14, 14, '100%', navy, white), false);
+  assert.strictEqual(A.isIconRing(14, 14, '3px', white, navy), false);
+  assert.strictEqual(A.isIconRing(60, 60, '50%', white, navy), false);
+  assert.strictEqual(A.isIconBar(2, 7, white, navy), false);
+  assert.strictEqual(A.isIconBar(2, 7, white, navy, 5), true);
+});
