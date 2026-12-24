@@ -33,7 +33,7 @@ for (const f of ['csscolor', 'color', 'baseline', 'theme', 'apply']) {
 }
 try {
   for (const url of args) {
-    const browser = await puppeteer.launch({ browser: 'firefox', executablePath: findFirefox(), headless: true, extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF.dark } });
+    const browser = await puppeteer.launch({ browser: 'firefox', executablePath: findFirefox(), headless: true, extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF[process.env.SCHEME || 'light'] } });
     try {
       await browser.installExtension(dir);
       const page = await browser.newPage();

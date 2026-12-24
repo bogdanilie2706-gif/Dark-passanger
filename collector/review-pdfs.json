@@ -5,6 +5,11 @@
     {"id": "keynote-tech", "commons": "Keynote - Victoria Coleman at WMTechConf Oct 2018.pdf", "license": "CC BY-SA 4.0", "label": "Keynote slide deck", "pages": [6]},
     {"id": "bob-deck", "commons": "2026-03 BOB conference digital sovereignty.pdf", "license": "CC BY-SA 4.0", "label": "Conference slide deck", "pages": [2,9]},
     {"id": "fda-infographic", "commons": "FDA’s Updated “Healthy” Claim Definition infographic.pdf", "license": "Public domain", "label": "Infographic", "pages": [1]},
-    {"id": "ch-report", "commons": "Wikimedia CH-Annual Report 2024-Overview.pdf", "license": "CC BY 4.0", "label": "Designed annual report", "pages": [16]}
+    {"id": "ch-report", "commons": "Wikimedia CH-Annual Report 2024-Overview.pdf", "license": "CC BY 4.0", "label": "Designed annual report", "pages": [16]},
+    {"id": "artemis-sheet", "commons": "Artemis Fact Sheet (1) (656631039405).pdf", "license": "Public domain", "label": "Space fact sheet (dark photos, columns)", "pages": [1]},
+    {"id": "imap-sheet", "commons": "IMAP-Fact-Sheet.pdf", "license": "Public domain", "label": "Space mission fact sheet", "pages": [1, 2]},
+    {"id": "trail-map", "commons": "CWDW-Hiking-Biking-Trail-Guide-map-brochure-Access.pdf", "license": "Public domain", "label": "Trail map brochure", "pages": [1]},
+    {"id": "river-guide", "commons": "Along the river- Mississippi River Project's guide to recreation - USACE-p16021coll11-3232.pdf", "license": "Public domain", "label": "Recreation guide booklet", "pages": [3]},
+    {"id": "crs-report", "commons": "Congressional Research Service Report R43419 - NASA Appropriations and Authorizations - A Fact Sheet.pdf", "license": "Public domain", "label": "Report with tables", "pages": [2]}
   ]
 }

@@ -597,11 +597,11 @@
   function readWithoutEarly(doc, read) {
     const early = doc.getElementById(EARLY_STYLE_ID);
     const prev = early ? early.media : '';
-    if (early) early.media = 'not all';
+    if (early && prev !== 'not all') early.media = 'not all';
     try {
       return read();
     } finally {
-      if (early) early.media = prev;
+      if (early && prev !== 'not all') early.media = prev;
     }
   }
 
@@ -630,7 +630,7 @@
     const html = doc.documentElement;
     const early = html.hasAttribute(READ_ATTR) ? null : doc.getElementById(EARLY_STYLE_ID);
     const prev = early ? early.media : '';
-    if (early) early.media = 'not all';
+    if (early && prev !== 'not all') early.media = 'not all';
     try {
       const bgCss = win.getComputedStyle(html).backgroundColor;
       return {
@@ -639,7 +639,7 @@
         canvas: Detect.canvasLum(doc, win),
       };
     } finally {
-      if (early) early.media = prev;
+      if (early && prev !== 'not all') early.media = prev;
     }
   }
 
@@ -653,7 +653,7 @@
     withPaused(() => withoutTransitions(doc, win, () => {
       const early = doc.getElementById(EARLY_STYLE_ID);
       const prev = early ? early.media : '';
-      if (early) early.media = 'not all';
+      if (early && prev !== 'not all') early.media = 'not all';
       const saved = [];
       for (const el of els) {
         if (!el || !el.style) continue;
@@ -668,10 +668,18 @@
         for (const el of els) if (el) out.set(el, Detect.opaqueLum(win.getComputedStyle(el).backgroundColor));
       } finally {
         for (const [el, prop, v, prio] of saved) el.style.setProperty(prop, v, prio);
-        if (early) early.media = prev;
+        if (early && prev !== 'not all') early.media = prev;
       }
     }));
     return out;
+  }
+
+  /**
+   * Run fn (synchronous, read only) with our cover off once for everything it reads. On a first visit the page is judged
+   * and then learned: each lifted the cover alone, two more restyles of the whole page (4.164).
+   */
+  function readUncovered(doc, win, fn) {
+    return withPaused(() => withoutTransitions(doc, win, () => readWithoutEarly(doc, fn)));
   }
 
   /** Canvas luminance as the page itself sets it (our early style and inline color-scheme off). */
@@ -682,13 +690,13 @@
       const prev = early ? early.media : '';
       const val = html.style.getPropertyValue('color-scheme');
       const prio = html.style.getPropertyPriority('color-scheme');
-      if (early) early.media = 'not all';
+      if (early && prev !== 'not all') early.media = 'not all';
       if (val) html.style.removeProperty('color-scheme');
       try {
         return Detect.canvasLum(doc, win);
       } finally {
         if (val) html.style.setProperty('color-scheme', val, prio);
-        if (early) early.media = prev;
+        if (early && prev !== 'not all') early.media = prev;
       }
     });
   }
@@ -1803,7 +1811,7 @@
       for (const root of [doc, ...(st ? st.shadowRoots : [])]) {
         for (const id of [PSEUDO_STYLE_ID, STATE_STYLE_ID, EARLY_STYLE_ID]) {
           const el = root.getElementById(id);
-          if (el) sheets.push([el, el.media]);
+          if (el && el.media !== 'not all') sheets.push([el, el.media]);
         }
         for (const el of root.querySelectorAll('[data-dp-orig-style]')) styles.push([el, el.getAttribute('style')]);
       }
@@ -3226,17 +3234,21 @@
     return out;
   }
 
+  let frozenDoc = null;
   function withoutTransitions(doc, win, fn) {
     const root = doc.documentElement;
-    if (!root) return fn();
+    if (!root || frozenDoc === doc) return fn(); // inside another one: every start and end restyles the page
     const st = doc.createElement('style');
     st.id = FREEZE_STYLE_ID;
     st.textContent = '*,*::before,*::after{transition:none !important;animation-play-state:paused !important}';
     root.appendChild(st);
+    const outer = frozenDoc;
+    frozenDoc = doc;
     try {
       win.getComputedStyle(root).backgroundColor; // flush: running transitions are cancelled
       return fn();
     } finally {
+      frozenDoc = outer;
       if (doc.body) win.getComputedStyle(doc.body).backgroundColor;
       void root.offsetWidth; // flush the final values while transitions are still off
       st.remove();
@@ -5733,7 +5745,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

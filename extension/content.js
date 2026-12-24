@@ -212,13 +212,13 @@
     else window.addEventListener('load', check, { once: true });
   }
 
-  function buildLearned(again) {
+  function buildLearned(again, ready) {
     if (!isTop || (hasMapping && !again) || building || !themeEnabled()) return;
     building = true;
-    let rows = [];
+    let rows = ready || [];
     // Nothing themed yet in the learn-first case (only the blanket): no revert needed (4.30).
     const themed = DPApply.isObserving() || document.documentElement.hasAttribute('data-dp-applied');
-    DPApply.withoutTransitions(document, window, () => {
+    if (!rows.length) DPApply.withoutTransitions(document, window, () => {
       try {
         DPApply.withOriginalLook(document, () => {
           rows = DPTheme.collectRows(document, window);
@@ -359,11 +359,25 @@
     if (decided && !late) return;
     decided = true;
     let verdict;
+    let rows = null;
     try {
       DPApply.flushObserver(); // read anything still queued (or re-queued by late stylesheets)
-      const look = DPApply.originalLook(document, window);
-      const sup = DPDetect.hasDarkSchemeSupport(document);
-      verdict = DPDetect.decide(look.dark, sup.supported, DPDetect.prefersDarkNow(window));
+      const judge = () => {
+        const look = DPApply.originalLook(document, window);
+        const sup = DPDetect.hasDarkSchemeSupport(document);
+        verdict = DPDetect.decide(look.dark, sup.supported, DPDetect.prefersDarkNow(window));
+      };
+      // First visit: the colors to learn from are read under the same lifted cover.
+      if (!late && enabled && isTop && !hasMapping && !building && untouched()) {
+        DPApply.readUncovered(document, window, () => {
+          judge();
+          if (verdict.skip) return;
+          try {
+            rows = DPTheme.collectRows(document, window);
+            learnedHeight = document.documentElement.scrollHeight;
+          } catch (e) { rows = null; }
+        });
+      } else judge();
     } catch (e) {
       verdict = { skip: false, reason: 'detect failed' };
     }
@@ -371,7 +385,7 @@
     // (a dark theme switched on by a script would show up by then).
     // Same when stylesheets are still missing: nothing is stored before the loaded page was seen.
     if (!late && (verdict.recheck || (!verdict.skip && sheetsPending(true)))) {
-      if (enabled && isTop && !hasMapping) buildLearned(); // reverted if the recheck finds it native
+      if (enabled && isTop && !hasMapping) buildLearned(false, rows); // reverted if the recheck finds it native
       let queued = false;
       const again = () => {
         if (queued) return;
@@ -402,7 +416,7 @@
       else if (enabled) recheckMark();
     } else {
       notNative = true;
-      if (enabled && isTop && !hasMapping) buildLearned();
+      if (enabled && isTop && !hasMapping) buildLearned(false, rows);
       else if (enabled && !DPApply.isObserving()) runBaseline();
     }
     // Only the top frame records the verdict: a small transparent frame must not overwrite the site's.
