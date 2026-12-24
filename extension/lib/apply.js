@@ -3624,8 +3624,10 @@
     if (info.plate === el) return true;
     // A box with light lettering drawn on it is a plate, whatever its color (prosport.ro's red and black halves
     // turned pink and gray under their white letters).
-    if (isBoxShape(el) && info.order.has(el) &&
-      isLetterPlate(el.getBoundingClientRect(), info.shapes.filter((s) => s.L >= PLATE_LETTER_L && info.order.get(s.node) > info.order.get(el)))) return true;
+    // A disc too (nivea.com's blue logo turned pale, its white name with it, 4.171).
+    const disc = /^(circle|ellipse)$/.test(el.localName);
+    if ((disc || isBoxShape(el)) && info.order.has(el) &&
+      isLetterPlate(el.getBoundingClientRect(), info.shapes.filter((s) => s.L >= PLATE_LETTER_L && info.order.get(s.node) > info.order.get(el)), disc ? 0.1 : 0.2)) return true;
     const dark = L < SVG_GLYPH_MAX_L;
     if (info.multi && !dark) return true;
     if (!dark) return false;
@@ -3651,7 +3653,7 @@
     return el.localName === 'path' && /^\s*M[\d\s.,-]+(?:[HhVv][\d\s.,-]+){3,4}[Zz]?\s*$/.test(el.getAttribute('d') || '');
   }
   /** Pure: do light shapes {rect} lie on this box and cover a good part of it, as lettering does? */
-  function isLetterPlate(rect, light) {
+  function isLetterPlate(rect, light, share = 0.2) {
     if (!(rect.width >= 8 && rect.height >= 8)) return false;
     let area = 0;
     for (const s of light) {
@@ -3660,7 +3662,7 @@
       const h = Math.min(rect.top + rect.height, s.rect.top + s.rect.height) - Math.max(rect.top, s.rect.top);
       if (w > 0 && h > 0) area += w * h;
     }
-    return area >= 0.2 * rect.width * rect.height;
+    return area >= share * rect.width * rect.height;
   }
 
   /** Pure: a rect of this width x height (attribute strings) covers >= 80% of each side of the viewBox. */
@@ -5699,12 +5701,12 @@
    * Pure: the same for a small ::before/::after icon, whose sheet may be drawn at a px size: { x, y, w, h, sheetW } in
    * drawn px (sheetW null = the sheet's own size), or null. Unit-tested (4.168, lmu.de's magnifier).
    */
-  function pseudoCrop(ps) {
+  function pseudoCrop(ps, maxW = PSEUDO_PIC_MAX_W) {
     if (!isSpritePosition(ps.backgroundPosition)) return null;
     for (const p of ['paddingLeft', 'paddingTop', 'borderLeftWidth', 'borderTopWidth']) if (parseFloat(ps[p]) > 0) return null;
     const w = parseFloat(ps.width);
     const h = parseFloat(ps.height);
-    if (!(w >= 6 && h >= 6 && w <= PSEUDO_PIC_MAX_W && h <= PSEUDO_PIC_MAX_W)) return null;
+    if (!(w >= 6 && h >= 6 && w <= maxW && h <= maxW)) return null;
     const m = /^([\d.]+)px( auto| [\d.]+px)?$/.exec(String(ps.backgroundSize).trim());
     const crop = spriteCrop(ps.backgroundPosition, m ? 'auto' : ps.backgroundSize, w, h);
     return crop && { ...crop, sheetW: m ? parseFloat(m[1]) : null };
@@ -5829,10 +5831,10 @@
    * arrows), or null. The first time it is only asked for: the element is read again when a copy is ready.
    */
   function pseudoPicture(doc, st, el, ps) {
-    const part = pseudoCrop(ps);
+    const maxW = /logo/i.test(`${el.id} ${el.getAttribute('class') || ''}`) ? PSEUDO_LOGO_MAX_W : PSEUDO_PIC_MAX_W;
+    const part = pseudoCrop(ps, maxW);
     // A part cut from inside a sheet looks the same with and without `repeat`.
     const url = bgLogoUrl(part ? { backgroundImage: ps.backgroundImage, backgroundRepeat: 'no-repeat' } : ps);
-    const maxW = /logo/i.test(`${el.id} ${el.getAttribute('class') || ''}`) ? PSEUDO_LOGO_MAX_W : PSEUDO_PIC_MAX_W;
     if (!url) return null;
     if (!part && (isSpritePosition(ps.backgroundPosition) || !smallDrawnWidth(ps.backgroundSize, 1, maxW))) return null;
     let abs;

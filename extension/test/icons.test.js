@@ -501,6 +501,9 @@ test('isLetterPlate: a box under light lettering is a plate (prosport.ro)', () =
   assert.strictEqual(A.isLetterPlate(box, [{ rect: { left: 5, top: 4, width: 240, height: 30 } }]), true);
   assert.strictEqual(A.isLetterPlate(box, [{ rect: { left: 5, top: 4, width: 60, height: 30 } }]), false);
   assert.strictEqual(A.isLetterPlate(box, []), false);
+  const disc = { left: 43, top: 34, width: 142, height: 142 }; // nivea.com's logo (4.171)
+  assert.strictEqual(A.isLetterPlate(disc, [{ rect: { left: 60, top: 91, width: 112, height: 28 } }], 0.1), true);
+  assert.strictEqual(A.isLetterPlate(disc, [{ rect: { left: 60, top: 91, width: 40, height: 28 } }], 0.1), false);
 });
 
 test('isIconBar: white menu lines on a middle-red bar (csid.ro); classifyIconPixels reports light parts', () => {
@@ -557,5 +560,6 @@ test('pseudoCrop: a small icon cut from a sheet by ::before (4.168, lmu.de)', ()
   assert.strictEqual(A.pseudoCrop({ ...ps, backgroundSize: 'contain' }), null);
   assert.strictEqual(A.pseudoCrop({ ...ps, backgroundPosition: '0px 0px' }), null); // not a sheet
   assert.strictEqual(A.pseudoCrop({ ...ps, width: '200px' }), null); // too big for an icon
+  assert.strictEqual(A.pseudoCrop({ ...ps, width: '200px' }, 640).w, 200); // a logo (4.171, glossier.com)
   assert.strictEqual(A.pseudoCrop({ ...ps, paddingLeft: '4px' }), null);
 });
