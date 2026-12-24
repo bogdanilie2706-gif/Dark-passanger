@@ -1,6 +1,6 @@
 // How long do our own functions take while a page opens and while it scrolls? (Firefox, a timed temp copy of the extension)
 // With --slow it also lists the frames over 100 ms and our calls inside them.
-// node func-times.mjs <url>... [--slow] [--ext dir] [--names a,b] [--visits 2]   times are inclusive (a function counts what it calls)
+// node func-times.mjs <url>... [--slow] [--ext dir] [--names a,b|all] [--top 9] [--visits 2]   times are inclusive (a function counts what it calls)
 import puppeteer from 'puppeteer-core';
 import path from 'node:path';
 import os from 'node:os';
@@ -12,11 +12,13 @@ const listSlow = process.argv.includes('--slow');
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i < 0 ? fallback : args.splice(i, 2)[1]; };
 const ext = path.resolve(opt('ext', '../extension'));
 const visits = Number(opt('visits', 1));
-const names = opt('names', 'flush,expandRoots,splitBatch,parkHidden,parkBoxes,applyToElements,watchImages,applyIconSlice,readImageBox,applyIconToImage,dimWhiteBoxImage,unblendImage,recolorIcon,checkCrossOriginIcon,applyBgLogos,drainRecords,routeRecords,pseudoIndexFor,colorRuleIndexFor,classIndexFor,stylesheetsPending,onOpened,watchHosts,observeAll,withOriginalLook,withoutTransitions,recolor,applyBaseline').split(',');
+const top = Number(opt('top', 9));
+let names = opt('names', 'flush,expandRoots,splitBatch,parkHidden,parkBoxes,applyToElements,watchImages,applyIconSlice,readImageBox,applyIconToImage,dimWhiteBoxImage,unblendImage,recolorIcon,checkCrossOriginIcon,applyBgLogos,drainRecords,routeRecords,pseudoIndexFor,colorRuleIndexFor,classIndexFor,stylesheetsPending,onOpened,watchHosts,observeAll,withOriginalLook,withoutTransitions,recolor,applyBaseline').split(',');
 const dir = await mkdtemp(path.join(os.tmpdir(), 'dp-func-'));
 await cp(ext, dir, { recursive: true, filter: (f) => !/node_modules|[\\/]test$/.test(f) });
 const file = path.join(dir, 'lib', 'apply.js');
 let src = await readFile(file, 'utf8');
+if (names[0] === 'all') names = [...src.matchAll(/\n {2}function (\w+)\(/g)].map((m) => m[1]);
 const missing = [];
 for (const n of names) {
   const re = new RegExp(`(\\n\\s*)function ${n}\\(`);
@@ -55,7 +57,7 @@ try {
           console.log(`  slow frame at ${at}, ${ms} ms, scrolled ${y}: ${log.filter(([t, d]) => t < at + ms && t + d > at).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([, d, n]) => `${n} ${d}`).join(', ') || 'none of ours'}`);
         }
         for (const part of ['opening', 'scroll']) {
-          const rows = Object.entries(got).filter(([k]) => k.startsWith(part)).sort((a, b) => b[1][1] - a[1][1]).slice(0, 9);
+          const rows = Object.entries(got).filter(([k]) => k.startsWith(part)).sort((a, b) => b[1][1] - a[1][1]).slice(0, top);
           console.log(`  ${part}: ${rows.map(([k, r]) => `${k.split(' ')[1]} ${Math.round(r[1])}/${r[0]} (max ${Math.round(r[2])})`).join(', ')}`);
         }
         await page.close();

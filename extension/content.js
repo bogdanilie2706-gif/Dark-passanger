@@ -233,7 +233,10 @@
       if (!themed) runBaseline();
       return;
     }
-    browser.runtime.sendMessage({ type: 'dp-build-mapping', rows }).then(async (res) => {
+    const asked = browser.runtime.sendMessage({ type: 'dp-build-mapping', rows });
+    // The background process computes now: prepare what the first pass needs meanwhile.
+    try { DPApply.warmSheets(document, Infinity); } catch (e) { /* the pass does it */ }
+    asked.then(async (res) => {
       if (!res || !res.mapping) {
         if (themeEnabled() && !DPApply.isObserving()) runBaseline();
         return;
@@ -449,6 +452,17 @@
     else window.addEventListener('load', later, { once: true });
   }
 
+  // Stylesheets are indexed for the theme passes as they arrive, when the browser has nothing better to do.
+  let warming = false;
+  function warmLater() {
+    if (warming || !themeEnabled() || typeof window.requestIdleCallback !== 'function') return;
+    warming = true;
+    window.requestIdleCallback((d) => {
+      warming = false;
+      try { if (themeEnabled() && DPApply.warmSheets(document, d.timeRemaining())) warmLater(); } catch (e) { /* the pass does it */ }
+    });
+  }
+  document.addEventListener('load', (e) => { if (e.target && e.target.localName === 'link') warmLater(); }, true);
   const failedSheets = new WeakSet();
   document.addEventListener('error', (e) => { if (e.target && e.target.localName === 'link') failedSheets.add(e.target); }, true);
   const sheetsPending = (inHead) => Array.from(document.querySelectorAll(inHead ? 'head link[rel~="stylesheet"]' : 'link[rel~="stylesheet"]'))
