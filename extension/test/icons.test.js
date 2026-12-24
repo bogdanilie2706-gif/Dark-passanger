@@ -434,3 +434,22 @@ test('visibleOutline: a light frame on a mid-blue ground stays lighter than it (
   assert.strictEqual(A2.visibleOutline(c(220, 220, 220), c(255, 255, 255), c(50, 50, 50), c(24, 24, 24)), null); // a separator
   assert.strictEqual(A2.visibleOutline(c(60, 60, 60), c(20, 20, 20), c(50, 50, 50), c(24, 24, 24)), null); // a faint light one
 });
+
+test('isIconBar: white arrow strokes on a black bar are icon strokes (leeds.ac.uk)', () => {
+  const { isIconBar } = require('../lib/apply.js');
+  const c = (r, g, b) => ({ r, g, b, a: 1 });
+  assert.strictEqual(isIconBar(8, 2.08, c(255, 251, 245), c(10, 0, 0)), true);
+  assert.strictEqual(isIconBar(300, 2, c(255, 251, 245), c(10, 0, 0)), false);
+  assert.strictEqual(isIconBar(8, 2, c(255, 251, 245), c(128, 128, 128)), false);
+});
+
+test('smallDrawnWidth: only pictures drawn small (nature.org menu arrows)', () => {
+  const { smallDrawnWidth } = require('../lib/apply.js');
+  assert.strictEqual(smallDrawnWidth('auto', 10), 10);
+  assert.strictEqual(smallDrawnWidth('auto', 300), null);
+  assert.strictEqual(smallDrawnWidth('12px', 300), 12);
+  assert.strictEqual(smallDrawnWidth('20px 16px', 300), 20);
+  assert.strictEqual(smallDrawnWidth('auto 24px', 300), 24);
+  assert.strictEqual(smallDrawnWidth('contain', 10), null);
+  assert.strictEqual(smallDrawnWidth('100% 100%', 10), null);
+});

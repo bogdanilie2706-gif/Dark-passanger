@@ -184,3 +184,13 @@ test('usePaintVars: colors an svg hands to its <use> in custom properties (thepi
   assert.deepStrictEqual(A.usePaintVars(el, cs), [['--primary', 'rgb(0, 0, 0)']]);
   assert.deepStrictEqual(A.usePaintVars({ ...el, querySelector: () => null }, cs), []);
 });
+
+test('isDarkSymbol: a drawing of a sprite file with dark paint of its own (savethechildren.org.uk)', () => {
+  const file = '<svg><symbol viewBox="0 0 24 24" fill="none" id="search"><path d="M0 0" fill="#303952" /></symbol>' +
+    '<symbol id="plain"><path d="M0 0"/></symbol><symbol id="cur"><path fill="currentColor" d="M0 0"/></symbol>' +
+    '<symbol id="two"><path fill="#000"/><path fill="#fff"/></symbol><symbol id="red"><path fill="#da291c"/></symbol>' +
+    '<symbol id="st"><path style="fill:#111;stroke:none"/></symbol></svg>';
+  assert.strictEqual(A.isDarkSymbol(file, 'search'), true);
+  assert.strictEqual(A.isDarkSymbol(file, 'st'), true);
+  for (const id of ['plain', 'cur', 'two', 'red', 'missing', 'a(b']) assert.strictEqual(A.isDarkSymbol(file, id), false, id);
+});

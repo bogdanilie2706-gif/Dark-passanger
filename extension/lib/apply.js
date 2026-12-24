@@ -21,7 +21,7 @@
   // element names the rules it needs in data-dp-id and has the colors inline, in custom properties.
   // One rule per element made every pass rewrite the sheet, and that restyles the whole page (notion.com:
   // ~400 ms per pass on a slow CPU, 4.111).
-  const PSEUDO_PROPS = ['background-color', 'background-image', 'color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color'];
+  const PSEUDO_PROPS = ['background-color', 'background-image', 'color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'background-size'];
   const pseudoToken = (pseudo, prop) => pseudo[2] + PSEUDO_PROPS.indexOf(prop); // '::before', 'color' -> 'b2'
   // NOT_ID: the weight of an id, so a page's own `.icon-x::before{color:... !important}` loses (lenovo.com, 4.140).
   const NOT_ID = '#dark-passenger-none';
@@ -71,6 +71,8 @@
         photoRun: false,
         bgPics: new WeakSet(), // elements read with a url() background (for applyBgLogos)
         bgQueue: [], // the new ones of these, for queueBgLogos
+        sprites: new Map(), // address of an external <use> picture -> { els } while it loads, then { dark } (darkSpriteUse)
+        pseudoPics: new Map(), // picture of a ::before/::after -> { els } while it loads, then { copy } (pseudoPicture)
         origBg: new WeakMap(), // element -> original opaque background luminance, or null
         origBgCss: new WeakMap(), // element -> original computed background-color (4.19 highlights)
         seeThrough: false, // a frame inside a page we themed: a canvas the site left see-through stays so (4.125)
@@ -1409,6 +1411,7 @@
             }
             if (!from.stroke) addText('stroke', cs.stroke);
             for (const [name, css] of usePaintVars(el, cs)) addText(name, css);
+            if (el.localName === 'use' && cs.filter === 'none' && bgEff && Color.rgbToOklch(bgEff).l < 0.5 && darkSpriteUse(doc, st, el)) writes.push(['filter', SPRITE_LIGHT]);
           }
           // Darkening blend modes make light-on-dark content vanish (stripe's "Global GDP" eyebrow and
           // hairlines use multiply): use their lightening counterparts (4.46).
@@ -1497,6 +1500,12 @@
                 return c ? mapCached('bg', css, c, null).css : css;
               });
               if (mapped !== pimg) decls.push(['background-image', mapped]);
+            } else if (pimg && pimg.startsWith('url(') && pctx && Color.rgbToOklch(pctx).l < 0.5) {
+              const copy = pseudoPicture(doc, st, el, ps);
+              if (copy) {
+                decls.push(['background-image', Color.cssUrl(copy.url)]);
+                if (/^auto( auto)?$/.test(String(ps.backgroundSize).trim())) decls.push(['background-size', copy.nw + 'px ' + copy.nh + 'px']);
+              }
             }
             const pcolCss = ps.color === cs.color ? colorCss : ps.color;
             const pcol = Color.parse(pcolCss);
@@ -1602,7 +1611,7 @@
       const pseudoIds = new Map(); // element -> its data-dp-id
       for (const [el, pseudo, decls] of pseudoJobs) {
         // Every value is validated before it becomes CSS text; a bad one drops the pseudo's colors (6.9).
-        if (!decls.length || !decls.every(([p, v]) => (p === 'background-image' ? Color.safeCssValue(v) : Color.safeCssColor(v)) !== null)) continue;
+        if (!decls.length || !decls.every(([p, v]) => (p === 'background-image' || p === 'background-size' ? Color.safeCssValue(v) : Color.safeCssColor(v)) !== null)) continue;
         let w = jobOf.get(el);
         if (!w) { w = []; jobs.push([el, w, false]); jobOf.set(el, w); }
         for (const [p, v] of decls) {
@@ -3271,11 +3280,16 @@
     return false;
   }
 
-  /** Pure: a short thin dark bar (w x h px) on a light surface: a stroke of an icon such as a menu button (4.92). */
+  /**
+   * Pure: a short thin bar (w x h px), dark on a light surface or light on a dark one (leeds.ac.uk's white menu
+   * arrows): a stroke of an icon such as a menu button (4.92).
+   */
   function isIconBar(w, h, color, under) {
     if (!(w > 0 && h > 0) || Math.min(w, h) > 4 || Math.max(w, h) > 48 || Math.max(w, h) < 8) return false;
     if (!color || color.a < 0.5 || !under) return false;
-    return Color.rgbToOklch(color).l < 0.45 && Color.rgbToOklch(under).l > 0.8;
+    const l = Color.rgbToOklch(color).l;
+    const lu = Color.rgbToOklch(under).l;
+    return (l < 0.45 && lu > 0.8) || (l > 0.8 && lu < 0.45);
   }
 
   /** Pure: a small box (w x h px) cut to a picture by `mask-image`: its background is the ink of an icon (4.139). */
@@ -5157,6 +5171,110 @@
       try { if (doc.documentElement.hasAttribute('data-dp-applied')) applyBgLogos(doc, win, list); } catch (e) { /* ignore */ }
     }, 50);
   }
+  // ---- icons drawn with <use> from another file, with their own dark paint (savethechildren.org.uk's search icon) ----
+  // Colors set inside the file can't be reached by our styles: a flat dark drawing gets a filter that makes it light.
+  const SPRITE_LIGHT = 'brightness(0) invert(0.88)';
+  const SPRITES_MAX = 40; // different pictures per page
+  const SPRITE_FILE_MAX_BYTES = 300 * 1024;
+  const spriteFiles = new Map(); // address -> Promise of the text or null
+  /** Pure: whether the drawing `id` of this SVG file sets paint of its own and all of it is dark and gray-ish. Unit-tested. */
+  function isDarkSymbol(text, id) {
+    const esc = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = new RegExp('<(symbol|g|svg|path)\\b[^>]*\\sid=["\']' + esc + '["\'][^>]*>').exec(text);
+    if (!m) return false;
+    const end = m[1] === 'path' || m[0].endsWith('/>') ? m.index + m[0].length : text.indexOf('</' + m[1] + '>', m.index);
+    if (end < 0) return false;
+    const part = text.slice(m.index, end);
+    if (/<(style|image|linearGradient|radialGradient|pattern|mask|filter)\b|url\(/i.test(part)) return false;
+    let own = 0;
+    for (const p of part.matchAll(/[\s;"'](?:fill|stroke)\s*[=:]\s*["']?\s*([^"';>]+)/g)) {
+      const v = p[1].trim();
+      if (/^(none|transparent|inherit|currentcolor)$/i.test(v)) continue;
+      const c = Color.parse(/^black$/i.test(v) ? '#000' : v);
+      if (!c) return false;
+      const o = Color.rgbToOklch(c);
+      if (o.l > 0.45 || o.c > 0.1) return false;
+      own++;
+    }
+    return own > 0;
+  }
+  /** Whether this <use> shows a dark drawing of another file. Asked for once; the element is read again when it is. */
+  function darkSpriteUse(doc, st, el) {
+    const href = el.getAttribute('href') || el.getAttribute('xlink:href') || '';
+    const at = href.indexOf('#');
+    if (at < 1 || at === href.length - 1) return false; // drawn from this page, or a whole file
+    const known = st.sprites.get(href);
+    if (known) {
+      if (known.els) known.els.add(el);
+      return known.dark;
+    }
+    if (st.sprites.size >= SPRITES_MAX || typeof fetch !== 'function') return false;
+    let file;
+    try {
+      file = new URL(href.slice(0, at), doc.baseURI);
+      if (!/^https?:$/.test(file.protocol) || file.origin !== new URL(doc.baseURI).origin) return false;
+    } catch (e) { return false; }
+    const entry = { els: new Set([el]), dark: false };
+    st.sprites.set(href, entry);
+    if (!spriteFiles.has(file.href)) {
+      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      spriteFiles.set(file.href, fetch(file.href, { cache: 'force-cache', signal: ctl ? ctl.signal : undefined })
+        .then((res) => readLimited(res, ctl, SPRITE_FILE_MAX_BYTES, /svg/)).then((b) => b && b.text()).catch(() => null));
+    }
+    spriteFiles.get(file.href).then((text) => {
+      entry.dark = !!text && isDarkSymbol(text, href.slice(at + 1));
+      const els = Array.from(entry.els).filter((e) => e.isConnected);
+      entry.els = null;
+      if (entry.dark) readAgain(doc, els);
+    });
+    return false;
+  }
+  /** Theme these elements again with the next batch. */
+  function readAgain(doc, els) {
+    const a = active;
+    if (!a || a.doc !== doc || !els.length) return;
+    a.carry.push(...els);
+    scheduleFlush();
+  }
+  const PSEUDO_PICS_MAX = 60; // different pictures per page
+  const PSEUDO_PIC_MAX_W = 48;
+  /** Pure: the px width a small picture is drawn at by this background-size (auto: its own), or null. Unit-tested. */
+  function smallDrawnWidth(size, natW) {
+    const m = /^(auto|[\d.]+px)( auto| [\d.]+px)?$/.exec(String(size).trim());
+    if (!m) return null;
+    const w = m[1] === 'auto' ? (m[2] && m[2] !== ' auto' ? parseFloat(m[2]) : natW) : parseFloat(m[1]);
+    return w > 0 && w <= PSEUDO_PIC_MAX_W ? w : null;
+  }
+  /**
+   * The light copy ({ url, nw, nh }) of a small dark picture drawn by a ::before/::after (nature.org's black menu
+   * arrows), or null. The first time it is only asked for: the element is read again when a copy is ready.
+   */
+  function pseudoPicture(doc, st, el, ps) {
+    const url = bgLogoUrl(ps);
+    if (!url || isSpritePosition(ps.backgroundPosition) || !smallDrawnWidth(ps.backgroundSize, 1)) return null;
+    let abs;
+    try { abs = new URL(url, doc.baseURI).href; } catch (e) { return null; }
+    if (!/^https?:/i.test(abs)) return null;
+    const size = ps.backgroundSize;
+    const key = size + ' ' + abs;
+    const known = st.pseudoPics.get(key);
+    if (known) {
+      if (known.els) known.els.add(el);
+      return known.copy || null;
+    }
+    if (st.pseudoPics.size >= PSEUDO_PICS_MAX) return null;
+    const entry = { els: new Set([el]), copy: null };
+    st.pseudoPics.set(key, entry);
+    loadReadable(doc, abs).then((src) => {
+      const w = src && smallDrawnWidth(size, src.naturalWidth || src.width);
+      entry.copy = w ? recoloredBg(doc, src, null, w) : null;
+    }).catch(() => {}).then(() => {
+      const els = Array.from(entry.els).filter((e) => e.isConnected);
+      entry.els = null;
+      if (entry.copy) readAgain(doc, els);
+    });
+    return null;
+  }
   function isIconBox(el) {
     if ((el.textContent || '').trim() && !el.querySelector('*')) return false; // text of its own; hidden labels sit in a child
     const r = el.getBoundingClientRect();
@@ -5259,7 +5377,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, isDarkSymbol, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
