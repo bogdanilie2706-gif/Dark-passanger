@@ -35,3 +35,15 @@ test('outlineRole: thick outlines are a fill, thin ones a border, none is skippe
   assert.strictEqual(A.outlineRole('none', '3px'), null);
   assert.strictEqual(A.outlineRole('auto', '0px'), null);
 });
+
+test('a button made lighter than it was stops where its white label can still be read (verywellhealth.com)', () => {
+  const { holdForLabel } = require('../lib/apply.js');
+  const teal = { r: 29, g: 115, b: 139, a: 1 };
+  const lifted = { r: 60, g: 141, b: 165, a: 1 };
+  const out = holdForLabel(teal, lifted, white);
+  assert.ok(Color.contrast(out, white) >= 4.5, `contrast ${Color.contrast(out, white)}`);
+  assert.ok(Color.rgbToOklch(out).l >= Color.rgbToOklch(teal).l - 0.005, 'not darker than it was');
+  assert.strictEqual(holdForLabel(teal, lifted, { r: 20, g: 20, b: 20, a: 1 }), lifted); // dark label
+  const orange = { r: 251, g: 159, b: 0, a: 1 }; // too light for white already on the light page
+  assert.strictEqual(holdForLabel(orange, lifted, white), lifted);
+});
