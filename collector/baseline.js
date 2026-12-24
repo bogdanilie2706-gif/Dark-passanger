@@ -218,7 +218,8 @@ async function run(items, extDir, shotName, done) {
       });
       await new Promise((r) => pdfServer.listen(0, '127.0.0.1', r));
       const base = `http://127.0.0.1:${pdfServer.address().port}/`;
-      const browser = await launch({ 'extensions.webextensions.uuids': JSON.stringify({ [viewer.EXT_ID]: viewer.EXT_UUID }) }, { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' });
+      const start = () => launch({ 'extensions.webextensions.uuids': JSON.stringify({ [viewer.EXT_ID]: viewer.EXT_UUID }) }, { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' });
+      let browser = await start();
       try {
         await browser.installExtension(copy);
         for (const it of pdfs) {
@@ -238,6 +239,11 @@ async function run(items, extDir, shotName, done) {
           let data = null;
           for (let t = 1; !data; t++) {
             try { data = await shot(); } catch (e) { console.log(`  ${it.id}: try ${t}: ${e.message}`); if (t === 2) break; }
+            if (!data) { // short of memory, a browser stops opening the viewer for good: go on in a fresh one
+              await viewer.bounded(browser.close(), 10000).catch(() => {});
+              browser = await start();
+              await browser.installExtension(copy);
+            }
           }
           if (!data) { failures.push(it.id); continue; }
           const png = path.join(ITEMS, it.id, shotName);
