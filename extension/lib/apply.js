@@ -1407,7 +1407,12 @@
               if (how === 'paper') {
                 const m = mapCached('bg', cs.fill, Color.parse(cs.fill), null);
                 if (!m.same) writes.push(['fill', m.css]);
-              } else if (!how) addText('fill', cs.fill);
+              } else if (!how) {
+                const c = Color.parse(cs.fill);
+                const under = c && c.a >= 0.99 && Color.rgbToOklch(c).c >= TONE_MIN_C && bgEff ? originalParentBg(st, win, el) : null;
+                if (under && isToneOnTone(c, under)) writes.push(['fill', Color.toCss(shiftLike(bgEff, under, c))]);
+                else addText('fill', cs.fill);
+              }
             }
             if (!from.stroke) addText('stroke', cs.stroke);
             for (const [name, css] of usePaintVars(el, cs)) addText(name, css);
@@ -3147,6 +3152,18 @@
     return stops.every((c) => c && c.a > 0.5 && Color.contrast(c, own) <= GRADIENT_SAME_CONTRAST);
   }
 
+  const TONE_MIN_C = 0.08;
+  /**
+   * Pure: a shape in nearly the color of the colored surface it lies on (the glow on todoist.com's red button) is part
+   * of that surface, not ink: as text it became a pale patch over the label. Unit-tested.
+   */
+  function isToneOnTone(c, under) {
+    const a = Color.rgbToOklch(c), b = Color.rgbToOklch(under);
+    if (a.c < TONE_MIN_C || b.c < TONE_MIN_C || Color.contrast(c, under) > 1.5) return false;
+    const dh = Math.abs(a.h - b.h) % 360;
+    return Math.min(dh, 360 - dh) <= 20;
+  }
+
   /** Pure: `out` (the mapped anchor) moved by 30% of the light-theme OKLCH L step from `anchor` to `c`. */
   function shiftLike(out, anchor, c) {
     const o = Color.rgbToOklch(out);
@@ -3804,9 +3821,9 @@
     return ink > 0 && clear > 0;
   }
 
-  /** Pure: a background-size this thin (any px side <= 3) paints a line (gradient underline), not a surface. */
+  /** Pure: a background-size this thin (any px side <= 4) paints a line (gradient underline), not a surface. */
   function isLineSize(size) {
-    return String(size || '').split(',').some((layer) => (layer.match(/[\d.]+px/g) || []).some((v) => parseFloat(v) <= 3));
+    return String(size || '').split(',').some((layer) => (layer.match(/[\d.]+px/g) || []).some((v) => parseFloat(v) <= 4));
   }
 
   // Original (unthemed) opaque background behind el's parent. Elements read in pass 1 record their
@@ -5384,7 +5401,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

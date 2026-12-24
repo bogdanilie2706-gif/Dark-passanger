@@ -194,3 +194,13 @@ test('isDarkSymbol: a drawing of a sprite file with dark paint of its own (savet
   assert.strictEqual(A.isDarkSymbol(file, 'st'), true);
   for (const id of ['plain', 'cur', 'two', 'red', 'missing', 'a(b']) assert.strictEqual(A.isDarkSymbol(file, id), false, id);
 });
+
+test('isToneOnTone: a glow in the color of its button is not ink (todoist.com)', () => {
+  const c = (r, g, b) => ({ r, g, b, a: 1 });
+  const red = c(220, 65, 48);
+  assert.strictEqual(A.isToneOnTone(red, red), true);
+  assert.strictEqual(A.isToneOnTone(c(238, 100, 73), red), true);
+  assert.strictEqual(A.isToneOnTone(c(255, 255, 255), red), false);
+  assert.strictEqual(A.isToneOnTone(c(120, 20, 10), red), false);
+  assert.strictEqual(A.isToneOnTone(c(120, 120, 120), c(125, 125, 125)), false);
+});

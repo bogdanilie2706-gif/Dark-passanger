@@ -102,3 +102,8 @@ test('isTextClip: only a background cut to the text in every layer paints letter
   assert.strictEqual(A.isTextClip('text, text'), true);
   for (const no of ['border-box', 'text, padding-box', '', undefined]) assert.strictEqual(A.isTextClip(no), false);
 });
+
+test('isLineSize: a 4px progress strip is a line, not the card behind the text (todoist.com)', () => {
+  assert.strictEqual(isLineSize('4px 0%'), true);
+  assert.strictEqual(isLineSize('8px 8px'), false);
+});
