@@ -143,7 +143,7 @@
       "id": "pdf-own08",
       "type": "pdf",
       "page": 1,
-      "approved": "2026-12-15"
+      "approved": "2026-12-24"
     },
     {
       "id": "vuejs.org_guide-introduction.html",
@@ -276,6 +276,54 @@
       "type": "pdf",
       "page": 6,
       "approved": "2026-12-22"
+    },
+    {
+      "id": "inkscape.org",
+      "type": "page",
+      "url": "https://inkscape.org/",
+      "approved": "2026-12-24"
+    },
+    {
+      "id": "stripe.com",
+      "type": "page",
+      "url": "https://stripe.com/",
+      "approved": "2026-12-24"
+    },
+    {
+      "id": "www.airbnb.com",
+      "type": "page",
+      "url": "https://www.airbnb.com/",
+      "approved": "2026-12-24"
+    },
+    {
+      "id": "www.airbnb.com_rooms-1046214949587965882",
+      "type": "page",
+      "url": "https://www.airbnb.com/rooms/1046214949587965882",
+      "approved": "2026-12-24"
+    },
+    {
+      "id": "www.coursera.org",
+      "type": "page",
+      "url": "https://www.coursera.org/",
+      "approved": "2026-12-24"
+    },
+    {
+      "id": "www.eib.org_en-index",
+      "type": "page",
+      "url": "https://www.eib.org/en/index",
+      "approved": "2026-12-24"
+    },
+    {
+      "id": "www.manchester.ac.uk",
+      "type": "page",
+      "url": "https://www.manchester.ac.uk/",
+      "approved": "2026-12-24"
+    },
+    {
+      "id": "www.smithsonianmag.com",
+      "type": "page",
+      "url": "https://www.smithsonianmag.com/",
+      "approved": "2026-12-24"
     }
   ]
 }

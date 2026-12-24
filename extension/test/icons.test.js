@@ -449,6 +449,7 @@ test('smallDrawnWidth: only pictures drawn small (nature.org menu arrows)', () =
   const { smallDrawnWidth } = require('../lib/apply.js');
   assert.strictEqual(smallDrawnWidth('auto', 10), 10);
   assert.strictEqual(smallDrawnWidth('auto', 300), null);
+  assert.strictEqual(smallDrawnWidth('auto', 600, 640), 600); // a logo (4.155)
   assert.strictEqual(smallDrawnWidth('12px', 300), 12);
   assert.strictEqual(smallDrawnWidth('20px 16px', 300), 20);
   assert.strictEqual(smallDrawnWidth('auto 24px', 300), 24);
@@ -537,4 +538,14 @@ test('textShowsOn: white text on a white ground means a picture lies between (ei
   assert.equal(A.textShowsOn(white, white), false);
   assert.equal(A.textShowsOn({ r: 64, g: 64, b: 64, a: 1 }, white), true);
   assert.equal(A.textShowsOn(null, white), false);
+});
+
+test('recolorIconPixels: dull navy lettering is lifted, a strong brand blue is not (4.157)', () => {
+  const A = require('../lib/apply.js');
+  const C = require('../lib/color.js');
+  const d = A.recolorIconPixels(new Uint8ClampedArray([28, 74, 106, 255, 0, 51, 153, 255]));
+  const bar = { r: 30, g: 33, b: 38, a: 1 };
+  assert.ok(C.contrast({ r: d[0], g: d[1], b: d[2], a: 1 }, bar) >= 4);
+  assert.ok(d[2] > d[1] && d[1] > d[0]); // still blue
+  assert.deepStrictEqual(Array.from(d.slice(4)), [0, 51, 153, 255]);
 });

@@ -4583,6 +4583,10 @@
 
   const RECOLOR_NEUTRAL = 40; // max - min channel spread of a "neutral" pixel
   const RECOLOR_DARK_L = 0.35; // very dark colored pixels (mailchimp's #0D0031 navy text) read as black
+  // Dull dark colors a little lighter than that (the navy MOUNT ORANGE of the Moodle demo logo) have less than 1.8:1 on our
+  // dark grounds: they are lifted the same way. Strong ones (a flag's blue) are a brand color and stay (4.157).
+  const RECOLOR_DULL_L = 0.42;
+  const RECOLOR_DULL_SPREAD = 90;
   function recolorIconPixels(data, opts) {
     const cache = new Map();
     const clearWhite = !!(opts && opts.clearWhite);
@@ -4607,7 +4611,8 @@
       let out = cache.get(key);
       if (out === undefined) {
         const o = Color.rgbToOklch({ r, g, b, a: 1 });
-        out = o.l < RECOLOR_DARK_L ? Color.oklchToRgb({ l: 1 - o.l, c: o.c, h: o.h }) : null;
+        const dull = Math.max(r, g, b) - Math.min(r, g, b) <= RECOLOR_DULL_SPREAD;
+        out = o.l < (dull ? RECOLOR_DULL_L : RECOLOR_DARK_L) ? Color.oklchToRgb({ l: 1 - o.l, c: o.c, h: o.h }) : null;
         cache.set(key, out);
       }
       if (!out) continue;
@@ -5042,7 +5047,7 @@
    * A light copy of a dark picture (or of its part `crop`), drawn `shownW` px wide on the page:
    * { url, nw, nh }, or null when it is not a dark glyph or wordmark, or can't be read.
    */
-  function recoloredBg(doc, src, crop, shownW) {
+  function recoloredBg(doc, src, crop, shownW, maxW = 400) {
     const NW = src.naturalWidth || src.width;
     const NH = src.naturalHeight || src.height;
     if (!NW || !NH) return null;
@@ -5053,8 +5058,9 @@
     const nh = crop ? Math.min(crop.h, NH - sy) : NH;
     if (!(nw > 0 && nh > 0)) return null;
     const drawn = typeof shownW === 'function' ? shownW(nw, nh) : shownW;
-    if (drawn > 400) return null;
-    const scale = sampleScale(nw, nh);
+    if (drawn > maxW) return null;
+    // A wide wordmark needs a finer sample than an icon: at 98x16 zf.ro's black lion was 29.8% of the ink, in full 32%.
+    const scale = drawn > 400 ? Math.min(1, 300 / nw) : sampleScale(nw, nh);
     const w = Math.max(1, Math.round(nw * scale));
     const h = Math.max(1, Math.round(nh * scale));
     try {
@@ -5606,12 +5612,13 @@
   }
   const PSEUDO_PICS_MAX = 60; // different pictures per page
   const PSEUDO_PIC_MAX_W = 48;
+  const PSEUDO_LOGO_MAX_W = 640; // of an element named logo (zf.ro's wordmark, 4.155)
   /** Pure: the px width a small picture is drawn at by this background-size (auto: its own), or null. Unit-tested. */
-  function smallDrawnWidth(size, natW) {
+  function smallDrawnWidth(size, natW, maxW = PSEUDO_PIC_MAX_W) {
     const m = /^(auto|[\d.]+px)( auto| [\d.]+px)?$/.exec(String(size).trim());
     if (!m) return null;
     const w = m[1] === 'auto' ? (m[2] && m[2] !== ' auto' ? parseFloat(m[2]) : natW) : parseFloat(m[1]);
-    return w > 0 && w <= PSEUDO_PIC_MAX_W ? w : null;
+    return w > 0 && w <= maxW ? w : null;
   }
   /**
    * The light copy ({ url, nw, nh }) of a small dark picture drawn by a ::before/::after (nature.org's black menu
@@ -5619,12 +5626,13 @@
    */
   function pseudoPicture(doc, st, el, ps) {
     const url = bgLogoUrl(ps);
-    if (!url || isSpritePosition(ps.backgroundPosition) || !smallDrawnWidth(ps.backgroundSize, 1)) return null;
+    const maxW = /logo/i.test(`${el.id} ${el.getAttribute('class') || ''}`) ? PSEUDO_LOGO_MAX_W : PSEUDO_PIC_MAX_W;
+    if (!url || isSpritePosition(ps.backgroundPosition) || !smallDrawnWidth(ps.backgroundSize, 1, maxW)) return null;
     let abs;
     try { abs = new URL(url, doc.baseURI).href; } catch (e) { return null; }
     if (!/^https?:/i.test(abs)) return null;
     const size = ps.backgroundSize;
-    const key = size + ' ' + abs;
+    const key = maxW + ' ' + size + ' ' + abs;
     const known = st.pseudoPics.get(key);
     if (known) {
       if (known.els) known.els.add(el);
@@ -5634,8 +5642,8 @@
     const entry = { els: new Set([el]), copy: null };
     st.pseudoPics.set(key, entry);
     loadReadable(doc, abs).then((src) => {
-      const w = src && smallDrawnWidth(size, src.naturalWidth || src.width);
-      entry.copy = w ? recoloredBg(doc, src, null, w) : null;
+      const w = src && smallDrawnWidth(size, src.naturalWidth || src.width, maxW);
+      entry.copy = w ? recoloredBg(doc, src, null, w, maxW) : null;
     }).catch(() => {}).then(() => {
       const els = Array.from(entry.els).filter((e) => e.isConnected);
       entry.els = null;
