@@ -82,6 +82,21 @@
     getComputedStyle(document.documentElement).backgroundColor; // our values in, transitions still off
     dropHold();
     rememberPageBg();
+    guardSettled();
+  }
+
+  // A page may strip every attribute from <html> and <body> and build its content again (React 19 when the server's
+  // HTML doesn't match: sephora.ro). Without our mark the blanket came back over the whole page and stayed.
+  let settledGuard = null;
+  function guardSettled() {
+    if (settledGuard) return;
+    settledGuard = new MutationObserver(() => {
+      const html = document.documentElement;
+      if (!html || html.hasAttribute(SETTLED_ATTR) || !themeEnabled()) return;
+      html.setAttribute(SETTLED_ATTR, '');
+      DPApply.rereadPage(document);
+    });
+    settledGuard.observe(document.documentElement, { attributes: true, attributeFilter: [SETTLED_ATTR] });
   }
 
   // Safety net for a page that never goes idle (a stylesheet that never loads): drop the blanket
