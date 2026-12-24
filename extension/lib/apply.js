@@ -722,14 +722,14 @@
     const samples = chains.map((chain) => {
       for (const cur of chain) {
         const lum = st.origBg.get(cur);
-        if (lum !== null && lum !== undefined) return lum;
+        if (lum !== null && lum !== undefined && !(cur === chain[0] && Detect.isDimmer(cur, win))) return lum;
       }
       return st.origCanvas;
     });
     const look = Detect.luminanceFromSamples(samples);
     if (!look.dark) return look;
     // Dark first screen: check the rest of the page too (light sections below a dark hero).
-    const lumOf = (el) => (st.origBg.has(el) ? st.origBg.get(el) : Detect.opaqueLum(win.getComputedStyle(el).backgroundColor));
+    const lumOf = (el) => (Detect.isDimmer(el, win) ? null : st.origBg.has(el) ? st.origBg.get(el) : Detect.opaqueLum(win.getComputedStyle(el).backgroundColor));
     // Outside every box the canvas shows: html's bg, else body's (it propagates), else the canvas.
     let fallback = lumOf(html);
     if ((fallback === null || fallback === undefined) && doc.body) fallback = lumOf(doc.body);

@@ -110,3 +110,11 @@ test('combineLook: a dark first screen with light sections below is not dark', (
   assert.strictEqual(D.combineLook(look, { lightShare: 0.05, luminance: 0.06 }).dark, true);
   assert.strictEqual(D.combineLook({ dark: false, luminance: 0.9 }, { lightShare: 0 }).dark, false);
 });
+
+test('isDimmer: an empty see-through box is not the ground of the page (consent frames)', () => {
+  const D = require('../lib/detect.js');
+  const win = { getComputedStyle: (e) => ({ opacity: e.o }) };
+  assert.strictEqual(D.isDimmer({ childElementCount: 0, textContent: '', o: '0.65' }, win), true);
+  assert.strictEqual(D.isDimmer({ childElementCount: 0, textContent: '', o: '1' }, win), false);
+  assert.strictEqual(D.isDimmer({ childElementCount: 3, textContent: '', o: '0.65' }, win), false);
+});

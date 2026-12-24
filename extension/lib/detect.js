@@ -144,11 +144,20 @@
     return c && c.a > 0.5 ? relativeLuminance([c.r, c.g, c.b]) : null;
   }
 
+  /**
+   * An empty box made see-through by its opacity: the dimmer behind a dialog, not the ground of the page
+   * (Sourcepoint's consent frame on baeldung.com: black at 0.65 around a white dialog).
+   */
+  function isDimmer(el, win) {
+    if (el.childElementCount || (el.textContent || '').trim()) return false;
+    return parseFloat(win.getComputedStyle(el).opacity) < 0.9;
+  }
+
   function backgroundLum(el, doc, win) {
     let cur = el;
     while (cur && cur.nodeType === 1) {
       const c = parseRgb(win.getComputedStyle(cur).backgroundColor);
-      if (c && c.a > 0.5) return relativeLuminance([c.r, c.g, c.b]);
+      if (c && c.a > 0.5 && !(cur === el && isDimmer(cur, win))) return relativeLuminance([c.r, c.g, c.b]);
       cur = cur.parentElement;
     }
     const html = doc.documentElement;
@@ -260,7 +269,7 @@
     const look = luminanceFromSamples(samples);
     if (!look.dark) return look;
     // Outside every box the canvas shows: html's bg, else body's (it propagates), else the canvas.
-    const lumOf = (el) => opaqueLum(win.getComputedStyle(el).backgroundColor);
+    const lumOf = (el) => (isDimmer(el, win) ? null : opaqueLum(win.getComputedStyle(el).backgroundColor));
     const html = doc.documentElement;
     let fallback = html ? lumOf(html) : null;
     if (fallback === null && doc.body) fallback = lumOf(doc.body);
@@ -310,6 +319,7 @@
     decide,
     prefersDarkNow,
     opaqueLum,
+    isDimmer,
     canvasLum,
   };
 
