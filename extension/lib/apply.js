@@ -908,11 +908,19 @@
       if (win.top && win.top !== win) { vw = Math.max(vw, win.top.innerWidth || 0); vh = Math.max(vh, win.top.innerHeight || 0); }
     } catch (e) { /* cross-origin frame: keep its own size */ }
     // A small labeled accent button keeps more of its own color than the shared mapping (4.36).
+    const heldFor = new Map(); // colors -> the held color, '' when nothing is held
     const liftIfButton = (el, light, lightCss, m, labelCss, around) => {
       if (!vw || !vh) return m;
-      const lighter = Color.parse(m.css);
-      const held = lighter && labelCss ? holdForLabel(light, lighter, Color.parse(labelCss)) : lighter;
-      if (held !== lighter && isSmallLabeled(el, vw, vh)) return { same: false, css: Color.toCss(held) };
+      if (labelCss) { // the same few colors on every element: remembered (4.159)
+        const key = lightCss + '|' + m.css + '|' + labelCss;
+        let held = heldFor.get(key);
+        if (held === undefined) {
+          const lighter = Color.parse(m.css);
+          const h = lighter ? holdForLabel(light, lighter, Color.parse(labelCss)) : lighter;
+          heldFor.set(key, (held = h === lighter ? '' : Color.toCss(h)));
+        }
+        if (held && isSmallLabeled(el, vw, vh)) return { same: false, css: held };
+      }
       if (Color.rgbToOklch(light).c < BTN_MIN_C) {
         // A strong black or white button that would melt into the page now (4.113, sanity.io).
         if (!around || light.a < 1 || !(isButtonEl(el) || (el.parentElement && isButtonEl(el.parentElement)))) return m;
@@ -1694,7 +1702,10 @@
       // then give the page its transitions back.
       for (const el of held) win.getComputedStyle(el, '::before').color;
       for (const el of frozen) win.getComputedStyle(el).backgroundColor;
-      const movedLabels = st.keptLabels.size ? readKeptLabels(win, st) : null; // same style flush
+      // Kept labels and light logos are read again with the new values. With nothing frozen there was no style flush so
+      // far, and asking for one here cost duolingo.com 170 ms: they wait for the flush of the next frame, before it is drawn (4.159).
+      const flushed = frozen.length || held.length || typeof win.requestAnimationFrame !== 'function';
+      const movedLabels = flushed && st.keptLabels.size ? readKeptLabels(win, st) : null; // same style flush
       for (const el of held) el.removeAttribute('data-dp-hold');
       if (frozen.length) {
         for (const el of frozen) {
@@ -1711,7 +1722,8 @@
       for (const [el] of jobs) st.after.set(el, el.getAttribute('style'));
       for (const el of keeps) el.setAttribute(KEEP_ATTR, '');
       if (movedLabels) holdKeptLabels(st, movedLabels);
-      if (st.lightLogos.size) freeDarkBarLogos(win, st);
+      if (flushed && st.lightLogos.size) freeDarkBarLogos(win, st);
+      else if (!flushed && (st.keptLabels.size || st.lightLogos.size)) lookNextFrame(doc, win, st);
       try { applyMaps(doc); } catch (e) { /* ignore */ }
       queueBgLogos(doc, win);
       queueStateRules(doc, win, map);
@@ -1738,6 +1750,19 @@
     const moved = Array.from(st.keptLabels).filter(([el, css]) => el.isConnected && win.getComputedStyle(el).color !== css);
     st.keptLabels.clear();
     return moved;
+  }
+
+  function lookNextFrame(doc, win, st) {
+    if (st.lookQueued) return;
+    st.lookQueued = true;
+    win.requestAnimationFrame(() => {
+      st.lookQueued = false;
+      if (states.get(doc) !== st || !doc.documentElement.hasAttribute('data-dp-applied')) return; // the theme is gone
+      withPaused(() => {
+        if (st.keptLabels.size) holdKeptLabels(st, readKeptLabels(win, st));
+        if (st.lightLogos.size) freeDarkBarLogos(win, st);
+      });
+    });
   }
 
   function holdKeptLabels(st, moved) {
