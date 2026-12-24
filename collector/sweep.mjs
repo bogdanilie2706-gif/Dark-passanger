@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { findFirefox, FIREFOX_SCHEME_PREF } from './browsers.js';
+import { freemem } from 'os';
 import { challengeReason } from './challenge.js';
 import { hostDir } from './render.js';
 
@@ -18,7 +19,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SITES_FILE = path.join(__dirname, '..', 'eval', 'sweep-sites.json');
 const USER_AGENT = 'Mozilla/5.0 (compatible; sweep-check)';
-const AT_ONCE = 3;
+const AT_ONCE = 3; // 2 when memory is short; one less after each time limit or failed start
 const SITE_LIMIT_MS = 120000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -205,7 +206,7 @@ async function sweepSite(url, { sites, again, outRoot }) {
   const started = Date.now();
   const first = await runNode([__filename, '--probe', url, light], SITE_LIMIT_MS);
   if (launchFailed(first.output)) return { retry: true, line: `${host}: skipped: Firefox did not start` };
-  if (first.timedOut) return skip('time limit');
+  if (first.timedOut) return { retry: true, line: `${host}: skipped: time limit` };
   const found = /^PROBE (.*)$/m.exec(first.output);
   if (!found) return skip(`light visit failed (${first.output.trim().split('\n')[0].slice(0, 80)})`);
   const seen = JSON.parse(found[1]);
@@ -224,7 +225,8 @@ async function sweepSite(url, { sites, again, outRoot }) {
   writeFileSync(path.join(dir, 'text-contrast.txt'), run.output);
   if (launchFailed(run.output)) return { retry: true, line: `${host}: skipped: Firefox did not start` };
   const res = parseContrast(run.output);
-  if (!res) return skip(run.timedOut ? 'time limit' : `text-contrast failed (${run.output.trim().split('\n')[0].slice(0, 80)})`);
+  if (!res && run.timedOut) return { retry: true, line: `${host}: skipped: time limit` };
+  if (!res) return skip(`text-contrast failed (${run.output.trim().split('\n')[0].slice(0, 80)})`);
   // Plenty of text on the light visit, next to none with the extension: a check on the later visit.
   if (res.runs < 15 && seen.textLength >= 1500) return skip(`only ${res.runs} texts on the themed visit, taken as a bot check`, 'bot-check');
   return { line: siteLine(host, res), record: res.below ? 'defect' : 'ok', light, ours: path.join(dir, 'contrast-themed.png'), final: hostKey(final) };
@@ -298,7 +300,7 @@ async function main() {
 
   const shots = [];
   const running = new Set();
-  let atOnce = AT_ONCE;
+  let atOnce = freemem() < 1.5e9 ? AT_ONCE - 1 : AT_ONCE;
   while (queue.length || running.size) {
     while (queue.length && running.size < atOnce) {
       const job = queue.shift();

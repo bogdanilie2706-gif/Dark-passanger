@@ -47,6 +47,9 @@ test('sameSheetLoaded: a second <link> to a file already applied', () => {
   assert.strictEqual(A.sameSheetLoaded(doc([p, c]), c), false);
   assert.strictEqual(A.sameSheetLoaded(doc([mk('https://x/a.css', { media: 'print' }), b]), b), false);
   assert.strictEqual(A.sameSheetLoaded(doc([mk('https://x/a.css', { off: true }), b]), b), false);
+  // Both switched on at once: a link nobody looked at does not vouch for the other (imobiliare.ro).
+  assert.strictEqual(A.sameSheetLoaded(doc([a, b]), b, new WeakSet()), false);
+  assert.strictEqual(A.sameSheetLoaded(doc([a, b]), b, new WeakSet([a])), true);
 });
 
 test('sheetColorSelectors: container-unit sizes on :root are not colors (4.111, stripe.com)', () => {

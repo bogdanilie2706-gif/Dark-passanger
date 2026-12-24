@@ -1951,8 +1951,11 @@
     try { return win.matchMedia(media).matches; } catch (e) { return true; }
   }
 
-  /** Another enabled, loaded <link> in `doc` with the same href and media as `link`. */
-  function sameSheetLoaded(doc, link) {
+  /**
+   * Another enabled, loaded <link> in `doc` with the same href and media as `link`. `handled`: only one whose arrival
+   * was looked at counts (imobiliare.ro: two links to a file switched on in the same moment vouched for each other).
+   */
+  function sameSheetLoaded(doc, link, handled) {
     const href = link.href;
     if (!href) return false;
     const media = link.media || '';
@@ -1960,7 +1963,7 @@
     for (const s of Array.from(doc.styleSheets)) {
       if (s.href !== href) continue;
       const l = s.ownerNode;
-      if (!l || l === link || l.localName !== 'link' || l.href !== href || (l.media || '') !== media) continue;
+      if (!l || l === link || l.localName !== 'link' || l.href !== href || (l.media || '') !== media || (handled && !handled.has(l))) continue;
       if (!s.disabled && !l.disabled) return true;
     }
     return false;
@@ -2955,6 +2958,7 @@
       waitSince: 0,
       lastPass: 0, // when the last theme pass ended (parseWait)
       failedLinks: new WeakSet(),
+      sheetsSeen: new WeakSet(Array.from(doc.styleSheets || []).map((s) => s.ownerNode).filter(Boolean)), // links whose sheet was there when we read
       lastSheetBody: 0, // when an unreadable late sheet last re-read the whole body
       sheetListener: null,
       rootTimer: 0,
@@ -2990,13 +2994,15 @@
       // "can't tell" = the whole body again (ikea.com: 1056 whole-page re-reads in one visit, 4.104).
       if (!isStylesheetLink(t)) return;
       if (e.type === 'error') a.failedLinks.add(t);
+      else if (!getState(doc).htmlDone) a.sheetsSeen.add(t); // nothing is read yet
       else if (doc.body && getState(doc).htmlDone && !isInertSheet(t.href)) {
         // The same file already applies through another <link> (ikea.com loads several sheets twice):
         // nothing can change color.
-        if (sameSheetLoaded(doc, t)) return;
+        if (sameSheetLoaded(doc, t, a.sheetsSeen)) return;
         // Loaded as media="print" and switched to "all" by its onload (sanity.io, airbnb.com): paints nothing yet,
         // and Firefox fires load again after the switch (4.111).
         if (!sheetApplies(win, t)) return;
+        a.sheetsSeen.add(t);
         // Re-read only what the new sheet can recolor; whole body when we can't tell.
         const targets = sheetTargets(doc, t.sheet);
         // Unreadable (cross-origin) sheets arrive in bursts while a page loads its chunks
