@@ -60,6 +60,42 @@
     {
       "url": "https://inkscape.org/",
       "label": "Drawing program (artwork hero, cards the site inverts) · no dark theme"
+    },
+    {
+      "url": "https://www.rijksmuseum.nl/en",
+      "label": "Museum (large paintings, thin type) · no dark theme"
+    },
+    {
+      "url": "https://visitestonia.com/en",
+      "label": "Travel guide (full-width photos, cards) · no dark theme"
+    },
+    {
+      "url": "https://www.emag.ro/",
+      "label": "Romanian shop (dense product grid, colored banners, price labels) · no dark theme"
+    },
+    {
+      "url": "https://www.digi24.ro/",
+      "label": "Romanian news (dense headlines, photos, colored bars) · no dark theme"
+    },
+    {
+      "url": "https://www.lego.com/en-us",
+      "label": "Toy shop (bright colored cards, yellow bar) · no dark theme"
+    },
+    {
+      "url": "https://www.healthline.com/",
+      "label": "Health articles (soft pastel blocks, drawings) · no dark theme"
+    },
+    {
+      "url": "https://www.trekbikes.com/us/en_US/",
+      "label": "Bicycle shop (large product photos on white) · no dark theme"
+    },
+    {
+      "url": "https://www.ted.com/",
+      "label": "Talks (video covers, red brand) · no dark theme"
+    },
+    {
+      "url": "https://www.wikihow.com/Main-Page",
+      "label": "Illustrated how-to guides (drawings, green brand) · no dark theme"
     }
   ],
   "ownDark": [
