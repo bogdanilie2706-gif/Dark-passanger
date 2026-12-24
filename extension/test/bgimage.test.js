@@ -108,3 +108,13 @@ test('the sideways-repeated light skin of a button with a dark label is dropped 
   assert.strictEqual(shouldDropBgImage({ ...b, repeat: 'repeat' }), false);
   assert.strictEqual(shouldDropBgImage({ ...b, width: 24 }), false);
 });
+
+test('lightTextIn: the heading decides, by its color before we wrote ours (zotero.org hero)', () => {
+  const { lightTextIn } = require('../lib/apply.js');
+  const h = { color: 'rgb(255, 255, 255)' };
+  const box = { color: 'rgb(0, 0, 0)', querySelector: () => h };
+  const win = { getComputedStyle: (e) => ({ color: e.color }) };
+  assert.strictEqual(lightTextIn(box, win), true);
+  assert.strictEqual(lightTextIn(box, win, new Map([[h, 'rgb(20, 20, 20)']])), false);
+  assert.strictEqual(lightTextIn({ color: 'rgb(0, 0, 0)', querySelector: () => null }, win), false);
+});
