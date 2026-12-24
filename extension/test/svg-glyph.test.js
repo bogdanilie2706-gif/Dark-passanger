@@ -148,3 +148,31 @@ test('glyphOnSvgShape: a dark plate under a light wordmark keeps its color, a da
   assert.strictEqual(keeps(draw([['rect', NAVY, '40', '8'], ['path', ORANGE]])), false, 'a bar of an icon');
   assert.strictEqual(keeps(draw([['path', WHITE], ['rect', NAVY, '317', '60']]), 1), false, 'not the ground of the drawing');
 });
+
+test('templatePaint: paint a <symbol> does not set comes from its <use>, and the box gets its style back (oxfam.org.uk)', () => {
+  const NS = 'http://www.w3.org/2000/svg';
+  const style = () => { const m = new Map(); return { m, setProperty: (p, v) => m.set(p, v) }; };
+  const box = { attr: null, style: style(), closest: () => null, getAttribute() { return this.attr; }, removeAttribute() { this.style.m.clear(); }, setAttribute(n, v) { this.attr = v; this.style.m.clear(); } };
+  const sym = { parentElement: box };
+  const el = (own) => ({ namespaceURI: NS, own, closest: () => sym });
+  const plain = el({}), red = el({ fill: 'rgb(255, 0, 0)' }), current = el({ fill: 'color' });
+  const outside = { namespaceURI: NS, closest: () => null };
+  const win = { getComputedStyle: (e) => {
+    const color = box.style.m.get('color');
+    const get = (p) => (e.own[p] === 'color' ? color : e.own[p] || box.style.m.get(p));
+    return { fill: get('fill'), stroke: get('stroke'), color };
+  } };
+  const out = A.templatePaint([plain, red, current, outside], win);
+  assert.deepStrictEqual(out.get(plain), { fill: true, stroke: true, color: true });
+  assert.strictEqual(out.get(red).fill, false);
+  assert.strictEqual(out.get(current).fill, true);
+  assert.strictEqual(out.has(outside), false);
+  assert.strictEqual(box.style.m.size, 0);
+});
+
+test('isNamedLogo: a wide picture alone in a link named as logo (lunduniversity.lu.se)', () => {
+  assert.strictEqual(A.isNamedLogo('Lund_university_L_CMYK.svg', '', 'image', 530, 109, 'header-logo__link '), true);
+  assert.strictEqual(A.isNamedLogo('Lund_university_L_CMYK.svg', '', 'image', 530, 109, ''), false);
+  assert.strictEqual(A.isNamedLogo('site-logo.png', '', '', 530, 109, ''), false);
+  assert.strictEqual(A.isNamedLogo('hero.png', '', '', 900, 160, 'logo-link'), false);
+});

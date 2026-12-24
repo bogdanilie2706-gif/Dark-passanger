@@ -398,3 +398,21 @@ test('bgLayerUrls: several small pictures as one background; gradients, big, rep
   assert.strictEqual(bgLayerUrls({ ...cs, backgroundRepeat: 'no-repeat, repeat-x' }), null);
   assert.strictEqual(bgLayerUrls({ ...cs, backgroundPosition: '-20px 0px, 0px 0px' }), null);
 });
+
+test('classifyIconPixels: navy letters beside a bronze seal, nothing light: the dark ink is lifted (lunduniversity.lu.se)', () => {
+  const { classifyIconPixels } = require('../lib/apply.js');
+  const px = [];
+  for (let i = 0; i < 100; i++) px.push(...(i < 60 ? [0, 0, 0, 0] : i < 78 ? [17, 55, 125, 255] : [147, 86, 14, 255]));
+  const c = classifyIconPixels(px, 10, 10);
+  assert.strictEqual(c.darkInk, true);
+  assert.strictEqual(c.invert || c.backdrop, false);
+});
+
+test('widthOnlyAt: an SVG with only a width leaves even empty rows in the default box (lunduniversity.lu.se)', () => {
+  const { widthOnlyAt } = require('../lib/apply.js');
+  const box = (y0, y1) => { const d = new Uint8ClampedArray(300 * 150 * 4); for (let y = y0; y < y1; y++) for (let x = 0; x < 300; x++) d[(y * 300 + x) * 4 + 3] = 255; return d; };
+  assert.strictEqual(widthOnlyAt(box(20, 130), 109), 0.5);
+  assert.strictEqual(widthOnlyAt(box(0, 109), 109), 0);
+  assert.strictEqual(widthOnlyAt(box(0, 150), 109), null); // a file with its full size fills the box
+  assert.strictEqual(widthOnlyAt(box(8, 142), 109), null); // the same, with a margin of its own
+});

@@ -69,6 +69,8 @@
         iconSeen: new WeakSet(),
         photos: new Set(), // big pictures waiting to be read in idle time (4.148)
         photoRun: false,
+        bgPics: new WeakSet(), // elements read with a url() background (for applyBgLogos)
+        bgQueue: [], // the new ones of these, for queueBgLogos
         origBg: new WeakMap(), // element -> original opaque background luminance, or null
         origBgCss: new WeakMap(), // element -> original computed background-color (4.19 highlights)
         seeThrough: false, // a frame inside a page we themed: a canvas the site left see-through stays so (4.125)
@@ -1073,6 +1075,7 @@
       const cIdx = colorRuleIndexFor(doc); // 4.104: no color write on elements that only inherit it
       const notSkipped = new Set();
       try {
+        const loose = templatePaint(elements, win);
         for (const el of elements) {
           if (!el.isConnected) continue;
           if (el.closest) {
@@ -1234,6 +1237,7 @@
           const img = cs.backgroundImage;
           if (img && img !== 'none') {
             const hasUrl = img.includes('url(');
+            if (hasUrl && !st.bgPics.has(el)) { st.bgPics.add(el); st.bgQueue.push(el); }
             const hasGrad = img.includes('gradient(');
             if (hasGrad && isTextClip(cs.backgroundClip)) {
               // The gradient paints the letters, not a surface (stripe.com's numbers): each stop is a text color.
@@ -1356,7 +1360,7 @@
           if ((tc0 && overMedia(el)) || (hasOwnText(el) ? onOpaqueMedia(el) : iconOnMedia(el))) { // text first: the photo check reads the layout (4.104)
             // Written out, so a remapped wrapper's color is not inherited instead.
             writes.push(['color', colorCss]);
-          } else addText('color', colorCss);
+          } else if (!loose.has(el) || !loose.get(el).color) addText('color', colorCss);
           // Light text over a big canvas/video/image (stripe.com nav over its hero artwork, 4.47a):
           // the designer made it dark for the bright parts of the artwork. A soft dark halo keeps it
           // readable there and is invisible over the dark page.
@@ -1375,12 +1379,15 @@
             // Big filled shapes are scenery (joshwcomeau's clouds blend into the white page below):
             // map their fill like a background so they stay continuous with it (4.23). Icons and
             // glyphs keep the text mapping.
+            const from = loose.get(el) || {}; // paint that comes from where the symbol is used
             let shape = false;
             if (/^(path|rect|circle|ellipse|polygon)$/.test(el.localName || '')) {
               const r = el.getBoundingClientRect();
               shape = r.width * r.height >= SVG_SCENERY_AREA * (vw || 1280) * (win.innerHeight || 800);
             }
-            if (shape) {
+            if (from.fill) {
+              // no write
+            } else if (shape) {
               const c = Color.parse(cs.fill);
               if (c && c.a > 0) {
                 const m = mapCached('bg', cs.fill, c, null);
@@ -1397,7 +1404,7 @@
                 if (!m.same) writes.push(['fill', m.css]);
               } else if (!how) addText('fill', cs.fill);
             }
-            addText('stroke', cs.stroke);
+            if (!from.stroke) addText('stroke', cs.stroke);
           }
           // Darkening blend modes make light-on-dark content vanish (stripe's "Global GDP" eyebrow and
           // hairlines use multiply): use their lightening counterparts (4.46).
@@ -1662,6 +1669,7 @@
       for (const [el] of jobs) st.after.set(el, el.getAttribute('style'));
       for (const el of keeps) el.setAttribute(KEEP_ATTR, '');
       try { applyMaps(doc); } catch (e) { /* ignore */ }
+      queueBgLogos(doc, win);
       queueStateRules(doc, win, map);
       stats.overrides = overrides;
       stats.pseudoOverrides = pseudoOverrides;
@@ -3044,6 +3052,47 @@
     }
   }
 
+  const PROBE_FILL = 'rgb(1, 2, 3)', PROBE_STROKE = 'rgb(3, 2, 1)', PROBE_COLOR = 'rgb(2, 1, 3)';
+  /**
+   * SVG templates (<symbol>, <defs>) are drawn through <use> and take the paint they don't set themselves from
+   * there. Their own computed paint is then the default black: written on the template, it replaced the color of
+   * every use (oxfam.org.uk's green logo turned gray, currentColor icons lost their button's color).
+   * Returns Map(element -> { fill, stroke, color }: true = comes from outside the template), asked from the
+   * browser by giving the box around the template three odd colors for one read.
+   */
+  function templatePaint(elements, win) {
+    const out = new Map();
+    const boxes = new Map(); // box around the template -> its elements
+    for (const el of elements) {
+      if (el.namespaceURI !== SVG_NS || !el.closest) continue;
+      let tpl = null;
+      for (let t = el.closest('symbol, defs'); t; t = t.parentElement && t.parentElement.closest('symbol, defs')) tpl = t;
+      const box = tpl && tpl.parentElement;
+      if (!box || !box.style) continue;
+      if (boxes.has(box)) boxes.get(box).push(el);
+      else boxes.set(box, [el]);
+    }
+    if (!boxes.size) return out;
+    const own = new Map();
+    for (const box of boxes.keys()) {
+      own.set(box, box.getAttribute('style'));
+      for (const [p, v] of [['transition', 'none'], ['fill', PROBE_FILL], ['stroke', PROBE_STROKE], ['color', PROBE_COLOR]]) box.style.setProperty(p, v, 'important');
+    }
+    try {
+      for (const els of boxes.values()) for (const el of els) {
+        const cs = win.getComputedStyle(el);
+        const outside = (v) => v === PROBE_FILL || v === PROBE_STROKE || v === PROBE_COLOR;
+        out.set(el, { fill: outside(cs.fill), stroke: outside(cs.stroke), color: cs.color === PROBE_COLOR });
+      }
+    } finally {
+      for (const [box, style] of own) {
+        if (style === null) box.removeAttribute('style');
+        else box.setAttribute('style', style);
+      }
+    }
+    return out;
+  }
+
   function withoutTransitions(doc, win, fn) {
     const root = doc.documentElement;
     if (!root) return fn();
@@ -3784,7 +3833,10 @@
       (!backdrop && dark >= 0.1 * n && dark + light + vivid >= 0.8 * n)) ||
       // 4.98: a dark brand-colored wordmark beside a vivid mark of the brand (ucl.ac.uk's purple
       // letters and dome, 29.7% see-through): only the dark ink is lifted, the mark keeps its color.
-      (!invert && n > 0 && transparentFrac >= 0.25 && darkColored >= 0.5 * n && darkColored + vivid + light >= 0.9 * n);
+      (!invert && n > 0 && transparentFrac >= 0.25 && darkColored >= 0.5 * n && darkColored + vivid + light >= 0.9 * n) ||
+      // Dark brand-colored letters beside ink of another, mid-dark color and nothing light (lunduniversity.lu.se:
+      // navy name, bronze seal).
+      (!invert && !backdrop && n > 0 && transparentFrac >= 0.3 && darkColored >= 0.3 * n && light === 0 && avgL < 0.5);
     return { transparentFrac, avgL, avgC, darkFrac, invert, backdrop, darkInk };
   }
 
@@ -3810,8 +3862,15 @@
   }
 
   /** Pure (4.94): a picture that says it is a logo (src, alt or class) up to 400x160 (ietf.org's 131x75 mark). */
-  function isNamedLogo(src, alt, cls, w, h) {
-    return w > 0 && h > 0 && w <= 400 && h <= 160 && /logo/i.test([src, alt, cls].filter(Boolean).join(' '));
+  function isNamedLogo(src, alt, cls, w, h, link) {
+    if (!(w > 0 && h > 0 && h <= 160)) return false;
+    // A home link that says so holds nothing but the logo: wider ones too (lunduniversity.lu.se, 530x109).
+    return (w <= 400 && /logo/i.test([src, alt, cls].filter(Boolean).join(' '))) || (w <= 640 && w >= 2 * h && /logo/i.test(link || ''));
+  }
+  /** Class and id of the link that holds only this picture, else ''. */
+  function linkName(img) {
+    const a = img.closest && img.closest('a');
+    return a && !(a.textContent || '').trim() && a.querySelectorAll('img').length === 1 ? (a.getAttribute('class') || '') + ' ' + (a.id || '') : '';
   }
 
   // Wide-but-short logo / wordmark: shown size (else natural size) at most 400x64.
@@ -4053,7 +4112,7 @@
     const small = (r.width > 0 && r.height > 0 && r.width <= 48 && r.height <= 48) ||
       (img.naturalWidth <= 64 && img.naturalHeight <= 64) ||
       isLogoSized(r.width, pic, img.naturalWidth, img.naturalHeight) ||
-      isNamedLogo(img.currentSrc || img.getAttribute('src'), img.getAttribute('alt'), img.getAttribute('class'), r.width, r.height);
+      isNamedLogo(img.currentSrc || img.getAttribute('src'), img.getAttribute('alt'), img.getAttribute('class'), r.width, r.height, linkName(img));
     // A line of text drawn as a picture (goodreads.com's headline, 6.12): checked for dark ink too.
     const textShaped = !small && logoFetchAllowed(r.width, r.height) && r.width >= 2 * r.height;
     if (!small && !textShaped) return pre ? queuePhoto(doc, img, r) : dimWhiteBoxImage(doc, img, r);
@@ -4068,8 +4127,7 @@
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       // An SVG with only a viewBox draws into a 300x150 box, not into w x h (ecb.europa.eu's
       // wordmark read as all see-through and stayed dark blue, 4.93).
-      const at = sizelessSvg(doc, img, img.naturalWidth, img.naturalHeight);
-      const b = at === null ? [0, 0, w, h] : defaultSizeRect(w, h, at);
+      const b = svgRect(doc, img, img.naturalWidth, img.naturalHeight, w, h);
       ctx.drawImage(img, b[0], b[1], b[2], b[3]);
       data = ctx.getImageData(0, 0, w, h).data;
     } catch (e) {
@@ -4212,12 +4270,44 @@
   function sizelessSvg(doc, source, nw, nh) {
     const tall = nw === 300 && nh > 151; // 300 x 470: fitted to the box by its height (manchester.ac.uk, 4.153)
     if (!((nw === 300 && nh < 149) || (nh === 150 && nw < 299) || tall)) return null;
+    return sizelessAt(defaultBoxPixels(doc, source), tall ? 300 * 150 / nh : nw, tall ? 150 : nh);
+  }
+  function defaultBoxPixels(doc, source) {
     const c = doc.createElement('canvas');
     c.width = 300;
     c.height = 150;
     const x = c.getContext('2d', { willReadFrequently: true });
     x.drawImage(source, 0, 0, 300, 150);
-    return sizelessAt(x.getImageData(0, 0, 300, 150).data, tall ? 300 * 150 / nh : nw, tall ? 150 : nh);
+    return x.getImageData(0, 0, 300, 150).data;
+  }
+  /**
+   * Pure: an SVG that gives only its width (width="530" height="100%", lunduniversity.lu.se) is drawn in a box
+   * 150 high, so in a 300x150 canvas its picture is nw x nh squeezed to 300 x nh with empty rows above and
+   * below. Returns their share above (0 / 0.5 / 1), or null when the picture doesn't fill exactly those rows. Unit-tested.
+   */
+  function widthOnlyAt(d, nh) {
+    let y0 = 150, y1 = -1;
+    for (let i = 3; i < d.length; i += 4) {
+      if (d[i] <= 20) continue;
+      const y = Math.floor(i / 1200);
+      if (y < y0) y0 = y;
+      y1 = y;
+    }
+    for (const at of [0.5, 0, 1]) {
+      const top = (150 - nh) * at, slack = 2 + nh * 0.02;
+      if (Math.abs(y0 - top) <= slack && Math.abs(y1 + 1 - top - nh) <= slack) return at;
+    }
+    return null;
+  }
+  /** Where to draw `source` ([x, y, w, h]) so that its picture fills w x h, also for an SVG without its full size. */
+  function svgRect(doc, source, nw, nh, w, h) {
+    const at = sizelessSvg(doc, source, nw, nh);
+    if (at !== null) return defaultSizeRect(w, h, at);
+    if (nh <= 135 && nw > 1.2 * nh && /\.svg\b|^data:image\/svg|^blob:/i.test(source.currentSrc || source.src || '')) {
+      const up = widthOnlyAt(defaultBoxPixels(doc, source), nh);
+      if (up !== null) return [0, (h - h * 150 / nh) * up, w, h * 150 / nh];
+    }
+    return [0, 0, w, h];
   }
 
   // preserveAspectRatio decides the place: centered by default, canada.ca's logo is xMinYMin (4.137). Pure, unit-tested.
@@ -4260,8 +4350,7 @@
       canvas.width = w;
       canvas.height = h;
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      const at = sizelessSvg(doc, source, nw, nh);
-      const b = at === null ? [0, 0, w, h] : defaultSizeRect(w, h, at);
+      const b = svgRect(doc, source, nw, nh, w, h);
       ctx.drawImage(source, b[0], b[1], b[2], b[3]);
       const id = ctx.getImageData(0, 0, w, h);
       if (opts && opts.pixels) {
@@ -5019,20 +5108,38 @@
   function drawnWidth(size, boxW, boxH, natW, natH) {
     return String(size).trim() === 'contain' && natW > 0 && natH > 0 ? Math.min(boxW, boxH * natW / natH) : boxW;
   }
-  function applyBgLogos(doc, win) {
-    const logos = doc.querySelectorAll('a, [class*="logo" i], [id*="logo" i]');
-    const icons = doc.querySelectorAll('[class*="icon" i]:not(a):not(svg):not(img)');
-    const nl = Math.min(logos.length, BG_LOGO_SCAN_MAX);
-    const n = nl + Math.min(icons.length, BG_ICON_SCAN_MAX);
-    for (let i = 0; i < n; i++) {
-      const isIcon = i >= nl;
-      const el = isIcon ? icons[i - nl] : logos[i];
+  const BG_LOGO_SEL = 'a, [class*="logo" i], [id*="logo" i]';
+  const BG_ICON_SEL = '[class*="icon" i]:not(a):not(svg):not(img)';
+  /** Look at the elements a theme pass has just found a background picture on, without waiting for the next scan. */
+  function queueBgLogos(doc, win) {
+    const st = getState(doc);
+    if (!st.bgQueue.length || st.bgTimer || !win || typeof win.setTimeout !== 'function') return;
+    st.bgTimer = win.setTimeout(() => {
+      st.bgTimer = 0;
+      const list = st.bgQueue.splice(0).filter((el) => el.isConnected);
+      try { if (doc.documentElement.hasAttribute('data-dp-applied')) applyBgLogos(doc, win, list); } catch (e) { /* ignore */ }
+    }, 50);
+  }
+  function applyBgLogos(doc, win, only) {
+    const logos = only ? only.filter((el) => el.matches(BG_LOGO_SEL)) : doc.querySelectorAll(BG_LOGO_SEL);
+    const icons = only ? only.filter((el) => el.matches(BG_ICON_SEL)) : doc.querySelectorAll(BG_ICON_SEL);
+    const st = getState(doc);
+    let left = 0; // style reads left for this list
+    for (let i = 0; i < logos.length + icons.length; i++) {
+      const isIcon = i >= logos.length;
+      if (i === 0) left = BG_LOGO_SCAN_MAX;
+      if (i === logos.length) left = BG_ICON_SCAN_MAX;
+      const el = isIcon ? icons[i - logos.length] : logos[i];
+      // The theme pass read it and saw no picture: not counted (kingarthurbaking.com's account and cart
+      // links come after 363 menu links).
+      if (st.origBg.has(el) && !st.bgPics.has(el)) continue;
       const done = bgLogoDone.get(el);
       if (done !== undefined) {
         // A re-theme that restored the element's own style also dropped our copy: put it back.
         if (done && done !== 'pending' && !el.style.getPropertyValue('background-image').includes('data:')) writeBgLogo(el, done);
         continue;
       }
+      if (left-- <= 0) continue;
       const cs = win.getComputedStyle(el);
       const url = bgLogoUrl(cs);
       if (!url) {
@@ -5109,7 +5216,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, evenGradientAnchor, shiftLike, shouldDropBgImage, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
