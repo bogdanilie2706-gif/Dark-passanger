@@ -72,6 +72,7 @@
         bgPics: new WeakSet(), // elements read with a url() background (for applyBgLogos)
         bgQueue: [], // the new ones of these, for queueBgLogos
         sprites: new Map(), // address of an external <use> picture -> { els } while it loads, then { dark } (darkSpriteUse)
+        lateMedia: new WeakMap(), // picture still loading -> texts drawn over it (readWhenLoaded)
         pseudoPics: new Map(), // picture of a ::before/::after -> { els } while it loads, then { copy } (pseudoPicture)
         origBg: new WeakMap(), // element -> original opaque background luminance, or null
         origBgCss: new WeakMap(), // element -> original computed background-color (4.19 highlights)
@@ -991,6 +992,7 @@
         if (!data && m.complete && m.naturalWidth > 0 && isJpegUrl(m.currentSrc || m.src)) data = 'opaque';
         mediaAlpha.set(m, data);
       }
+      if (!data && !(m.complete && m.naturalWidth > 0)) readWhenLoaded(doc, st, m, el);
       if (data === 'opaque') return true;
       return !!data && opaqueShare(data, 32, 32, [(r.left - b.left) / b.width, (r.top - b.top) / b.height, (r.right - b.left) / b.width, (r.bottom - b.top) / b.height]) >= 0.95;
     };
@@ -3310,9 +3312,12 @@
     return (l < 0.45 && lu > 0.8) || (l > 0.8 && lu < 0.45);
   }
 
-  /** Pure: a small box (w x h px) cut to a picture by `mask-image`: its background is the ink of an icon (4.139). */
+  /**
+   * Pure: a small box (w x h px) cut to a picture by `mask-image`: its background is the ink of an icon (4.139)
+   * or of a wordmark (netlify.com's 93x24 logo).
+   */
   function isMaskIcon(w, h, mask) {
-    return !!mask && mask.includes('url(') && w > 0 && h > 0 && Math.max(w, h) <= 64;
+    return !!mask && mask.includes('url(') && w > 0 && h > 0 && h <= 64 && (w <= 64 || (w <= 240 && w >= 2 * h));
   }
 
   /** Pure: a see-through dark fill with a light outline: an icon made for photos (airbnb.com's hearts, 4.73). It stays. */
@@ -5269,6 +5274,23 @@
     active.roots.add(doc.documentElement);
     if (doc.body) active.roots.add(doc.body);
     scheduleFlush();
+  }
+  /**
+   * Text over a picture that is not there yet: whether it keeps its color is only known once the picture has
+   * loaded (netlify.com's dark headline turned light on its light sky).
+   */
+  function readWhenLoaded(doc, st, img, el) {
+    const waiting = st.lateMedia.get(img);
+    if (waiting) {
+      waiting.add(el);
+      return;
+    }
+    const els = new Set([el]);
+    st.lateMedia.set(img, els);
+    img.addEventListener('load', () => {
+      st.lateMedia.delete(img);
+      readAgain(doc, Array.from(els).filter((e) => e.isConnected));
+    }, { once: true });
   }
   /** Theme these elements again with the next batch. */
   function readAgain(doc, els) {

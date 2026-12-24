@@ -359,6 +359,8 @@ test('isMaskIcon: a small box cut by a mask picture, not a gradient fade or a bi
   assert.strictEqual(A.isMaskIcon(20, 20, 'none'), false);
   assert.strictEqual(A.isMaskIcon(20, 20, 'linear-gradient(black, transparent)'), false);
   assert.strictEqual(A.isMaskIcon(600, 300, 'url("a.svg")'), false);
+  assert.strictEqual(A.isMaskIcon(93, 24, 'url("a.svg")'), true); // netlify.com's wordmark
+  assert.strictEqual(A.isMaskIcon(240, 200, 'url("a.svg")'), false);
   assert.strictEqual(A.isMaskIcon(NaN, NaN, 'url("a.svg")'), false);
 });
 
