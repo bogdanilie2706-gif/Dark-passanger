@@ -31,9 +31,12 @@
   // Elements a theme pass has read leave the blanket one by one (DPApply.leaveBlanket); <html> only while it is read.
   // The page color is the one saved from the last themed visit when there is one (4.30: the page
   // background never changes between the blanket and the theme).
+  // Sites look for Windows' high contrast mode by adding an empty box with a color of its own and reading it back at
+  // once (lmu.de, Angular); under the blanket that said "yes", and lmu.de showed words instead of its menu icons (4.168).
+  const PROBE = ':not(:where(div[style*="color"]:empty:not([class],[id])))';
   const earlyCss = (bg) => 'html:not([data-dp-read]){background:' + bg + ' !important;color-scheme:dark}' +
     PRE + '>body:not([data-dp-read]){background-color:' + bg + ' !important;color:#dcdcdc !important}' +
-    PRE + '>body *:not([data-dp-read]):not(img):not(video):not(picture):not(canvas):not(iframe):not(svg *)' +
+    PRE + '>body *:not([data-dp-read])' + PROBE + ':not(img):not(video):not(picture):not(canvas):not(iframe):not(svg *)' +
     '{background-color:transparent !important;color:#dcdcdc !important;border-color:#3a3a3a !important}';
   const EARLY_CSS = earlyCss('#1b1b1b');
   const RGB_RE = /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/;

@@ -21,7 +21,7 @@
   // element names the rules it needs in data-dp-id and has the colors inline, in custom properties.
   // One rule per element made every pass rewrite the sheet, and that restyles the whole page (notion.com:
   // ~400 ms per pass on a slow CPU, 4.111).
-  const PSEUDO_PROPS = ['background-color', 'background-image', 'color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'background-size'];
+  const PSEUDO_PROPS = ['background-color', 'background-image', 'color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'background-size', 'background-position'];
   const pseudoToken = (pseudo, prop) => pseudo[2] + PSEUDO_PROPS.indexOf(prop); // '::before', 'color' -> 'b2'
   // NOT_ID: the weight of an id, so a page's own `.icon-x::before{color:... !important}` loses (lenovo.com, 4.140).
   const NOT_ID = '#dark-passenger-none';
@@ -1223,7 +1223,8 @@
               }
             }
             // A thin box with no text painting its bg is a rule (gnu.org `div.thin`, 2px): keep it gray (4.25).
-            if (el !== html && el !== body && !el.firstElementChild && !(el.textContent || '').trim()) {
+            // A label nobody can see, written at a size of 0, is no text (the middle line of lmu.de's menu icon, 4.168).
+            if (el !== html && el !== body && !el.firstElementChild && (!(el.textContent || '').trim() || parseFloat(cs.fontSize) < 1)) {
               const r = el.getBoundingClientRect();
               if (r.width > 0 && r.height > 0 && Math.min(r.width, r.height) <= 4) {
                 const mp0 = Color.parse(m.css);
@@ -1553,7 +1554,8 @@
               const copy = pseudoPicture(doc, st, el, ps);
               if (copy) {
                 decls.push(['background-image', Color.cssUrl(copy.url)]);
-                if (/^auto( auto)?$/.test(String(ps.backgroundSize).trim())) decls.push(['background-size', copy.nw + 'px ' + copy.nh + 'px']);
+                if (copy.crop) decls.push(['background-size', copy.crop], ['background-position', '0px 0px']);
+                else if (/^auto( auto)?$/.test(String(ps.backgroundSize).trim())) decls.push(['background-size', copy.nw + 'px ' + copy.nh + 'px']);
               }
             }
             const pcolCss = ps.color === cs.color ? colorCss : ps.color;
@@ -1660,7 +1662,7 @@
       const pseudoIds = new Map(); // element -> its data-dp-id
       for (const [el, pseudo, decls] of pseudoJobs) {
         // Every value is validated before it becomes CSS text; a bad one drops the pseudo's colors (6.9).
-        if (!decls.length || !decls.every(([p, v]) => (p === 'background-image' || p === 'background-size' ? Color.safeCssValue(v) : Color.safeCssColor(v)) !== null)) continue;
+        if (!decls.length || !decls.every(([p, v]) => (/^background-(image|size|position)$/.test(p) ? Color.safeCssValue(v) : Color.safeCssColor(v)) !== null)) continue;
         let w = jobOf.get(el);
         if (!w) { w = []; jobs.push([el, w, false]); jobOf.set(el, w); }
         for (const [p, v] of decls) {
@@ -5611,6 +5613,20 @@
     if (x < 0 || y < 0) return null;
     return { x, y, w: boxW, h: boxH };
   }
+  /**
+   * Pure: the same for a small ::before/::after icon, whose sheet may be drawn at a px size: { x, y, w, h, sheetW } in
+   * drawn px (sheetW null = the sheet's own size), or null. Unit-tested (4.168, lmu.de's magnifier).
+   */
+  function pseudoCrop(ps) {
+    if (!isSpritePosition(ps.backgroundPosition)) return null;
+    for (const p of ['paddingLeft', 'paddingTop', 'borderLeftWidth', 'borderTopWidth']) if (parseFloat(ps[p]) > 0) return null;
+    const w = parseFloat(ps.width);
+    const h = parseFloat(ps.height);
+    if (!(w >= 6 && h >= 6 && w <= PSEUDO_PIC_MAX_W && h <= PSEUDO_PIC_MAX_W)) return null;
+    const m = /^([\d.]+)px( auto| [\d.]+px)?$/.exec(String(ps.backgroundSize).trim());
+    const crop = spriteCrop(ps.backgroundPosition, m ? 'auto' : ps.backgroundSize, w, h);
+    return crop && { ...crop, sheetW: m ? parseFloat(m[1]) : null };
+  }
   /** Pure: the width a `contain` picture is drawn at in a box (one value for one layer), else the box's. Unit-tested (4.131). */
   function drawnWidth(size, boxW, boxH, natW, natH) {
     return String(size).trim() === 'contain' && natW > 0 && natH > 0 ? Math.min(boxW, boxH * natW / natH) : boxW;
@@ -5731,14 +5747,17 @@
    * arrows), or null. The first time it is only asked for: the element is read again when a copy is ready.
    */
   function pseudoPicture(doc, st, el, ps) {
-    const url = bgLogoUrl(ps);
+    const part = pseudoCrop(ps);
+    // A part cut from inside a sheet looks the same with and without `repeat`.
+    const url = bgLogoUrl(part ? { backgroundImage: ps.backgroundImage, backgroundRepeat: 'no-repeat' } : ps);
     const maxW = /logo/i.test(`${el.id} ${el.getAttribute('class') || ''}`) ? PSEUDO_LOGO_MAX_W : PSEUDO_PIC_MAX_W;
-    if (!url || isSpritePosition(ps.backgroundPosition) || !smallDrawnWidth(ps.backgroundSize, 1, maxW)) return null;
+    if (!url) return null;
+    if (!part && (isSpritePosition(ps.backgroundPosition) || !smallDrawnWidth(ps.backgroundSize, 1, maxW))) return null;
     let abs;
     try { abs = new URL(url, doc.baseURI).href; } catch (e) { return null; }
     if (!/^https?:/i.test(abs)) return null;
     const size = ps.backgroundSize;
-    const key = maxW + ' ' + size + ' ' + abs;
+    const key = (part ? [part.x, part.y, part.w, part.h].join() : maxW) + ' ' + size + ' ' + abs;
     const known = st.pseudoPics.get(key);
     if (known) {
       if (known.els) known.els.add(el);
@@ -5748,6 +5767,12 @@
     const entry = { els: new Set([el]), copy: null };
     st.pseudoPics.set(key, entry);
     loadReadable(doc, abs).then((src) => {
+      if (part && src) {
+        const k = part.sheetW ? (src.naturalWidth || src.width) / part.sheetW : 1; // sheet px for one drawn px
+        const made = recoloredBg(doc, src, { x: part.x * k, y: part.y * k, w: part.w * k, h: part.h * k }, part.w, maxW);
+        entry.copy = made && { url: made.url, crop: part.w + 'px ' + part.h + 'px' };
+        return;
+      }
       const w = src && smallDrawnWidth(size, src.naturalWidth || src.width, maxW);
       entry.copy = w ? recoloredBg(doc, src, null, w, maxW) : null;
     }).catch(() => {}).then(() => {
@@ -5859,7 +5884,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, shadowHost, ancestorsOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, shadowHost, ancestorsOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

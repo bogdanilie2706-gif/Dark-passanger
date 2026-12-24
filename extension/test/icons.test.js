@@ -549,3 +549,13 @@ test('recolorIconPixels: dull navy lettering is lifted, a strong brand blue is n
   assert.ok(d[2] > d[1] && d[1] > d[0]); // still blue
   assert.deepStrictEqual(Array.from(d.slice(4)), [0, 51, 153, 255]);
 });
+
+test('pseudoCrop: a small icon cut from a sheet by ::before (4.168, lmu.de)', () => {
+  const ps = { backgroundPosition: '-245px -385px', backgroundSize: '495px 465px', width: '21px', height: '21px', paddingLeft: '0px' };
+  assert.deepStrictEqual(A.pseudoCrop(ps), { x: 245, y: 385, w: 21, h: 21, sheetW: 495 });
+  assert.deepStrictEqual(A.pseudoCrop({ ...ps, backgroundSize: 'auto' }), { x: 245, y: 385, w: 21, h: 21, sheetW: null });
+  assert.strictEqual(A.pseudoCrop({ ...ps, backgroundSize: 'contain' }), null);
+  assert.strictEqual(A.pseudoCrop({ ...ps, backgroundPosition: '0px 0px' }), null); // not a sheet
+  assert.strictEqual(A.pseudoCrop({ ...ps, width: '200px' }), null); // too big for an icon
+  assert.strictEqual(A.pseudoCrop({ ...ps, paddingLeft: '4px' }), null);
+});
