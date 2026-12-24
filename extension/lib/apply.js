@@ -1237,7 +1237,8 @@
           const img = cs.backgroundImage;
           if (img && img !== 'none') {
             const hasUrl = img.includes('url(');
-            if (hasUrl && !st.bgPics.has(el)) { st.bgPics.add(el); st.bgQueue.push(el); }
+            // The second case: our copy went with the re-read.
+            if (hasUrl && (!st.bgPics.has(el) || bgLogoDone.get(el))) { st.bgPics.add(el); st.bgQueue.push(el); }
             const hasGrad = img.includes('gradient(');
             if (hasGrad && isTextClip(cs.backgroundClip)) {
               // The gradient paints the letters, not a surface (stripe.com's numbers): each stop is a text color.
@@ -1407,6 +1408,7 @@
               } else if (!how) addText('fill', cs.fill);
             }
             if (!from.stroke) addText('stroke', cs.stroke);
+            for (const [name, css] of usePaintVars(el, cs)) addText(name, css);
           }
           // Darkening blend modes make light-on-dark content vanish (stripe's "Global GDP" eyebrow and
           // hairlines use multiply): use their lightening counterparts (4.46).
@@ -3054,6 +3056,23 @@
     }
   }
 
+  /**
+   * Colors handed to a picture drawn with <use> through custom properties in the svg's own style attribute
+   * (thepioneerwoman.com's black logo: --primary on the svg, fill: var(--primary) in another file, which we
+   * can't reach): [[name, color]]. Unit-tested.
+   */
+  function usePaintVars(el, cs) {
+    const s = el.localName === 'svg' && el.style;
+    if (!s || !s.length || !el.querySelector('use')) return [];
+    const out = [];
+    for (const name of Array.from(s)) {
+      if (!name.startsWith('--') || name.startsWith('--dp-')) continue;
+      const css = String(cs.getPropertyValue(name) || '').trim();
+      if (Color.parse(css)) out.push([name, css]);
+    }
+    return out;
+  }
+
   const PROBE_FILL = 'rgb(1, 2, 3)', PROBE_STROKE = 'rgb(3, 2, 1)', PROBE_COLOR = 'rgb(2, 1, 3)';
   /**
    * SVG templates (<symbol>, <defs>) are drawn through <use> and take the paint they don't set themselves from
@@ -3493,10 +3512,15 @@
 
   /** Pure: the border color to use instead of `mapped`, or null to keep `mapped`. */
   function visibleOutline(light, lightBg, mapped, darkBg) {
-    if (!darkBg || Color.contrast(light, lightBg) < OUTLINE_LIGHT_CONTRAST) return null;
-    if (Color.contrast(mapped, darkBg) >= OUTLINE_DARK_CONTRAST) return null;
+    if (!darkBg) return null;
+    // A light line on a darker ground (scribus.net's white button frame on a blue picture) is there to be seen, and
+    // stays the lighter of the two; ordinary separators are darker than their ground.
+    const up = Color.luminance(light) > Color.luminance(lightBg) && Color.contrast(light, lightBg) >= OUTLINE_DARK_CONTRAST && Color.contrast(light, darkBg) >= OUTLINE_DARK_CONTRAST;
+    if (!up && Color.contrast(light, lightBg) < OUTLINE_LIGHT_CONTRAST) return null;
+    if (Color.contrast(mapped, darkBg) >= OUTLINE_DARK_CONTRAST && !(up && Color.luminance(mapped) < Color.luminance(darkBg))) return null;
     const o = Color.rgbToOklch(mapped);
-    const dark = Color.rgbToOklch(darkBg).l < 0.5;
+    const dark = up || Color.rgbToOklch(darkBg).l < 0.5;
+    if (up) o.l = Math.max(o.l, Color.rgbToOklch(darkBg).l);
     for (let l = o.l; l >= 0 && l <= 1; l += dark ? 0.01 : -0.01) {
       const rgb = Color.oklchToRgb({ l, c: o.c, h: o.h });
       const out = { r: Math.round(rgb.r), g: Math.round(rgb.g), b: Math.round(rgb.b), a: 1 };
@@ -5133,9 +5157,15 @@
       try { if (doc.documentElement.hasAttribute('data-dp-applied')) applyBgLogos(doc, win, list); } catch (e) { /* ignore */ }
     }, 50);
   }
+  function isIconBox(el) {
+    if ((el.textContent || '').trim() && !el.querySelector('*')) return false; // text of its own; hidden labels sit in a child
+    const r = el.getBoundingClientRect();
+    return r.width >= 12 && r.height >= 12 && r.width <= 48 && r.height <= 48;
+  }
   function applyBgLogos(doc, win, only) {
     const logos = only ? only.filter((el) => el.matches(BG_LOGO_SEL)) : doc.querySelectorAll(BG_LOGO_SEL);
-    const icons = only ? only.filter((el) => el.matches(BG_ICON_SEL)) : doc.querySelectorAll(BG_ICON_SEL);
+    // Found by the pass: any small box without text is an icon too, whatever its name (oebb.at's menu arrows).
+    const icons = only ? only.filter((el) => el.matches(BG_ICON_SEL) || (!el.matches(BG_LOGO_SEL) && !/^(img|svg)$/i.test(el.localName) && isIconBox(el))) : doc.querySelectorAll(BG_ICON_SEL);
     const st = getState(doc);
     let left = 0; // style reads left for this list
     for (let i = 0; i < logos.length + icons.length; i++) {
@@ -5168,7 +5198,7 @@
           ? null : spriteCrop(cs.backgroundPosition, cs.backgroundSize, el.clientWidth, el.clientHeight);
         if (!crop && isIcon) continue;
       }
-      if (!(r.width >= 24 && r.height >= 12) || !(isLogoSized(r.width, r.height, 0, 0) || (r.width <= 400 && r.height <= 96 && r.width >= 2 * r.height) ||
+      if (!(r.width >= (only && isIcon ? 12 : 24) && r.height >= 12) || !(isLogoSized(r.width, r.height, 0, 0) || (r.width <= 400 && r.height <= 96 && r.width >= 2 * r.height) ||
         // A logo centered in a wide row (dictionary.cambridge.org's privacy dialog, 650x45): its drawn size counts, below.
         (!isIcon && r.height <= 96 && /\bno-repeat\b/.test(cs.backgroundRepeat) && String(cs.backgroundSize).trim() === 'contain'))) continue;
       bgLogoDone.set(el, 'pending');
@@ -5229,7 +5259,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

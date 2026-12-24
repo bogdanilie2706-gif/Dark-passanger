@@ -423,3 +423,14 @@ test('isBannerShaped: a wide strip of lettering, not a diagram (loveandlemons.co
   assert.strictEqual(isBannerShaped(795, 300), false);
   assert.strictEqual(isBannerShaped(400, 128), false);
 });
+
+test('visibleOutline: a light frame on a mid-blue ground stays lighter than it (scribus.net)', () => {
+  const A2 = require('../lib/apply.js');
+  const C = require('../lib/color.js');
+  const c = (r, g, b) => ({ r, g, b, a: 1 });
+  const blue = c(70, 102, 143);
+  const out = A2.visibleOutline(c(255, 255, 255), blue, c(24, 24, 24), blue);
+  assert.ok(out && C.luminance(out) > C.luminance(blue) && C.contrast(out, blue) >= 3);
+  assert.strictEqual(A2.visibleOutline(c(220, 220, 220), c(255, 255, 255), c(50, 50, 50), c(24, 24, 24)), null); // a separator
+  assert.strictEqual(A2.visibleOutline(c(60, 60, 60), c(20, 20, 20), c(50, 50, 50), c(24, 24, 24)), null); // a faint light one
+});

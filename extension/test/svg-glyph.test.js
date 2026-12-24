@@ -176,3 +176,11 @@ test('isNamedLogo: a wide picture alone in a link named as logo (lunduniversity.
   assert.strictEqual(A.isNamedLogo('site-logo.png', '', '', 530, 109, ''), false);
   assert.strictEqual(A.isNamedLogo('hero.png', '', '', 900, 160, 'logo-link'), false);
 });
+
+test('usePaintVars: colors an svg hands to its <use> in custom properties (thepioneerwoman.com)', () => {
+  const style = ['--primary', '--size', '--dp-a1', 'height'];
+  const cs = { getPropertyValue: (n) => ({ '--primary': ' rgb(0, 0, 0)', '--size': '48px', '--dp-a1': 'rgb(1, 1, 1)' })[n] };
+  const el = { localName: 'svg', style, querySelector: () => ({}) };
+  assert.deepStrictEqual(A.usePaintVars(el, cs), [['--primary', 'rgb(0, 0, 0)']]);
+  assert.deepStrictEqual(A.usePaintVars({ ...el, querySelector: () => null }, cs), []);
+});
