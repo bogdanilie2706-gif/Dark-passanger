@@ -107,6 +107,7 @@
         faces: new WeakMap(), // box that paints a button from under its label -> its mapped color (4.113)
         stateColors: null,
         stateBig: new Map(), // state rule selector -> its element is bigger than a button (4.118)
+        keptOnMedia: new WeakSet(), // texts on a photo that keep the site's color
         keptCta: new WeakSet(), // bright accent buttons kept as they are, with their content (4.44)
       };
       states.set(doc, st);
@@ -1070,7 +1071,8 @@
       const w = st.written.get(p);
       return !!(w && w.has('background-image')) || Color.rgbToOklch(veil).l >= VEIL_LIGHT_L;
     };
-    const onOpaqueMedia = (el) => {
+    // `ownBg`: the background of el itself does not count as a card between it and the photo.
+    const onOpaqueMedia = (el, ownBg) => {
       if (!cardMedia) {
         cardMedia = [];
         const minArea = CARD_MEDIA_AREA * (vw || 1280) * (vh || 800);
@@ -1089,7 +1091,7 @@
       for (let p = el; p && p !== body && !p.contains(m); p = p.parentElement) {
         const pcs = win.getComputedStyle(p);
         const pb = Color.parse(pcs.backgroundColor);
-        if (pb && pb.a > 0.3) return false; // a card or scrim between text and photo
+        if (pb && pb.a > 0.3 && !(ownBg && p === el)) return false; // a card or scrim between text and photo
         if (veiled(p, pcs, r) || plateBefore(p, r, win, veiled)) return false;
       }
       if (m.localName === 'video') return true;
@@ -1261,7 +1263,11 @@
             if (face) ctaBg = face.bg;
             const labelCss = ctaBg ? originalTextColor(st, win, pEl0, cs.color) : '';
             const label = ctaBg && Color.parse(labelCss);
-            if (label && keepsBrightCta(ctaBg, label) && isSmallLabeled(el, vw, vh)) {
+            // A see-through button straight on a photo: the photo stays as it is, so the button and its label still fit it
+            // (specialized.com's "Shop Gear": gray on gray, 4.173).
+            const glass = !!label && ctaBg === bg && bg.a <= GLASS_MAX_ALPHA && isButtonEl(el);
+            const bright = !!label && keepsBrightCta(ctaBg, label);
+            if ((bright || glass) && isSmallLabeled(el, vw, vh) && (bright || onOpaqueMedia(el, true))) {
               st.keptCta.add(el);
               if (!el.hasAttribute(KEEP_ATTR)) keeps.push(el);
               st.effBg.set(el, ctaBg);
@@ -1489,10 +1495,16 @@
           // stays as it is, so the designer's color still fits it; mapping it would only dim it.
           // Wrappers keep it too, or their mapped color would be inherited (sweep 4.57).
           const tc0 = keepsTextOverMedia(Color.parse(colorCss)) ? Color.parse(colorCss) : null;
-          if ((tc0 && overMedia(el)) || (hasOwnText(el) ? onOpaqueMedia(el) : iconOnMedia(el))) { // text first: the photo check reads the layout (4.104)
+          // A part of a kept headline without a box of its own is where the headline is (nivea.com, display: contents, 4.178).
+          const boxless = !!inherits && st.keptOnMedia.has(pEl) && cs.display === 'contents';
+          if (boxless || (tc0 && overMedia(el)) || (hasOwnText(el) ? onOpaqueMedia(el) : iconOnMedia(el))) { // text first: the photo check reads the layout (4.104)
             // Written out, so a remapped wrapper's color is not inherited instead.
             writes.push(['color', colorCss]);
-          } else if (!loose.has(el) || !loose.get(el).color) addText('color', colorCss);
+            st.keptOnMedia.add(el);
+          } else {
+            st.keptOnMedia.delete(el);
+            if (!loose.has(el) || !loose.get(el).color) addText('color', colorCss);
+          }
           // Light text over a big canvas/video/image (stripe.com nav over its hero artwork, 4.47a):
           // the designer made it dark for the bright parts of the artwork. A soft dark halo keeps it
           // readable there and is invisible over the dark page.
@@ -4044,6 +4056,7 @@
   function needsHalo(was, now) {
     return !!now && now.a > 0.5 && Color.rgbToOklch(now).l >= HALO_MIN_L && !(was && Color.rgbToOklch(was).l >= HALO_MIN_L);
   }
+  const GLASS_MAX_ALPHA = 0.6; // a button's own color that lets the photo under it through
   const KEEP_OVER_MEDIA_L = 0.85;
   /** Share of a relative box [x0,y0,x1,y1] (0..1) of an RGBA sample that is opaque (alpha >= 0.9). Pure (4.59). */
   function opaqueShare(data, w, h, box) {
