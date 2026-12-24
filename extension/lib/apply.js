@@ -72,6 +72,7 @@
         bgPics: new WeakSet(), // elements read with a url() background (for applyBgLogos)
         bgQueue: [], // the new ones of these, for queueBgLogos
         sprites: new Map(), // address of an external <use> picture -> { els } while it loads, then { dark } (darkSpriteUse)
+        keptLabels: new Map(), // kept button -> its label color, until the pass is written (holdKeptLabels)
         lateMedia: new WeakMap(), // picture still loading -> texts drawn over it (readWhenLoaded)
         pseudoPics: new Map(), // picture of a ::before/::after -> { els } while it loads, then { copy } (pseudoPicture)
         origBg: new WeakMap(), // element -> original opaque background luminance, or null
@@ -1156,6 +1157,7 @@
               // A label color that comes from the parent would follow the parent's new light color
               // (ikea.com: yellow <span> in a plain <a>, 4.120).
               if (pEl0 && st.textColor.get(pEl0) === labelCss) kept.push(['color', labelCss]);
+              else st.keptLabels.set(el, labelCss);
               if (kept.length) jobs.push([el, kept]);
               continue;
             }
@@ -1689,6 +1691,7 @@
       }
       for (const [el] of jobs) st.after.set(el, el.getAttribute('style'));
       for (const el of keeps) el.setAttribute(KEEP_ATTR, '');
+      if (st.keptLabels.size) holdKeptLabels(win, st);
       try { applyMaps(doc); } catch (e) { /* ignore */ }
       queueBgLogos(doc, win);
       queueStateRules(doc, win, map);
@@ -1705,6 +1708,23 @@
 
   // Closed boxes left out of the last full pass, for the observer that starts after it: { doc, boxes }.
   let unread = null;
+
+  /**
+   * A label left as the site made it can still change: light-dark() answers with its dark side once <html> has
+   * color-scheme: dark (newscientist.com's "Subscribe now": white on yellow). Those get their color written out.
+   */
+  function holdKeptLabels(win, st) {
+    const moved = Array.from(st.keptLabels).filter(([el, css]) => el.isConnected && win.getComputedStyle(el).color !== css);
+    st.keptLabels.clear();
+    for (const [el, css] of moved) {
+      if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+      let w = st.written.get(el);
+      if (!w) st.written.set(el, (w = new Map()));
+      el.style.setProperty('color', css, 'important');
+      w.set('color', el.style.getPropertyValue('color'));
+      st.after.set(el, el.getAttribute('style'));
+    }
+  }
 
   function applyBaseline(doc, win, mapFn) {
     const html = doc.documentElement;
