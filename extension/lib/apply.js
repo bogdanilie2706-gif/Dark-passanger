@@ -28,7 +28,26 @@
   const PSEUDO_CSS = HOLD_RULE + '\n' + ['::before', '::after', '::placeholder'].flatMap((ps) => PSEUDO_PROPS.map((prop) => {
     const k = pseudoToken(ps, prop);
     return `[data-dp-id~="${k}"]:not(${NOT_ID})${ps}{${prop}:var(--dp-${k}) !important}`;
-  })).join('\n');
+  })).join('\n') +
+    // A component's own `::slotted(h2){color:... !important}` beats even our inline color on the page's <h2> (ns.nl's
+    // tile titles, 4.172): answered from inside the component.
+    `\n::slotted([data-dp-id~="s2"]:not(${NOT_ID})){color:var(--dp-s2) !important}`;
+  const slottedForce = new WeakMap(); // shadow root -> { n, yes }: sheets seen, does one force a color on slotted elements
+  /** Does a sheet of this shadow root set an !important color with ::slotted()? */
+  function forcesSlotted(root) {
+    let sheets = [];
+    try { sheets = Array.from(root.styleSheets).concat(Array.from(root.adoptedStyleSheets || [])); } catch (e) { /* what is there */ }
+    const known = slottedForce.get(root);
+    if (known && known.n === sheets.length) return known.yes;
+    const yes = sheets.some((sh) => {
+      try {
+        return Array.from(sh.cssRules).some((q) => q.selectorText && q.selectorText.includes('::slotted(') && !q.selectorText.includes('data-dp-id') &&
+          q.style.getPropertyPriority('color') === 'important');
+      } catch (e) { return false; }
+    });
+    slottedForce.set(root, { n: sheets.length, yes });
+    return yes;
+  }
   const hasPseudoId = (el) => el.hasAttribute('data-dp-id') || el.hasAttribute('data-dp-hold');
   const SIDES = ['top', 'right', 'bottom', 'left'];
   const EARLY_STYLE_ID = 'dark-passenger-style';
@@ -1531,6 +1550,11 @@
           }
           if (el === body && st.canvasClear === 'light') writes.push(['color-scheme', 'dark']); // fields and scrollbars
           if (writes.length) { jobs.push([el, writes, hasTransition(cs) ? motionOnly(cs.transitionProperty) : ""]); jobOf.set(el, writes); }
+          const into = el.parentElement && el.parentElement.shadowRoot; // not pEl0: that is the host for its inner elements too
+          if (into && forcesSlotted(into)) {
+            const cw = writes.find((w) => w[0] === 'color');
+            if (cw) pseudoJobs.push([el, '::slotted', [['color', cw[1]]]]);
+          }
           if (STACK_BLENDS.has(blendMode) && el.parentElement && (el.textContent || '').trim()) stacks.push([el, blendMode]);
 
           // SVG elements have no ::before/::after boxes (4.104: duolingo's thousands of SVG nodes).
@@ -1682,8 +1706,8 @@
         }
         pseudoOverrides += decls.length;
         const rn = el.getRootNode ? el.getRootNode() : null;
-        const box = shadowHost(rn) ? rn : html; // document styles don't reach into shadow trees
-        if (!(box === html ? doc : box).getElementById(PSEUDO_STYLE_ID)) {
+        const box = pseudo === '::slotted' ? el.parentElement && el.parentElement.shadowRoot : shadowHost(rn) ? rn : html; // document styles don't reach into shadow trees
+        if (box && !(box === html ? doc : box).getElementById(PSEUDO_STYLE_ID)) {
           const ps = doc.createElement('style');
           ps.id = PSEUDO_STYLE_ID;
           ps.textContent = PSEUDO_CSS;
@@ -5968,7 +5992,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

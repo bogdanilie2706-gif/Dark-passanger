@@ -202,3 +202,12 @@ test('shadowHost: a removed link is no shadow root, although it has a host (4.16
   assert.deepStrictEqual(A.ancestorsOf(label), [link]);
   assert.deepStrictEqual(A.ancestorsOf({ ...label, isConnected: false }), []);
 });
+
+test('forcesSlotted: a component that forces a color on the elements put into it (4.172, ns.nl)', () => {
+  const rule = (selectorText, prio) => ({ selectorText, style: { getPropertyPriority: () => prio } });
+  const root = (...rules) => ({ styleSheets: [], adoptedStyleSheets: [{ cssRules: rules }] });
+  assert.strictEqual(A.forcesSlotted(root(rule('::slotted(h2)', 'important'))), true);
+  assert.strictEqual(A.forcesSlotted(root(rule('::slotted(h2)', ''))), false); // our inline color wins
+  assert.strictEqual(A.forcesSlotted(root(rule('h2', 'important'))), false);
+  assert.strictEqual(A.forcesSlotted(root(rule('::slotted([data-dp-id~="s2"])', 'important'))), false); // our own sheet
+});
