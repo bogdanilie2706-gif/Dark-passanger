@@ -455,3 +455,12 @@ test('smallDrawnWidth: only pictures drawn small (nature.org menu arrows)', () =
   assert.strictEqual(smallDrawnWidth('contain', 10), null);
   assert.strictEqual(smallDrawnWidth('100% 100%', 10), null);
 });
+
+test('isFadePixels: a light strip fading sideways, not a white icon (clevelandclinic.org)', () => {
+  const make = (w, h, px) => { const d = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d.set(px(x, y), (y * w + x) * 4); return d; };
+  assert.strictEqual(A.isFadePixels(make(16, 40, (x) => [240, 240, 240, 255 - x * 17]), 16, 40), true);
+  assert.strictEqual(A.isFadePixels(make(16, 40, (x) => [240, 240, 240, x * 17]), 16, 40), true);
+  assert.strictEqual(A.isFadePixels(make(16, 40, (x) => [20, 20, 20, 255 - x * 17]), 16, 40), false);
+  assert.strictEqual(A.isFadePixels(make(16, 16, (x, y) => [255, 255, 255, Math.hypot(x - 8, y - 8) < 6 ? 255 : 0]), 16, 16), false);
+  assert.strictEqual(A.isFadePixels(make(16, 16, () => [255, 255, 255, 255]), 16, 16), false);
+});
