@@ -3342,7 +3342,8 @@
     if (!color || color.a < 0.5 || !under) return false;
     const l = Color.rgbToOklch(color).l;
     const lu = Color.rgbToOklch(under).l;
-    return (l < 0.45 && lu > 0.8) || (l > 0.8 && lu < 0.45);
+    // Up to a middle tone: white menu lines on csid.ro's red bar.
+    return (l < 0.45 && lu > 0.8) || (l > 0.8 && lu < 0.58);
   }
 
   /** Pure: a small light circle drawn with a border on a dark ground: the glass of a magnifier (g4media.ro), kept as it is. */
@@ -3350,7 +3351,7 @@
     if (!(w >= 6 && h >= 6 && w <= 32 && h <= 32) || Math.abs(w - h) > 3 || !color || !under) return false;
     const rad = parseFloat(radius);
     if (!(/%/.test(radius) ? rad >= 50 : rad >= w / 2)) return false;
-    return Color.rgbToOklch(color).l > 0.8 && Color.rgbToOklch(under).l < 0.45;
+    return Color.rgbToOklch(color).l > 0.8 && Color.rgbToOklch(under).l < 0.58;
   }
 
   /**
@@ -3943,6 +3944,22 @@
     return { r: 255, g: 255, b: 255, a: 1 };
   }
 
+  /** Did the picture stand on a dark surface before theming? A see-through one counts from half opaque, over white. */
+  function onDarkGround(st, win, el) {
+    for (let p = parentOf(el); p; p = parentOf(p)) {
+      const c = Color.parse(st.origBgCss.has(p) ? st.origBgCss.get(p) : win.getComputedStyle(p).backgroundColor);
+      if (!c || c.a < 0.5) continue;
+      const on = (v) => v * c.a + 255 * (1 - c.a);
+      return Color.rgbToOklch({ r: on(c.r), g: on(c.g), b: on(c.b), a: 1 }).l < 0.45;
+    }
+    return false;
+  }
+  /** A logo with light parts made for the dark bar it stands on (digisport.ro: its white letters turned black). */
+  function madeForDark(doc, img, cls) {
+    const st = states.get(doc);
+    return cls.lightFrac >= 0.08 && !!st && !!doc.defaultView && onDarkGround(st, doc.defaultView, img);
+  }
+
   const ICON_BACKDROP_DARK = 0.3;
   const ICON_INVERT_MAX_L = 0.56;
   const ICON_VIVID_SHARE = 0.1;
@@ -4032,7 +4049,7 @@
       // Dark brand-colored letters beside ink of another, mid-dark color and nothing light (lunduniversity.lu.se:
       // navy name, bronze seal).
       (!invert && !backdrop && n > 0 && transparentFrac >= 0.3 && darkColored >= 0.3 * n && light === 0 && avgL < 0.5);
-    return { transparentFrac, avgL, avgC, darkFrac, invert, backdrop, darkInk };
+    return { transparentFrac, avgL, avgC, darkFrac, invert, backdrop, darkInk, lightFrac: n ? light / n : 0 };
   }
 
   /**
@@ -4373,6 +4390,7 @@
       return 'tainted';
     }
     const cls = classifyIconPixels(data, w, h);
+    if ((cls.darkInk || cls.backdrop || cls.invert) && madeForDark(doc, img, cls)) return 'checked';
     if (cls.darkInk && recolorIcon(doc, img, img, 0, 0, { pixels: liftDarkInkPixels })) return 'recolored';
     if (textShaped && !cls.invert) return dimWhiteBoxImage(doc, img, r);
     if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h) && recolorIcon(doc, img, img, 0, 0, { clearWhite: true })) return 'recolored';
@@ -4718,6 +4736,7 @@
         const cls = classifyIconPixels(data, w, h);
         const nw = src.naturalWidth || src.width;
         const nh = src.naturalHeight || src.height;
+        if ((cls.darkInk || cls.backdrop || cls.invert) && madeForDark(doc, img, cls)) return;
         if (cls.darkInk) withPaused(() => { if (!recolorIcon(doc, img, src, nw, nh, { pixels: liftDarkInkPixels })) backdropIcon(img); });
         else if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h)) withPaused(() => recolorIcon(doc, img, src, nw, nh, { clearWhite: true }));
         else if (cls.backdrop) withPaused(() => { if (!recolorIcon(doc, img, src, nw, nh)) backdropIcon(img); });

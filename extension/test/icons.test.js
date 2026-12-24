@@ -501,3 +501,11 @@ test('isLetterPlate: a box under light lettering is a plate (prosport.ro)', () =
   assert.strictEqual(A.isLetterPlate(box, [{ rect: { left: 5, top: 4, width: 60, height: 30 } }]), false);
   assert.strictEqual(A.isLetterPlate(box, []), false);
 });
+
+test('isIconBar: white menu lines on a middle-red bar (csid.ro); classifyIconPixels reports light parts', () => {
+  const c = (r, g, b) => ({ r, g, b, a: 1 });
+  assert.strictEqual(A.isIconBar(25, 3, c(255, 255, 255), c(196, 26, 60)), true);
+  const d = new Uint8ClampedArray(20 * 10 * 4);
+  for (let i = 0; i < 100; i++) d.set(i < 50 ? [255, 255, 255, 255] : [10, 10, 30, 255], i * 4);
+  assert.strictEqual(A.classifyIconPixels(d, 20, 10).lightFrac, 0.5);
+});
