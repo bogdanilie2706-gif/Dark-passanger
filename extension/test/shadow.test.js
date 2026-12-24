@@ -188,3 +188,17 @@ test('expandRoots: a root inside one that is already expanded is not expanded ag
   const out = A.expandRoots({ defaultView: null }, [top, child, other, leaf]).map((e) => e.name);
   assert.deepStrictEqual(out, ['top', 'child', 'leaf', 'other']);
 });
+
+test('shadowHost: a removed link is no shadow root, although it has a host (4.167, garmin.com)', () => {
+  const host = { localName: 'my-menu' };
+  assert.strictEqual(A.shadowHost({ nodeType: 11, host }), host);
+  assert.strictEqual(A.shadowHost({ nodeType: 11 }), null); // a plain fragment
+  assert.strictEqual(A.shadowHost({ nodeType: 9 }), null);
+  assert.strictEqual(A.shadowHost(null), null);
+  const link = { nodeType: 1, localName: 'a', host: 'www.garmin.com', parentElement: null, isConnected: false };
+  link.getRootNode = () => link;
+  assert.strictEqual(A.shadowHost(link), null);
+  const label = { nodeType: 1, parentElement: link, isConnected: true, getRootNode: () => link };
+  assert.deepStrictEqual(A.ancestorsOf(label), [link]);
+  assert.deepStrictEqual(A.ancestorsOf({ ...label, isConnected: false }), []);
+});

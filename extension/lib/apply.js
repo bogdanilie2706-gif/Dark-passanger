@@ -514,8 +514,16 @@
   // Parent element, crossing a shadow root boundary to its host.
   function parentOf(el) {
     if (el.parentElement) return el.parentElement;
-    const rn = el.getRootNode ? el.getRootNode() : null;
-    return rn && rn.host ? rn.host : null;
+    return shadowHost(el.getRootNode ? el.getRootNode() : null);
+  }
+
+  /**
+   * The element a shadow root belongs to, else null. Pure, unit-tested. The root of a removed piece of page is its top
+   * element, and a link has a `host` of its own, the site's name as text: garmin.com removes links while it starts, that
+   * text got into the queue, sorting it failed, and everything that waited was never themed (white header, 4.167).
+   */
+  function shadowHost(root) {
+    return root && root.nodeType === 11 && root.host ? root.host : null;
   }
 
   // The page's own text color of an element. When the element is re-read while its parent still
@@ -992,9 +1000,14 @@
       if (!hit) return false;
       const [m, b] = hit;
       for (let p = el; p && p !== body && !p.contains(m); p = p.parentElement) {
-        const pb = Color.parse(win.getComputedStyle(p).backgroundColor);
+        const pcs = win.getComputedStyle(p);
+        const pb = Color.parse(pcs.backgroundColor);
         if (pb && pb.a > 0.3) return false; // a card or scrim between text and photo
         if (plateBefore(p, r, win)) return false;
+        // ... or a light veil drawn as a gradient, which we turn dark (polimi.it's menu and headline, 4.166).
+        const veil = pcs.backgroundImage.includes('gradient(') ? gradientAt(pcs.backgroundImage, p.getBoundingClientRect(), r) : null;
+        const w = veil && veil.a > 0.3 && st.written.get(p);
+        if (veil && veil.a > 0.3 && ((w && w.has('background-image')) || Color.rgbToOklch(veil).l >= VEIL_LIGHT_L)) return false;
       }
       if (m.localName === 'video') return true;
       let data = mediaAlpha.get(m);
@@ -1657,7 +1670,7 @@
         }
         pseudoOverrides += decls.length;
         const rn = el.getRootNode ? el.getRootNode() : null;
-        const box = rn && rn.host ? rn : html; // document styles don't reach into shadow trees
+        const box = shadowHost(rn) ? rn : html; // document styles don't reach into shadow trees
         if (!(box === html ? doc : box).getElementById(PSEUDO_STYLE_ID)) {
           const ps = doc.createElement('style');
           ps.id = PSEUDO_STYLE_ID;
@@ -2457,7 +2470,7 @@
   /** Is el's color only inherited? (no index, a shadow tree, a browser default, an attribute or own inline color: no) */
   function colorOnlyInherited(idx, el) {
     if (!idx || !el.matches || UA_COLOR_TAGS.has(el.localName) || (el.namespaceURI !== 'http://www.w3.org/1999/xhtml' && el.namespaceURI !== SVG_NS)) return false;
-    if (el.shadowRoot || (el.getRootNode && el.getRootNode().host) || el.hasAttribute('color') || el.hasAttribute('popover')) return false;
+    if (el.shadowRoot || (el.getRootNode && shadowHost(el.getRootNode())) || el.hasAttribute('color') || el.hasAttribute('popover')) return false;
     if (el.style && el.style.getPropertyValue('color')) return false;
     return !mayHavePseudoBox(idx, el); // same lookup: selectors by subject, tested with matches()
   }
@@ -2817,6 +2830,7 @@
   // Ancestors of el (through shadow hosts), outermost first, html included.
   function ancestorsOf(el) {
     const out = [];
+    if (!el.isConnected) return out; // removed since: not themed, so nothing above it is needed
     for (let p = parentOf(el); p; p = parentOf(p)) out.unshift(p);
     return out;
   }
@@ -2844,7 +2858,7 @@
     for (let cur = el; cur; ) {
       chain.unshift(cur);
       const rn = cur.getRootNode ? cur.getRootNode() : null;
-      cur = rn && rn.host ? rn.host : null;
+      cur = shadowHost(rn);
     }
     return chain;
   }
@@ -3285,6 +3299,54 @@
     const stops = Color.extractColors(img).map((x) => Color.parse(x.css));
     if (!stops.length) return false;
     return stops.every((c) => c && c.a > 0.5 && Color.contrast(c, own) <= GRADIENT_SAME_CONTRAST);
+  }
+
+  const VEIL_LIGHT_L = 0.8;
+  const GRADIENT_SIDES = { 'to top': 0, 'to right': 90, 'to bottom': 180, 'to left': 270 };
+  /**
+   * Pure (4.166): the color of a straight gradient (one layer; up, down, left or right) under the middle of `r`, when it fills
+   * the box `b`: a headline above the strong part of a fade still lies on the clear photo. Null when it is another kind.
+   */
+  function gradientAt(img, b, r) {
+    const m = /^linear-gradient\((.*)\)$/.exec(String(img || '').trim());
+    if (!m) return null;
+    const parts = splitTop(m[1], (ch) => ch === ',').map((x) => x.trim());
+    let deg = 180;
+    if (/^to |deg$/.test(parts[0])) {
+      const first = parts.shift();
+      deg = first in GRADIENT_SIDES ? GRADIENT_SIDES[first] : parseFloat(first);
+    }
+    const w = b.right - b.left, h = b.bottom - b.top;
+    if (![0, 90, 180, 270].includes(deg) || !(w > 0 && h > 0) || parts.length < 2) return null;
+    const len = deg % 180 ? w : h;
+    const x = ((r.left + r.right) / 2 - b.left) / w, y = ((r.top + r.bottom) / 2 - b.top) / h;
+    const at = Math.max(0, Math.min(1, deg === 0 ? 1 - y : deg === 90 ? x : deg === 180 ? y : 1 - x));
+    const stops = [];
+    for (const part of parts) {
+      const q = /^(.*?\)|\S+)((?:\s+-?[\d.]+(?:%|px))*)$/.exec(part);
+      const c = q && Color.parse(q[1]);
+      if (!c) return null;
+      const pos = (q[2].match(/-?[\d.]+(?:%|px)/g) || [null]).map((v) => v && (v.endsWith('%') ? parseFloat(v) / 100 : parseFloat(v) / len));
+      for (const v of pos) stops.push({ c, at: v });
+    }
+    if (stops[0].at === null) stops[0].at = 0;
+    if (stops[stops.length - 1].at === null) stops[stops.length - 1].at = 1;
+    for (let i = 1; i < stops.length; i++) {
+      if (stops[i].at === null) {
+        let j = i;
+        while (stops[j].at === null) j++;
+        const step = (stops[j].at - stops[i - 1].at) / (j - i + 1);
+        for (let k = i; k < j; k++) stops[k].at = stops[k - 1].at + step;
+      }
+      stops[i].at = Math.max(stops[i].at, stops[i - 1].at);
+    }
+    const j = stops.findIndex((x) => x.at >= at);
+    if (j <= 0) return j ? stops[stops.length - 1].c : stops[0].c;
+    const p = stops[j - 1], n = stops[j];
+    const t = n.at > p.at ? (at - p.at) / (n.at - p.at) : 1;
+    const a = p.c.a + (n.c.a - p.c.a) * t;
+    const mix = (k) => (a > 0 ? (p.c[k] * p.c.a * (1 - t) + n.c[k] * n.c.a * t) / a : n.c[k]); // premultiplied, like the browser
+    return { r: mix('r'), g: mix('g'), b: mix('b'), a };
   }
 
   const TONE_MIN_C = 0.08;
@@ -5797,7 +5859,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, shadowHost, ancestorsOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

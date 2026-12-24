@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { shouldDropBgImage } = require('../lib/apply.js');
+const { shouldDropBgImage, gradientAt } = require('../lib/apply.js');
 
 const base = { isRoot: false, repeat: 'repeat', size: 'auto', hasText: false, width: 300, height: 150, vw: 1280 };
 
@@ -117,4 +117,16 @@ test('lightTextIn: the heading decides, by its color before we wrote ours (zoter
   assert.strictEqual(lightTextIn(box, win), true);
   assert.strictEqual(lightTextIn(box, win, new Map([[h, 'rgb(20, 20, 20)']])), false);
   assert.strictEqual(lightTextIn({ color: 'rgb(0, 0, 0)', querySelector: () => null }, win), false);
+});
+
+test('gradientAt: a see-through gradient at the height of the text (4.166, polimi.it)', () => {
+  const box = { left: 0, top: 35, right: 1279, bottom: 715 };
+  const at = (img, top, bottom, left = 82, right = 658) => { const c = gradientAt(img, box, { left, right, top, bottom }); return c && { r: Math.round(c.r), a: Math.round(c.a * 100) / 100 }; };
+  const fade = 'linear-gradient(to top, rgb(255, 255, 255) 2.74%, rgba(255, 255, 255, 0) 60.44%)';
+  assert.deepStrictEqual(at(fade, 485, 702), { r: 255, a: 0.74 }); // the headline, in the strong part
+  assert.strictEqual(at(fade, 60, 120).a, 0); // a text at the top lies on the clear photo
+  assert.strictEqual(at('linear-gradient(90deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.7) 30%)', 58, 103, 1000, 1100).a, 0.7);
+  assert.deepStrictEqual(at('linear-gradient(rgb(0, 0, 0), rgb(100, 100, 100), rgb(200, 200, 200))', 375, 375), { r: 100, a: 1 }); // stops without a place, downwards
+  assert.strictEqual(at('linear-gradient(45deg, rgb(0, 0, 0), rgb(255, 255, 255))', 60, 120), null);
+  assert.strictEqual(at('radial-gradient(rgb(0, 0, 0), rgb(255, 255, 255))', 60, 120), null);
 });
