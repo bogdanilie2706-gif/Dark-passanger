@@ -1441,6 +1441,9 @@
             if (c.a >= 0.99) {
               if (!lightUnder) lightUnder = bg && bg.a >= 0.99 ? bg : originalParentBg(st, win, el);
               if (isIconRing(parseFloat(cs.width), parseFloat(cs.height), cs.borderRadius, c, lightUnder) && !(el.textContent || '').trim()) continue;
+              // A border in the very color of the ground around a box without a fill can't be seen (europa.eu's "How do
+              // you know?"): it follows the ground instead of becoming a frame.
+              if (around && around.a >= 0.99 && (!bg || bg.a === 0) && sameRgb(c, lightUnder)) m = { same: false, css: Color.toCss(around) };
               const mp = Color.parse(m.css);
               // Against the same ground as on the light page: its own color, or what is around it (a face painted by a
               // pseudo-element or an inner box is not what the outline stands out from, 4.151).
@@ -3585,6 +3588,10 @@
   const OUTLINE_LIGHT_CONTRAST = 7;
   const OUTLINE_DARK_CONTRAST = 3;
 
+  function sameRgb(a, b) {
+    return !!a && !!b && a.r === b.r && a.g === b.g && a.b === b.b;
+  }
+
   /** Pure: the border color to use instead of `mapped`, or null to keep `mapped`. */
   function visibleOutline(light, lightBg, mapped, darkBg) {
     if (!darkBg) return null;
@@ -4005,16 +4012,59 @@
     return { transparentFrac, avgL, avgC, darkFrac, invert, backdrop, darkInk };
   }
 
+  /**
+   * Pure: 1 for pixels of a solid dark colored field with lighter shapes on it (the flag in europa.eu's logo): it keeps
+   * its color, only lettering is lifted. A field fills its box, is at least half as high as the picture, and holds
+   * light or vivid pixels. null when there is none.
+   */
+  function fieldMask(data, w, h) {
+    const n = w * h;
+    const kind = new Uint8Array(n); // 1 dark colored, 2 light or vivid
+    for (let i = 0; i < n; i++) {
+      if (data[i * 4 + 3] < 200) continue;
+      const o = Color.rgbToOklch({ r: data[i * 4], g: data[i * 4 + 1], b: data[i * 4 + 2], a: 1 });
+      if (o.l < 0.5 && o.c >= 0.08) kind[i] = 1;
+      else if (o.l >= 0.7) kind[i] = 2;
+    }
+    let mask = null;
+    const seen = new Uint8Array(n);
+    for (let s = 0; s < n; s++) {
+      if (kind[s] !== 1 || seen[s]) continue;
+      const list = [s];
+      seen[s] = 1;
+      let x0 = w, x1 = 0, y0 = h, y1 = 0;
+      for (let k = 0; k < list.length; k++) {
+        const i = list[k], x = i % w, y = (i - x) / w;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+          if (j >= 0 && j < n && !seen[j] && kind[j] === 1) { seen[j] = 1; list.push(j); }
+        }
+      }
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+      if (bh < 0.5 * h || bw < 0.7 * bh || list.length < 0.7 * bw * bh) continue;
+      let on = 0;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (kind[y * w + x] === 2) on++;
+      if (on < 0.01 * bw * bh) continue;
+      if (!mask) mask = new Uint8Array(n);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) mask[y * w + x] = 1;
+    }
+    return mask;
+  }
+
   const INK_LIFT_MIN_L = 0.72;
   const INK_LIFT_MAX_C = 0.16;
   /**
    * Pure (4.93): dark colored ink keeps its hue and gets light enough for the dark page (the brand
    * color rule: hue kept, lightness adjusted). In place on RGBA data; true when a pixel changed.
    */
-  function liftDarkInkPixels(data) {
+  function liftDarkInkPixels(data, w, h) {
+    const field = w && h ? fieldMask(data, w, h) : null;
     let changed = false;
     for (let i = 0; i < data.length; i += 4) {
-      if (data[i + 3] < 20) continue;
+      if (data[i + 3] < 20 || (field && field[i >> 2])) continue;
       const o = Color.rgbToOklch({ r: data[i], g: data[i + 1], b: data[i + 2], a: 1 });
       if (o.l >= 0.5) continue;
       const rgb = Color.oklchToRgb({ l: Math.max(INK_LIFT_MIN_L, 1 - o.l * 0.75), c: Math.min(o.c, INK_LIFT_MAX_C), h: o.h });
@@ -4852,7 +4902,7 @@
       const bx = big.getContext('2d', { willReadFrequently: true });
       draw(bx, W, H);
       const id = bx.getImageData(0, 0, W, H);
-      if (cls.darkInk) liftDarkInkPixels(id.data);
+      if (cls.darkInk) liftDarkInkPixels(id.data, W, H);
       else recolorIconPixels(id.data, { keep: colorMarkMask(id.data, W, H) });
       bx.putImageData(id, 0, 0);
       return { url: big.toDataURL('image/png'), nw, nh };
@@ -5519,7 +5569,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, isFadePixels, isIconRing, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

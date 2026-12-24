@@ -474,3 +474,20 @@ test('isIconRing: a small light circle on a dark ground (the magnifier of g4medi
   assert.strictEqual(A.isIconBar(2, 7, white, navy), false);
   assert.strictEqual(A.isIconBar(2, 7, white, navy, 5), true);
 });
+
+test('fieldMask: a flag beside lettering keeps its blue, the letters are lifted (europa.eu)', () => {
+  const w = 60, h = 20, blue = [0, 51, 153, 255];
+  const d = new Uint8ClampedArray(w * h * 4);
+  const put = (x, y, c) => d.set(c, (y * w + x) * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < 28; x++) put(x, y, blue);
+  for (const x of [8, 14, 20]) for (const y of [6, 12]) { put(x, y, [255, 204, 0, 255]); put(x + 1, y, [255, 204, 0, 255]); }
+  for (let y = 4; y < 16; y++) put(40, y, blue); // a letter
+  const m = A.fieldMask(d, w, h);
+  assert.ok(m && m[0] === 1 && m[8 * w + 40] === 0);
+  assert.strictEqual(A.liftDarkInkPixels(d, w, h), true);
+  assert.deepStrictEqual([...d.slice(0, 3)], blue.slice(0, 3));
+  assert.ok(d[(8 * w + 40) * 4 + 2] > 200);
+  const plain = new Uint8ClampedArray(20 * 20 * 4);
+  for (let i = 0; i < 400; i++) plain.set(blue, i * 4);
+  assert.strictEqual(A.fieldMask(plain, 20, 20), null); // nothing on it: could be a letter
+});
