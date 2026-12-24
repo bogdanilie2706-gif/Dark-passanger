@@ -114,18 +114,79 @@
   // Features are float32 in training; round the same way so thresholds compare identically.
   const f32 = typeof Math.fround === 'function' ? Math.fround : (x) => x;
 
+  // The trees as flat arrays, made once per loaded model. Walking the JSON's 1,200 trees of small arrays row by row took
+  // 1.5 ms per row: 1 s of a first visit of sanity.io (4.163).
+  const flat = new WeakMap();
+  function flatten(model) {
+    let f = flat.get(model);
+    if (f) return f;
+    f = model.outputs.map((o) => {
+      const n = o.trees.reduce((sum, t) => sum + t[0].length, 0);
+      const out = {
+        base: o.base,
+        roots: new Int32Array(o.trees.length),
+        feature: new Int16Array(n),
+        limit: new Float64Array(n), // threshold, or the value of a leaf
+        left: new Int32Array(n),
+        right: new Int32Array(n),
+      };
+      let at = 0;
+      o.trees.forEach(([feat, thr, l, r, v], k) => {
+        out.roots[k] = at;
+        for (let j = 0; j < feat.length; j++) {
+          const leaf = feat[j] === -1;
+          out.feature[at + j] = feat[j];
+          out.limit[at + j] = leaf ? v[j] : thr[j];
+          out.left[at + j] = leaf ? 0 : at + l[j];
+          out.right[at + j] = leaf ? 0 : at + r[j];
+        }
+        at += feat.length;
+      });
+      return out;
+    });
+    flat.set(model, f);
+    return f;
+  }
+
+  /**
+   * Raw model outputs [[L,a,b], ...] for many feature vectors: same numbers as one by one, tree by tree (a tree stays in
+   * the processor's cache while all rows go through it). Equal vectors are computed once and share one result array.
+   */
+  function predictVectors(model, list) {
+    const index = new Map();
+    const unique = [];
+    const which = list.map((x) => {
+      const key = x.join();
+      let i = index.get(key);
+      if (i === undefined) { i = unique.length; index.set(key, i); unique.push(x); }
+      return i;
+    });
+    const width = list.length ? list[0].length : 0;
+    const xs = new Float32Array(unique.length * width);
+    unique.forEach((x, i) => xs.set(x, i * width));
+    const res = unique.map(() => []);
+    for (const { base, roots, feature, limit, left, right } of flatten(model)) {
+      const acc = new Float64Array(unique.length).fill(base);
+      for (let t = 0; t < roots.length; t++) {
+        const root = roots[t];
+        for (let i = 0, off = 0; i < acc.length; i++, off += width) {
+          let j = root;
+          let f = feature[j];
+          while (f !== -1) {
+            j = xs[off + f] <= limit[j] ? left[j] : right[j];
+            f = feature[j];
+          }
+          acc[i] += limit[j];
+        }
+      }
+      for (let i = 0; i < acc.length; i++) res[i].push(acc[i]);
+    }
+    return which.map((i) => res[i]);
+  }
+
   /** Raw model output [L,a,b] for a feature vector. */
   function predictVector(model, x) {
-    const xs = x.map(f32);
-    return model.outputs.map((o) => {
-      let acc = o.base;
-      for (const [f, t, l, r, v] of o.trees) {
-        let j = 0;
-        while (f[j] !== -1) j = xs[f[j]] <= t[j] ? l[j] : r[j];
-        acc += v[j];
-      }
-      return acc;
-    });
+    return predictVectors(model, [x])[0];
   }
 
   /** Dark color for one row: returns [r,g,b,a] (alpha kept from the light color). */
@@ -136,7 +197,7 @@
     return rgb;
   }
 
-  const api = { PROPS, TAGS, rgbToOklab, oklabToRgb, contrast, sitePalette, features, predictVector, predict };
+  const api = { PROPS, TAGS, rgbToOklab, oklabToRgb, contrast, sitePalette, features, predictVector, predictVectors, predict };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPModel = api;
 })(typeof self !== 'undefined' ? self : this);

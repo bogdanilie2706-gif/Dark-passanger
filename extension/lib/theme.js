@@ -208,8 +208,10 @@
     const pal = M.sitePalette(rows);
     const acc = new Map();
     const lightOf = new Map();
-    for (const row of rows) {
-      const lab = M.predictVector(model, M.features(row, pal));
+    const labs = M.predictVectors(model, rows.map((row) => M.features(row, pal)));
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      const lab = labs[i];
       const k = keyOf(row.prop, row.light);
       const w = weightOf(row);
       let e = acc.get(k);
