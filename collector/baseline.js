@@ -194,6 +194,9 @@ async function run(items, extDir, shotName, done) {
             if (!(await settled(page))) console.log(`  ${it.id}: visit ${n} did not settle in 45 s`);
             if (n === 1) await sleep(1500); // the learned theme is saved
           }
+          // A web font arriving after the theme changes every text width (mailchimp.com, 4% of the picture).
+          const fonts = await page.evaluate(() => Promise.race([document.fonts.ready.then(() => [...document.fonts].filter((f) => f.status !== "unloaded").map((f) => f.family + f.weight + " " + f.status).join(", ")), new Promise((r) => setTimeout(r, 10000, "timeout"))]));
+          if (process.env.DEBUG_FONTS) console.log(`  ${it.id}: ${fonts}`);
           const record = await page.evaluate(RECORD);
           const height = await page.evaluate((m) => Math.min(m, document.documentElement.scrollHeight), MAX_HEIGHT);
           const png = path.join(ITEMS, it.id, shotName);
