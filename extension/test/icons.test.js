@@ -509,3 +509,25 @@ test('isIconBar: white menu lines on a middle-red bar (csid.ro); classifyIconPix
   for (let i = 0; i < 100; i++) d.set(i < 50 ? [255, 255, 255, 255] : [10, 10, 30, 255], i * 4);
   assert.strictEqual(A.classifyIconPixels(d, 20, 10).lightFrac, 0.5);
 });
+
+test('colorMarkMask: a dark part standing free beside the color is lifted, details inside stay (nature.org)', () => {
+  const w = 40, h = 20, d = new Uint8ClampedArray(w * h * 4);
+  const box = (x0, y0, x1, y1, c) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) d.set(c, (y * w + x) * 4); };
+  box(2, 2, 22, 18, [40, 160, 60, 255]); // green leaf
+  box(8, 7, 14, 12, [10, 10, 10, 255]); // black detail inside
+  box(22, 8, 36, 12, [10, 20, 50, 255]); // navy digit touching the leaf at one side
+  const m = A.colorMarkMask(d, w, h);
+  assert.strictEqual(m[4 * w + 4], 1);
+  assert.strictEqual(m[9 * w + 10], 1);
+  assert.strictEqual(m[10 * w + 30], 0);
+});
+
+test('onDarkGround: a dark bar counts, the page wearing our own color does not (digisport.ro, nature.org)', () => {
+  const html = { bg: 'rgb(27, 27, 27)' }, body = { bg: 'rgb(27, 27, 27)', parentElement: html };
+  const nav = { bg: 'rgba(10, 9, 31, 0.8)', parentElement: body }, plain = { bg: 'rgba(0, 0, 0, 0)', parentElement: body };
+  const doc = { body, documentElement: html };
+  const win = { getComputedStyle: (e) => ({ backgroundColor: e.bg }) };
+  const st = { origBgCss: new Map() };
+  assert.strictEqual(A.onDarkGround(st, win, { parentElement: nav, ownerDocument: doc }), true);
+  assert.strictEqual(A.onDarkGround(st, win, { parentElement: plain, ownerDocument: doc }), false);
+});

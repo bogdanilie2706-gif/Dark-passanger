@@ -75,7 +75,7 @@ export function robotsAnswer(status, text = '') {
   return { skip: status ? `robots.txt answers ${status}` : 'robots.txt did not answer' };
 }
 
-const BOT_WORDS = /verify (that )?you('| a)re (a )?human|are you a robot|captcha|access denied|just a moment|press (and|&) hold|security (verification|check)|you have been blocked/i;
+const BOT_WORDS = /verify (that )?you('| a)re (a )?human|are you a robot|captcha|access denied|just a moment|press (and|&) hold|security (verification|check)|you have been blocked|session is temporarily paused|slide right to/i;
 
 /** Pure: why this visit is a bot check, or null. */
 export function botCheck({ status = 200, title = '', text = '', html = '', frames = [] }) {

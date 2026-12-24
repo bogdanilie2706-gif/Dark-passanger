@@ -72,6 +72,7 @@
         bgPics: new WeakSet(), // elements read with a url() background (for applyBgLogos)
         bgQueue: [], // the new ones of these, for queueBgLogos
         sprites: new Map(), // address of an external <use> picture -> { els } while it loads, then { dark } (darkSpriteUse)
+        lightLogos: new Set(), // changed logos with light parts, looked at again when the bar under them is read (madeForDark)
         keptLabels: new Map(), // kept button -> its label color, until the pass is written (holdKeptLabels)
         lateMedia: new WeakMap(), // picture still loading -> texts drawn over it (readWhenLoaded)
         pseudoPics: new Map(), // picture of a ::before/::after -> { els } while it loads, then { copy } (pseudoPicture)
@@ -1699,6 +1700,7 @@
       for (const [el] of jobs) st.after.set(el, el.getAttribute('style'));
       for (const el of keeps) el.setAttribute(KEEP_ATTR, '');
       if (st.keptLabels.size) holdKeptLabels(win, st);
+      if (st.lightLogos.size) freeDarkBarLogos(win, st);
       try { applyMaps(doc); } catch (e) { /* ignore */ }
       queueBgLogos(doc, win);
       queueStateRules(doc, win, map);
@@ -3947,6 +3949,9 @@
   /** Did the picture stand on a dark surface before theming? A see-through one counts from half opaque, over white. */
   function onDarkGround(st, win, el) {
     for (let p = parentOf(el); p; p = parentOf(p)) {
+      // The page itself does not count: before it is read it wears our own dark color (nature.org), and a dark page
+      // is not themed at all.
+      if (p === el.ownerDocument.body || p === el.ownerDocument.documentElement) return false;
       const c = Color.parse(st.origBgCss.has(p) ? st.origBgCss.get(p) : win.getComputedStyle(p).backgroundColor);
       if (!c || c.a < 0.5) continue;
       const on = (v) => v * c.a + 255 * (1 - c.a);
@@ -3957,7 +3962,27 @@
   /** A logo with light parts made for the dark bar it stands on (digisport.ro: its white letters turned black). */
   function madeForDark(doc, img, cls) {
     const st = states.get(doc);
-    return cls.lightFrac >= 0.08 && !!st && !!doc.defaultView && onDarkGround(st, doc.defaultView, img);
+    if (!(cls.lightFrac >= 0.08) || !st || !doc.defaultView) return false;
+    if (onDarkGround(st, doc.defaultView, img)) return true;
+    st.lightLogos.add(img); // the site's stylesheet may color the bar later
+    return false;
+  }
+
+  const LOGO_PROPS = ['filter', 'object-position', 'background-color', 'background-origin', 'background-image', 'background-size', 'background-position', 'background-repeat', 'box-shadow', 'border-radius'];
+  /** Logos changed before the dark bar under them was known get their own look back. */
+  function freeDarkBarLogos(win, st) {
+    for (const img of st.lightLogos) {
+      if (!img.isConnected) { st.lightLogos.delete(img); continue; }
+      if (img.dataset[ATTR] === undefined || !onDarkGround(st, win, img)) continue;
+      st.lightLogos.delete(img);
+      const own = img.ownerDocument.createElement('i');
+      if (img.dataset[ATTR] !== NONE) own.setAttribute('style', img.dataset[ATTR]);
+      for (const p of LOGO_PROPS) {
+        img.style.removeProperty(p);
+        const v = own.style.getPropertyValue(p);
+        if (v) img.style.setProperty(p, v, own.style.getPropertyPriority(p));
+      }
+    }
   }
 
   const ICON_BACKDROP_DARK = 0.3;
@@ -4442,9 +4467,41 @@
           comp.push(j);
         }
       }
-      if (color >= MARK_COLOR_SHARE * comp.length) for (const i of comp) keep[i] = 1;
+      if (color < MARK_COLOR_SHARE * comp.length) continue;
+      for (const i of comp) keep[i] = 1;
+      freeDarkParts(data, w, h, comp, keep, (i) => isInk(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]));
     }
     return keep;
+  }
+
+  const MARK_PART_OPEN = 0.65; // share of a dark part's outline that borders on see-through
+  /**
+   * Pure: dark parts of a colored mark that stand mostly free (nature.org's navy "75" beside its green leaf) would
+   * vanish on the dark page: they are not kept. Outlines and details inside the color (a black eagle on a red disc) stay.
+   */
+  function freeDarkParts(data, w, h, comp, keep, isDark) {
+    const seen = new Set();
+    const parts = [];
+    for (const s of comp) {
+      if (seen.has(s) || !isDark(s)) continue;
+      const part = [s];
+      seen.add(s);
+      let open = 0;
+      let edge = 0;
+      for (let q = 0; q < part.length; q++) {
+        const i = part[q];
+        const x = i % w;
+        for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+          if (j < 0 || j >= w * h || data[j * 4 + 3] < 51) { open++; edge++; continue; }
+          if (!isDark(j)) { edge++; continue; }
+          if (!seen.has(j)) { seen.add(j); part.push(j); }
+        }
+      }
+      if (part.length >= 0.005 * comp.length) parts.push({ part, open: open / edge });
+    }
+    // One free part says it is lettering: its other pieces, cut up by leaves and flowers, go light with it.
+    if (!parts.some((p) => p.part.length >= 0.03 * comp.length && p.open >= MARK_PART_OPEN)) return;
+    for (const p of parts) if (p.open >= 0.25) for (const i of p.part) keep[i] = 0;
   }
 
   const RECOLOR_NEUTRAL = 40; // max - min channel spread of a "neutral" pixel
@@ -5611,7 +5668,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, isBoxShape, isLetterPlate, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, onDarkGround, isBoxShape, isLetterPlate, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
