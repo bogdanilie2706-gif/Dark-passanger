@@ -92,6 +92,22 @@
     {
       "url": "https://www.wikihow.com/Main-Page",
       "label": "Illustrated how-to guides (drawings, green brand) · no dark theme"
+    },
+    {
+      "url": "https://www.garmin.com/en-US/",
+      "label": "Watch and GPS maker (header menu stayed light on some visits) · no dark theme"
+    },
+    {
+      "url": "https://www.lmu.de/en/",
+      "label": "University of Munich (words appeared instead of the menu icons) · no dark theme"
+    },
+    {
+      "url": "https://www.uffizi.it/en",
+      "label": "Uffizi museum (black headline on a darkened painting) · no dark theme"
+    },
+    {
+      "url": "https://www.nivea.com/",
+      "label": "Skin care brand (logo disc turned pale) · no dark theme"
     }
   ],
   "ownDark": [
