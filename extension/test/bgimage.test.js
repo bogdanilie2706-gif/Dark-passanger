@@ -145,3 +145,12 @@ test('strips: a gradient drawn as a thin repeated picture is mapped, a dark one 
   assert.strictEqual(A.darkenStripPixels(dark, map), false);
   assert.deepStrictEqual(Array.from(dark), [30, 60, 30, 255, 40, 80, 40, 255]);
 });
+
+test('weakestStop: a radial veil is at least as strong as its weakest color (4.170, uffizi.it)', () => {
+  const f = A.weakestStop;
+  assert.strictEqual(f('radial-gradient(rgb(255, 255, 255), rgba(255, 255, 255, 0.6))').a, 0.6);
+  assert.strictEqual(f('linear-gradient(35deg, rgb(255, 255, 255), rgba(255, 255, 255, 0))').a, 0); // clear at one end
+  assert.strictEqual(f('radial-gradient(rgb(255, 255, 255), rgb(0, 0, 0))'), null); // light and dark
+  assert.strictEqual(f('radial-gradient(rgb(255, 255, 255), rgb(250, 250, 250)), url("a.jpg")'), null);
+  assert.strictEqual(f('none'), null);
+});

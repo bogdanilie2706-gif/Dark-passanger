@@ -983,6 +983,15 @@
     // Pictures down to card size count here (lego.com's 155x218 category cards with the label
     // drawn on the picture, 4.85): the opaque-under-the-text check below keeps it precise.
     let cardMedia = null;
+    // A light veil drawn as a gradient, which we turn dark (polimi.it's menu and headline, 4.166; a box beside the text
+    // on uffizi.it, 4.170).
+    const veiled = (p, pcs, r) => {
+      const img = pcs.backgroundImage || '';
+      const veil = img.includes('gradient(') ? gradientAt(img, p.getBoundingClientRect(), r) || weakestStop(img) : null;
+      if (!veil || !(veil.a > 0.3)) return false;
+      const w = st.written.get(p);
+      return !!(w && w.has('background-image')) || Color.rgbToOklch(veil).l >= VEIL_LIGHT_L;
+    };
     const onOpaqueMedia = (el) => {
       if (!cardMedia) {
         cardMedia = [];
@@ -1003,11 +1012,7 @@
         const pcs = win.getComputedStyle(p);
         const pb = Color.parse(pcs.backgroundColor);
         if (pb && pb.a > 0.3) return false; // a card or scrim between text and photo
-        if (plateBefore(p, r, win)) return false;
-        // ... or a light veil drawn as a gradient, which we turn dark (polimi.it's menu and headline, 4.166).
-        const veil = pcs.backgroundImage.includes('gradient(') ? gradientAt(pcs.backgroundImage, p.getBoundingClientRect(), r) : null;
-        const w = veil && veil.a > 0.3 && st.written.get(p);
-        if (veil && veil.a > 0.3 && ((w && w.has('background-image')) || Color.rgbToOklch(veil).l >= VEIL_LIGHT_L)) return false;
+        if (veiled(p, pcs, r) || plateBefore(p, r, win, veiled)) return false;
       }
       if (m.localName === 'video') return true;
       let data = mediaAlpha.get(m);
@@ -3356,6 +3361,16 @@
     return { r: mix('r'), g: mix('g'), b: mix('b'), a };
   }
 
+  /** Pure: the most see-through color of one gradient of another kind (radial, slanted): it is at least that strong everywhere. */
+  function weakestStop(img) {
+    const parts = splitTop(String(img || '').trim(), (ch) => ch === ',');
+    if (parts.length !== 1 || !/gradient\(/.test(parts[0])) return null;
+    const stops = Color.extractColors(parts[0]).map((x) => Color.parse(x.css));
+    if (!stops.length || !stops.every((c) => c)) return null;
+    if (!stops.every((c) => (Color.rgbToOklch(c).l >= VEIL_LIGHT_L) === (Color.rgbToOklch(stops[0]).l >= VEIL_LIGHT_L))) return null;
+    return stops.reduce((a, c) => (c.a < a.a ? c : a));
+  }
+
   const TONE_MIN_C = 0.08;
   /**
    * Pure: a shape in nearly the color of the colored surface it lies on (the glow on todoist.com's red button) is part
@@ -4108,12 +4123,13 @@
    * An empty box just before `el`, painted and laid under all of `r`: the plate of a badge whose text is drawn over
    * it (fashiondays.ro's PREMIUM on product photos).
    */
-  function plateBefore(el, r, win) {
+  function plateBefore(el, r, win, veiled) {
     let s = el.previousElementSibling;
     for (let n = 0; s && n < 3; n++, s = s.previousElementSibling) {
       if (s.childElementCount || (s.textContent || '').trim()) continue;
-      const c = Color.parse(win.getComputedStyle(s).backgroundColor);
-      if (!c || c.a <= 0.3) continue;
+      const cs = win.getComputedStyle(s);
+      const c = Color.parse(cs.backgroundColor);
+      if ((!c || c.a <= 0.3) && !(veiled && veiled(s, cs, r))) continue;
       const b = s.getBoundingClientRect();
       if (b.top <= r.top + 2 && b.bottom >= r.bottom - 2 && b.left <= r.left + 2 && b.right >= r.right - 2) return true;
     }
@@ -5950,7 +5966,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, shadowHost, ancestorsOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
