@@ -416,3 +416,10 @@ test('widthOnlyAt: an SVG with only a width leaves even empty rows in the defaul
   assert.strictEqual(widthOnlyAt(box(0, 150), 109), null); // a file with its full size fills the box
   assert.strictEqual(widthOnlyAt(box(8, 142), 109), null); // the same, with a margin of its own
 });
+
+test('isBannerShaped: a wide strip of lettering, not a diagram (loveandlemons.com)', () => {
+  const { isBannerShaped } = require('../lib/apply.js');
+  assert.strictEqual(isBannerShaped(795, 128), true);
+  assert.strictEqual(isBannerShaped(795, 300), false);
+  assert.strictEqual(isBannerShaped(400, 128), false);
+});
