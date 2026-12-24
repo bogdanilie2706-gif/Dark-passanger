@@ -2525,10 +2525,13 @@
    */
   function warmSheets(doc, maxMs) {
     const t0 = Date.now();
-    for (const sheet of pageSheets(doc)) {
-      const s = readableSheet(sheet);
-      let n;
-      try { n = s.cssRules.length; } catch (e) { continue; }
+    const sheets = pageSheets(doc).map(readableSheet);
+    // One file that can't be read (other site, or still loading) makes the indexes useless for now (perSheetIndex):
+    // stripe.com, nationalgeographic.com have such files.
+    try { sheetSig(sheets); } catch (e) { return false; }
+    if (sheets.some(isBlind)) return false;
+    for (const s of sheets) {
+      const n = s.cssRules.length;
       const print = !!(s.media && isPrintOnly(s.media.mediaText));
       const todo = [[PSEUDO_PARTS, pseudoBoxIndex], [CLASS_PARTS, colorClassIndex]].concat(print ? [] : [[COLOR_RULE_PARTS, colorRuleIndex]])
         .filter(([cache]) => { const c = cache.get(s); return !c || c.n !== n; });
