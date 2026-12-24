@@ -310,6 +310,7 @@
       }
       else rest.push(r);
     }
+    lateStyles(a, rest);
     const added = new Set();
     const changed = [];
     const varsOf = new Map(); // record -> size variables it sets for the first time
@@ -337,6 +338,64 @@
       if (!wait) a.roots.add(el);
       else postpone(a, el, wait);
     }
+  }
+
+  /**
+   * Notes <style> elements a script added or rewrote after we began to read: they fire no `load` we listen to, so what
+   * they recolor stayed as it was read before (wikihow.com's banner, white on every later visit, 4.177). A page that
+   * keeps writing styles is looked at like any element that keeps changing.
+   */
+  function lateStyles(a, records) {
+    if (!getState(a.doc).htmlDone) return; // nothing is read yet
+    let found = false;
+    for (const el of addedStyles(records)) {
+      if (el.id && el.id.startsWith('dark-passenger')) continue; // ours
+      a.styles.add(el);
+      found = true;
+    }
+    if (!found || a.stylesTimer) return;
+    const read = () => {
+      a.stylesTimer = 0;
+      if (active !== a) return;
+      const styles = Array.from(a.styles).filter((s) => s.isConnected && s.sheet && sheetApplies(a.win, s));
+      a.styles.clear();
+      for (const s of styles) queueSheetTargets(a, s.sheet);
+      if (a.roots.size) scheduleFlush();
+    };
+    const wait = churnDelay(a.churn, a, Date.now());
+    if (wait) a.stylesTimer = a.win.setTimeout(read, wait);
+    else read();
+  }
+
+  /** Pure: the <style> elements of the page itself (not of a shadow root) that records add, or put text in. */
+  function addedStyles(records) {
+    const out = new Set();
+    for (const r of records) {
+      if (r.type !== 'childList' || !r.addedNodes || !r.addedNodes.length) continue;
+      const t = r.target;
+      if (t && t.localName === 'style') out.add(t);
+      else for (const n of Array.from(r.addedNodes)) {
+        if (n && n.localName === 'style') out.add(n);
+        else if (n && n.getElementsByTagName) for (const s of Array.from(n.getElementsByTagName('style'))) out.add(s);
+      }
+    }
+    return Array.from(out).filter((s) => s.getRootNode && s.getRootNode() === s.ownerDocument);
+  }
+
+  /** Queues what a sheet that arrived late can recolor; the whole page when we can't tell. Returns the targets, null = all. */
+  function queueSheetTargets(a, sheet) {
+    const targets = sheetTargets(a.doc, sheet);
+    // Unreadable (cross-origin) sheets arrive in bursts while a page loads its chunks
+    // (duolingo.com: 7 whole-page re-reads): the first one re-reads at once, the rest of the
+    // burst once, after they settle (4.104).
+    if (targets === null) {
+      const now = Date.now();
+      if (now - a.lastSheetBody > ROOT_MAX_WAIT_MS) {
+        a.lastSheetBody = now;
+        a.roots.add(a.doc.body);
+      } else markRootDirty(a);
+    } else for (const el of targets) a.roots.add(el);
+    return targets;
   }
 
   function postpone(a, el, wait) {
@@ -2017,7 +2076,7 @@
     return splitTop(sel, (ch) => ch === ',').map((p) => (p.includes('&') ? p.split('&').join(':is(' + outer + ')') : ':is(' + outer + ') ' + p.trim())).join(', ');
   }
   /** Pure: a selector without its pseudo-elements, so it matches the element that hosts them. */
-  const hostSelector = (sel) => sel.replace(/::?(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b(\([^)]*\))?/g, '').replace(/::[\w-]+(\([^)]*\))?/g, '').trim() || '*';
+  const hostSelector = (sel) => sel.replace(/::?(before|after|first-line|first-letter|marker|placeholder|selection|backdrop)\b(\([^)]*\))?/g, '').replace(/::[\w-]+(\([^)]*\))?/g, '').trim().replace(/([>+~])\s*(?=,|$)/g, '$1 *').replace(/^(?=,)/, '*').replace(/,\s*(?=,|$)/g, ', *') || '*';
   /** A rule with declarations: a style rule, or the bare declarations of an @media nested in one (no selector of their own). */
   const hasDeclarations = (r, outer) => !!r.style && (r.selectorText !== undefined || (!!outer && !r.cssRules));
 
@@ -2027,6 +2086,11 @@
    * (cross-origin), uses @import, or has too many such rules.
    */
   function sheetColorSelectors(sheet) {
+    const found = sheetColorRules(sheet);
+    return found && found.map((f) => f.sel);
+  }
+  /** The same with each rule's declarations: [{ sel, style, path }]; path = the @media, @layer... around it. */
+  function sheetColorRules(sheet) {
     let rules;
     try {
       rules = sheet && sheet.cssRules;
@@ -2035,21 +2099,21 @@
     }
     if (!rules) return null;
     const out = [];
-    const walk = (list, outer) => {
+    const walk = (list, outer, path) => {
       for (const r of Array.from(list)) {
         if (r.href !== undefined && r.styleSheet !== undefined) return false; // @import
         if (hasDeclarations(r, outer)) {
           const sel = r.selectorText === undefined ? outer : nestSelector(hostSelector(r.selectorText), outer);
-          if (setsColorProp(r.style, COLOR_PROP)) out.push(sel);
-          if (r.cssRules && r.cssRules.length && !walk(r.cssRules, sel)) return false;
-        } else if (r.cssRules && !walk(r.cssRules, outer)) {
+          if (setsColorProp(r.style, COLOR_PROP)) out.push({ sel, style: r.style, path });
+          if (r.cssRules && r.cssRules.length && !walk(r.cssRules, sel, path)) return false;
+        } else if (r.cssRules && !walk(r.cssRules, outer, path + '/' + groupName(r))) {
           return false; // @media / @supports / @layer: walk inside
         }
         if (out.length > MAX_SHEET_SELECTORS) return false;
       }
       return true;
     };
-    return walk(rules, '') ? out : null;
+    return walk(rules, '', '') ? out : null;
   }
 
   // Sheets that never touch the page's own colors: web font services (only @font-face and font classes) and
@@ -2091,23 +2155,116 @@
 
   /** Elements a newly loaded sheet can recolor (roots: their subtrees get re-read), or null for "everything". */
   function sheetTargets(doc, sheet) {
-    const sels = sheetColorSelectors(sheet);
-    if (sels === null) return null;
+    const rules = sheetColorRules(sheet);
+    if (rules === null) return null;
     const found = new Set();
-    for (const sel of sels) {
+    let others;
+    for (const rule of rules) {
       let list;
       try {
-        list = doc.querySelectorAll(sel);
+        list = Array.from(doc.querySelectorAll(rule.sel));
       } catch (e) {
         return null; // selector we can't evaluate: be safe
       }
-      for (const el of Array.from(list)) {
-        if (el === doc.documentElement || el === doc.body) return null;
+      if (list.includes(doc.documentElement) || list.includes(doc.body)) {
+        // Every element inherits from these two, but most such rules only prepare variables for the sheet's own classes.
+        if (others === undefined) others = otherSheetVars(doc, sheet);
+        if (others && !rootRuleMatters(rule, others)) continue;
+        return null;
+      }
+      for (const el of list) {
         found.add(el);
         if (found.size > MAX_SHEET_TARGETS) return null;
       }
     }
     return Array.from(found);
+  }
+
+  // ---- 4.104: late sheets with a rule for :root or * that changes nothing we have read ----
+  // sanity.io's cookie banner (`:root { --osano-... }`, twice) and the reset every Tailwind file repeats
+  // (`*, ::before { --tw-... }`) each had the whole page read again.
+  const ROOT_SEL = /^(\*|:root|html|body|:host)$/;
+  const VAR_USED = /var\(\s*(--[^\s,)]+)/g;
+  /** Name of a conditional group or layer around a rule, to tell two places in the cascade apart. */
+  const groupName = (r) => String(r.conditionText || (r.media && r.media.mediaText) || r.name || r.nameText || '');
+
+  /** Pure: does the rule only apply to the page's root or to everything? Its parts, sorted, or null. */
+  function rootKind(sel) {
+    const parts = String(sel).split(',').map((p) => p.trim());
+    return parts.every((p) => ROOT_SEL.test(p)) ? Array.from(new Set(parts)).sort().join(',') : null;
+  }
+
+  /** What other rules know: {used: names in var(), sets: 'kind|property' -> the values root rules give it}. */
+  function varPart(sheets) {
+    const used = new Set();
+    const sets = new Map();
+    const walk = (list, path) => {
+      for (const r of Array.from(list)) {
+        if (r.href !== undefined && r.styleSheet !== undefined) return false; // @import
+        const cond = String(r.conditionText || '');
+        for (const m of cond.match(/--[\w-]+/g) || []) used.add(m); // @container style(--x: ...)
+        if (r.style) {
+          for (let i = 0; i < r.style.length; i++) {
+            const v = r.style.getPropertyValue(r.style[i]);
+            if (v.includes('var(')) for (const m of v.matchAll(VAR_USED)) used.add(m[1]);
+          }
+          // A shorthand with var() has empty longhands: only the text shows it.
+          const text = r.style.cssText;
+          if (text && text.includes('var(')) for (const m of text.matchAll(VAR_USED)) used.add(m[1]);
+          const kind = r.selectorText !== undefined && rootKind(hostSelector(r.selectorText));
+          if (kind) {
+            for (let i = 0; i < r.style.length; i++) {
+              const k = kind + '|' + r.style[i];
+              if (!sets.has(k)) sets.set(k, new Set());
+              sets.get(k).add(path + '|' + r.style.getPropertyValue(r.style[i]).trim());
+            }
+          }
+        }
+        if (r.cssRules && r.cssRules.length && !walk(r.cssRules, r.selectorText !== undefined ? path : path + '/' + groupName(r))) return false;
+      }
+      return true;
+    };
+    for (const s of sheets) if (!walk(s.cssRules, '')) return null;
+    return { used, sets };
+  }
+  const VAR_PARTS = new WeakMap();
+
+  /** varPart of all the page's sheets except `sheet`, and the variables in style attributes; null: one can't be read. */
+  function otherSheetVars(doc, sheet) {
+    const own = readableSheet(sheet);
+    const used = new Set();
+    const sets = new Map();
+    for (const s of sheetsOf(doc)) {
+      if (s === own || s === sheet) continue;
+      let c;
+      try { c = sheetPart(VAR_PARTS, s, s.cssRules.length, varPart); } catch (e) { return null; }
+      if (!c.part) return null;
+      for (const n of c.part.used) used.add(n);
+      for (const [k, vals] of c.part.sets) {
+        if (!sets.has(k)) sets.set(k, new Set());
+        for (const v of vals) sets.get(k).add(v);
+      }
+    }
+    for (const el of Array.from(doc.querySelectorAll('[style*="var("]'))) for (const m of el.getAttribute('style').matchAll(VAR_USED)) used.add(m[1]);
+    return { used, sets };
+  }
+
+  /**
+   * Pure: can this rule for the root (or for every element) recolor something its sheet's other rules don't name?
+   * Not when each property that can carry a color is a variable nobody else uses, or has the value the same kind of rule
+   * gives it in every other sheet already.
+   */
+  function rootRuleMatters(rule, others) {
+    const kind = rootKind(rule.sel);
+    const style = typeof rule.style.cssText === 'string' ? plainStyle(rule.style.cssText) : rule.style; // names as in varPart
+    for (let i = 0; i < style.length; i++) {
+      const n = style[i];
+      if (!COLOR_PROP.test(n) || n.includes('radius')) continue;
+      if (n.startsWith('--') && (!customPropMayColor(style, n) || !others.used.has(n))) continue;
+      const known = kind && others.sets.get(kind + '|' + n);
+      if (!known || known.size !== 1 || !known.has(rule.path + '|' + style.getPropertyValue(n).trim())) return true;
+    }
+    return false;
   }
 
   // ---- 4.104: class changes that cannot recolor anything ----
@@ -2581,7 +2738,7 @@
     }
     if (r.href !== undefined && r.styleSheet !== undefined) return r; // @import
     if (r.type === 7 || r.type === 5) return {}; // @keyframes, @font-face
-    return { style: r.style, media: r.media, cssRules: r.cssRules ? Array.from(r.cssRules, plainRule) : undefined };
+    return { style: r.style, media: r.media, conditionText: r.conditionText, name: r.name, nameText: r.nameText, cssRules: r.cssRules ? Array.from(r.cssRules, plainRule) : undefined };
   }
   const PLAIN_KEEP_MS = 5000; // long enough for the three indexes of the first pass
   let plainSheets = null;
@@ -3118,6 +3275,8 @@
       shown: new WeakSet(), // elements re-read once after a script showed them
       late: new Set(), // elements that change too often, re-read at the end of the window
       lateTimer: 0,
+      styles: new Set(), // <style> elements written late, not looked at yet (lateStyles)
+      stylesTimer: 0,
       onIdle: typeof opts.onIdle === 'function' ? opts.onIdle : null,
       opened: null, // size observer of closed boxes (parkBoxes)
       seen: null, // the same for boxes without a size
@@ -3153,21 +3312,9 @@
         if (!sheetApplies(win, t)) return;
         a.sheetsSeen.add(t);
         // Re-read only what the new sheet can recolor; whole body when we can't tell.
-        const targets = sheetTargets(doc, t.sheet);
-        // Unreadable (cross-origin) sheets arrive in bursts while a page loads its chunks
-        // (duolingo.com: 7 whole-page re-reads): the first one re-reads at once, the rest of the
-        // burst once, after they settle (4.104).
-        if (targets === null) {
-          const now = Date.now();
-          if (now - a.lastSheetBody > ROOT_MAX_WAIT_MS) {
-            a.lastSheetBody = now;
-            a.roots.add(doc.body);
-          } else markRootDirty(a);
-        } else {
-          for (const el of targets) a.roots.add(el);
-          // Only hover colors in it: one pass, which also repeats the new :hover rules (4.106).
-          if (!targets.length && stateBgRules([t.sheet]).length) a.roots.add(t);
-        }
+        const targets = queueSheetTargets(a, t.sheet);
+        // Only hover colors in it: one pass, which also repeats the new :hover rules (4.106).
+        if (targets && !targets.length && stateBgRules([t.sheet]).length) a.roots.add(t);
       }
       scheduleFlush();
     };
@@ -3193,6 +3340,7 @@
     if (a.hostTimer) a.win.clearTimeout(a.hostTimer);
     if (a.rootTimer) a.win.clearTimeout(a.rootTimer);
     if (a.lateTimer) a.win.clearTimeout(a.lateTimer);
+    if (a.stylesTimer) a.win.clearTimeout(a.stylesTimer);
     a.mo.disconnect();
     for (const mo of a.shadowMos.values()) mo.disconnect();
     a.shadowMos.clear();
@@ -5991,7 +6139,7 @@
   }
 
   const api = {
-    keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

@@ -129,3 +129,38 @@ test('isJpegUrl: only formats without transparency (4.136)', () => {
   for (const u of ['https://a.com/x.jpg', 'https://a.com/x.JPEG?w=1', '//a.com/is/image/x?fmt=jpeg&w=2']) assert.strictEqual(A.isJpegUrl(u), true, u);
   for (const u of ['https://a.com/x.png', 'https://a.com/x.jpg.webp', 'https://a.com/p?from=x.jpg', '', undefined]) assert.strictEqual(A.isJpegUrl(u), false, String(u));
 });
+
+test('addedStyles: <style> elements a script adds or rewrites, also inside an added box; not those of a shadow root (4.177)', () => {
+  const doc = {}, shadow = {};
+  const el = (localName, root = doc, styles = []) => ({ localName, ownerDocument: doc, getRootNode: () => root, getElementsByTagName: () => styles });
+  const add = (target, ...addedNodes) => ({ type: 'childList', target, addedNodes });
+  const head = el('head'), a = el('style'), b = el('style'), c = el('style'), inShadow = el('style', shadow), gone = el('style', el('div'));
+  const records = [add(head, a, el('script')), add(b, { nodeType: 3 }), add(head, el('div', doc, [c])), add(head, inShadow), add(head, gone), add(head, a), add(head),
+    { type: 'attributes', target: el('style') }];
+  assert.deepStrictEqual(A.addedStyles(records), [a, b, c]);
+});
+
+test('a late rule for :root or * matters only when it can recolor what other rules paint (4.104, sanity.io)', () => {
+  const decl = (o) => Object.assign(Object.keys(o), { getPropertyValue: (k) => o[k] || '' });
+  const r = (selectorText, o) => ({ selectorText, style: decl(o) });
+  const page = A.varPart([{ cssRules: [
+    r('*, ::before', { '--tw-ring-color': 'initial' }),
+    r(':root', { '--brand': 'red', '--twice': 'red' }), r(':root', { '--twice': 'blue' }),
+    r('.a', { color: 'var(--brand)', background: 'var(--tw-ring-color, #fff) none', fill: 'var( --twice )' }),
+  ] }]);
+  const matters = (sel, o, path = '') => A.rootRuleMatters({ sel, style: decl(o), path }, page);
+  assert.strictEqual(matters(':root', { '--osano-button-color': '#f36458' }), false); // nobody else uses it
+  assert.strictEqual(matters('*, *', { '--tw-ring-color': 'initial' }), false); // the reset each Tailwind file repeats
+  assert.strictEqual(matters(':root', { '--brand': 'red' }), false);
+  assert.strictEqual(matters(':root', { '--brand': 'blue' }), true);
+  assert.strictEqual(matters(':root', { '--brand': 'red' }, '/(prefers-color-scheme: dark)'), true);
+  assert.strictEqual(matters(':root', { '--twice': 'blue' }), true); // two values: the order decides
+  assert.strictEqual(matters('html', { 'font-size': '10px' }), false);
+  assert.strictEqual(matters('body', { color: 'red' }), true);
+  assert.strictEqual(matters(':root, .dark', { '--brand': 'red' }), true);
+});
+
+test('sheetColorSelectors: lists of pseudo-elements stay valid selectors (Tailwind reset)', () => {
+  const sheet = { cssRules: [rule('*, ::before, ::after, ::backdrop', '--tw-ring-color'), rule('.a > ::before, .b', 'color'), rule('::before, ::after', 'border')] };
+  assert.deepStrictEqual(A.sheetColorSelectors(sheet), ['*, *, *, *', '.a > *, .b', '*, *']);
+});
