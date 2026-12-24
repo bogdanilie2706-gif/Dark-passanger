@@ -1444,7 +1444,9 @@
               if (isIconRing(parseFloat(cs.width), parseFloat(cs.height), cs.borderRadius, c, lightUnder) && !(el.textContent || '').trim()) continue;
               // A border in the very color of the ground around a box without a fill can't be seen (europa.eu's "How do
               // you know?"): it follows the ground instead of becoming a frame.
-              if (around && around.a >= 0.99 && (!bg || bg.a === 0) && sameRgb(c, lightUnder)) m = { same: false, css: Color.toCss(around) };
+              // White text on that "white" ground means a picture lies between (eib.org's language button on a photo).
+              if (around && around.a >= 0.99 && (!bg || bg.a === 0) && sameRgb(c, lightUnder) &&
+                textShowsOn(Color.parse(originalTextColor(st, win, pEl0, cs.color)), lightUnder)) m = { same: false, css: Color.toCss(around) };
               const mp = Color.parse(m.css);
               // Against the same ground as on the light page: its own color, or what is around it (a face painted by a
               // pseudo-element or an inner box is not what the outline stands out from, 4.151).
@@ -1684,6 +1686,7 @@
       // then give the page its transitions back.
       for (const el of held) win.getComputedStyle(el, '::before').color;
       for (const el of frozen) win.getComputedStyle(el).backgroundColor;
+      const movedLabels = st.keptLabels.size ? readKeptLabels(win, st) : null; // same style flush
       for (const el of held) el.removeAttribute('data-dp-hold');
       if (frozen.length) {
         for (const el of frozen) {
@@ -1699,7 +1702,7 @@
       }
       for (const [el] of jobs) st.after.set(el, el.getAttribute('style'));
       for (const el of keeps) el.setAttribute(KEEP_ATTR, '');
-      if (st.keptLabels.size) holdKeptLabels(win, st);
+      if (movedLabels) holdKeptLabels(st, movedLabels);
       if (st.lightLogos.size) freeDarkBarLogos(win, st);
       try { applyMaps(doc); } catch (e) { /* ignore */ }
       queueBgLogos(doc, win);
@@ -1720,11 +1723,16 @@
 
   /**
    * A label left as the site made it can still change: light-dark() answers with its dark side once <html> has
-   * color-scheme: dark (newscientist.com's "Subscribe now": white on yellow). Those get their color written out.
+   * color-scheme: dark (newscientist.com's "Subscribe now": white on yellow). Those get their color written out
+   * (holdKeptLabels). Read together with the other new values, so that the pass needs no style flush of its own for it.
    */
-  function holdKeptLabels(win, st) {
+  function readKeptLabels(win, st) {
     const moved = Array.from(st.keptLabels).filter(([el, css]) => el.isConnected && win.getComputedStyle(el).color !== css);
     st.keptLabels.clear();
+    return moved;
+  }
+
+  function holdKeptLabels(st, moved) {
     for (const [el, css] of moved) {
       if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
       let w = st.written.get(el);
@@ -3613,6 +3621,11 @@
   // the dark surface, instead of the faint gray of ordinary separators (4.55).
   const OUTLINE_LIGHT_CONTRAST = 7;
   const OUTLINE_DARK_CONTRAST = 3;
+
+  /** Pure: could text of this color be seen on this ground at all? */
+  function textShowsOn(text, ground) {
+    return !!text && Color.contrast(text, ground) >= 1.5;
+  }
 
   function sameRgb(a, b) {
     return !!a && !!b && a.r === b.r && a.g === b.g && a.b === b.b;
@@ -5668,7 +5681,7 @@
 
   const api = {
     keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, onDarkGround, isBoxShape, isLetterPlate, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 

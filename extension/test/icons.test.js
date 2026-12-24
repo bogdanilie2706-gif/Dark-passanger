@@ -531,3 +531,10 @@ test('onDarkGround: a dark bar counts, the page wearing our own color does not (
   assert.strictEqual(A.onDarkGround(st, win, { parentElement: nav, ownerDocument: doc }), true);
   assert.strictEqual(A.onDarkGround(st, win, { parentElement: plain, ownerDocument: doc }), false);
 });
+
+test('textShowsOn: white text on a white ground means a picture lies between (eib.org language button)', () => {
+  const white = { r: 255, g: 255, b: 255, a: 1 };
+  assert.equal(A.textShowsOn(white, white), false);
+  assert.equal(A.textShowsOn({ r: 64, g: 64, b: 64, a: 1 }, white), true);
+  assert.equal(A.textShowsOn(null, white), false);
+});
