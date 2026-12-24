@@ -153,7 +153,7 @@
   const BRIGHT_BAR_L = 0.45; // bright saturated bars above ACCENT_MAX_L end here (4.108)
   const BRIGHT_BAR_TRIGGER = 0.65; // ...when the model left them this light (mailchimp's yellow at 0.6 was approved)
   const ACCENT_MIN_C = 0.09; // muted decorative tints (joshwcomeau clouds/footer, C ~0.07) are not accents
-  const MAPPING_REV = 18; // 18: see-through neutral boxes are dark, never a middle gray (4.128); 17: a neutral near-black bg covering a viewport sets the page shade (4.107); 16: bright saturated bars take a deep shade (4.108); 15: text/link/border rows weighted by area capped at 0.01 (4.86); 14: page takes the site's own tinted near-black (4.70); 13: site tint on neutral dark surfaces (4.52); 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
+  const MAPPING_REV = 19; // 19: a colored bar with white text gets dark enough for the text to stay white; 18: see-through neutral boxes are dark, never a middle gray (4.128); 17: a neutral near-black bg covering a viewport sets the page shade (4.107); 16: bright saturated bars take a deep shade (4.108); 15: text/link/border rows weighted by area capped at 0.01 (4.86); 14: page takes the site's own tinted near-black (4.70); 13: site tint on neutral dark surfaces (4.52); 12: accent surfaces drop at most 0.2 L (4.50); 11: page canvas capped at target + 0.02 (4.45); 10: smaller layout separation step (4.33); 2: page canvas surface + layout separation (4.9); 3: big-surface prior (5.1f); 4: rows read with transitions frozen (4.20); 5: dark bgs kept (4.22); 6: accent surfaces darker (4.24); 7: gray borders (4.25); 8: border cap dropped (eval: border ΔE 17.0 -> 22.0), muted tints not accents (4.23); 9: page surfaces target L 0.21 (Q7)
   const mappingVersion = (model) => model.version + '/m' + MAPPING_REV;
 
   /** Predict dark colors for all rows and reduce them to one rgb per (prop, light color). */
@@ -184,6 +184,24 @@
   // "could be darker still"; its white page and white cards share one color, which the model put at
   // L 0.41, and the prior's keep 0.3 left the page at 0.27).
   const CANVAS_MAX_DL = 0.02;
+
+  /**
+   * Pure: keys of the colored bars whose text is white on the light page, with no dark text on them. Where the
+   * bar's new color is a middle tone, white misses 4.5:1 and the text turned black (sport.ro's green menu row).
+   */
+  function whiteTextBars(rows) {
+    const white = new Set();
+    const dark = new Set();
+    for (const r of rows) {
+      if ((r.prop !== 'text' && r.prop !== 'link') || !r.ctx || !r.ctx.bgLight) continue;
+      const o = M.rgbToOklab(r.light);
+      const k = keyOf('bg', r.ctx.bgLight);
+      if (o[0] >= 0.95 && Math.hypot(o[1], o[2]) < 0.03) white.add(k);
+      else if (o[0] < 0.6) dark.add(k);
+    }
+    for (const k of dark) white.delete(k);
+    return white;
+  }
 
   function buildMapping(model, rows, opts = {}) {
     const weightOf = WEIGHTS[opts.weight || DEFAULT_WEIGHT];
@@ -223,6 +241,7 @@
     if (canvas) bigArea.set(keyOf('bg', canvas.light), Math.max(bigArea.get(keyOf('bg', canvas.light)) || 0, 1));
     const canvasKey = canvas ? keyOf('bg', canvas.light) : null;
     const big = opts.big === undefined ? BIG : opts.big;
+    const whiteBars = whiteTextBars(rows);
     const mapping = {};
     for (const [k, e] of acc) {
       let L = e[0] / e[3];
@@ -260,6 +279,12 @@
           let La = Math.min(L, ll[0]);
           if (area >= ACCENT_BAR_AREA) La = Math.max(ACCENT_FLOOR_L, La - ACCENT_DARKEN);
           L = Math.max(La, ll[0] - ACCENT_MAX_DROP);
+          if (area >= ACCENT_BAR_AREA && whiteBars.has(k)) {
+            const h = Math.atan2(ll[2], ll[1]);
+            for (let l = L; l >= ll[0] - ACCENT_MAX_DROP - 1e-9; l -= 0.01) {
+              if (M.contrast(oklchClamp(l, lc, h), [245, 247, 250]) >= MIN_CONTRAST + 0.1) { L = l; break; }
+            }
+          }
         } else if (k.startsWith('bg|') && lc >= ACCENT_MIN_C && ll[0] >= ACCENT_MAX_L && opts.accentDarken !== false
           && (bigArea.get(k) || 0) >= ACCENT_BAR_AREA && L > BRIGHT_BAR_TRIGGER) {
           // Bright saturated bars (4.108, owner on smithsonianmag's yellow promo bar, light L 0.92:
@@ -661,7 +686,7 @@
     };
   }
 
-  const api = { BODY_CONTRAST, textTarget, isAccentText, darkenAccentText, accentTarget, parseColor, collectRows, buildMapping, mappingVersion, pageCanvasRow, separateSurfaces, siteTint, siteNearBlack, siteNearBlackBg, movedColors, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
+  const api = { BODY_CONTRAST, textTarget, isAccentText, darkenAccentText, accentTarget, parseColor, collectRows, buildMapping, whiteTextBars, mappingVersion, pageCanvasRow, separateSurfaces, siteTint, siteNearBlack, siteNearBlackBg, movedColors, mapFnFromMapping, withTweaks, oklchClamp, ensureContrast };
   if (inNode) module.exports = api;
   else root.DPTheme = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -391,3 +391,12 @@ test('buildMapping: see-through neutral boxes end dark, dark ones stay (4.128, e
   assert.ok(L('bg|255,255,255,0.8') <= 0.31, `light glass L ${L('bg|255,255,255,0.8')}`);
   assert.deepStrictEqual([...m['bg|72,73,74,0.7']], [72, 73, 74]);
 });
+
+test('whiteTextBars: bars whose text is all white, links included (sport.ro)', () => {
+  const T = require('../lib/theme.js');
+  const green = [38, 179, 75, 1], orange = [240, 150, 20, 1];
+  const row = (prop, light, bgLight) => ({ prop, light, ctx: { bgLight } });
+  const s = T.whiteTextBars([row('link', [255, 255, 255, 1], green), row('text', [255, 255, 255, 1], orange), row('text', [20, 20, 20, 1], orange)]);
+  assert.strictEqual(s.size, 1);
+  assert.ok([...s][0].includes('38'));
+});

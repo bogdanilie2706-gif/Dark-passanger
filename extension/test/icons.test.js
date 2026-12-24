@@ -491,3 +491,13 @@ test('fieldMask: a flag beside lettering keeps its blue, the letters are lifted 
   for (let i = 0; i < 400; i++) plain.set(blue, i * 4);
   assert.strictEqual(A.fieldMask(plain, 20, 20), null); // nothing on it: could be a letter
 });
+
+test('isLetterPlate: a box under light lettering is a plate (prosport.ro)', () => {
+  const el = (d) => ({ localName: 'path', getAttribute: () => d });
+  assert.strictEqual(A.isBoxShape(el('M97.535 38.042H0V.162h97.535v37.88Z')), true);
+  assert.strictEqual(A.isBoxShape(el('M19.2 5c3 0 4 1 4 3v9h-3z')), false);
+  const box = { left: 97, top: 0, width: 152, height: 38 };
+  assert.strictEqual(A.isLetterPlate(box, [{ rect: { left: 5, top: 4, width: 240, height: 30 } }]), true);
+  assert.strictEqual(A.isLetterPlate(box, [{ rect: { left: 5, top: 4, width: 60, height: 30 } }]), false);
+  assert.strictEqual(A.isLetterPlate(box, []), false);
+});
