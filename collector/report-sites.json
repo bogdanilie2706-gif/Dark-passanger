@@ -108,6 +108,26 @@
     {
       "url": "https://www.nivea.com/",
       "label": "Skin care brand (logo disc turned pale) · no dark theme"
+    },
+    {
+      "url": "https://www.specialized.com/us/en",
+      "label": "Bicycle maker (see-through button on the hero photo was gray on gray) · no dark theme"
+    },
+    {
+      "url": "https://www.edecon.ro/",
+      "label": "Romanian site (title bars on a light picture were hard to read) · no dark theme"
+    },
+    {
+      "url": "https://mariadb.org/",
+      "label": "Database project (dark hero text on a dark color fade) · no dark theme"
+    },
+    {
+      "url": "https://nextcloud.com/",
+      "label": "File sharing software (menu lines vanished on the see-through header) · no dark theme"
+    },
+    {
+      "url": "https://www.miele.com/",
+      "label": "Home appliances (red logo had turned pink) · no dark theme"
     }
   ],
   "ownDark": [
