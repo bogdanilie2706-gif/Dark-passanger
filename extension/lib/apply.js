@@ -3898,7 +3898,13 @@
   /** A <rect>, or a <path> that draws one box with straight level lines only. */
   function isBoxShape(el) {
     if (el.localName === 'rect') return true;
-    return el.localName === 'path' && /^\s*M[\d\s.,-]+(?:[HhVv][\d\s.,-]+){3,4}[Zz]?\s*$/.test(el.getAttribute('d') || '');
+    if (el.localName !== 'path') return false;
+    const d = el.getAttribute('d') || '';
+    if (/^\s*M[\d\s.,-]+(?:[HhVv][\d\s.,-]+){3,4}[Zz]?\s*$/.test(d)) return true;
+    // The same box written corner by corner (miele.com's red logo: M0,38.3 L100,38.3 L100,0 L0,0 z).
+    if (d.length > 200 || !/^\s*M[\d\s.,-]+(?:L[\d\s.,-]+){3,4}[Zz]?\s*$/.test(d)) return false;
+    const at = d.split(/[MLZz]/).map((p) => (p.match(/-?(?:\d+\.?\d*|\.\d+)/g) || []).map(Number)).filter((p) => p.length);
+    return at.every((p, i) => p.length === 2 && (!i || (p[0] === at[i - 1][0]) !== (p[1] === at[i - 1][1])));
   }
   /** Pure: do light shapes {rect} lie on this box and cover a good part of it, as lettering does? */
   function isLetterPlate(rect, light, share = 0.2) {

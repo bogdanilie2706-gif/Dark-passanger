@@ -497,6 +497,8 @@ test('isLetterPlate: a box under light lettering is a plate (prosport.ro)', () =
   const el = (d) => ({ localName: 'path', getAttribute: () => d });
   assert.strictEqual(A.isBoxShape(el('M97.535 38.042H0V.162h97.535v37.88Z')), true);
   assert.strictEqual(A.isBoxShape(el('M19.2 5c3 0 4 1 4 3v9h-3z')), false);
+  assert.strictEqual(A.isBoxShape(el('M0,38.3 L100,38.3 L100,0 L0,0 z')), true); // miele.com
+  assert.strictEqual(A.isBoxShape(el('M0,38 L50,0 L100,38 L0,38 z')), false); // a triangle
   const box = { left: 97, top: 0, width: 152, height: 38 };
   assert.strictEqual(A.isLetterPlate(box, [{ rect: { left: 5, top: 4, width: 240, height: 30 } }]), true);
   assert.strictEqual(A.isLetterPlate(box, [{ rect: { left: 5, top: 4, width: 60, height: 30 } }]), false);
