@@ -1473,7 +1473,7 @@
                 } else if (t && t.light) {
                   bgEff = Color.parse(t.light);
                 } else if (t === undefined && (r.width >= TEXTURE_MIN_BOX && r.height >= TEXTURE_MIN_BOX || mayBeStrip(cs.backgroundRepeat, r.width, r.height) ||
-                  (r.width >= TITLE_BAR_MIN_W && r.height >= TITLE_BAR_MIN_H && hasOwnText(el)))) {
+                  (r.width >= TITLE_BAR_MIN_W && r.height >= TITLE_BAR_MIN_H && (hasOwnText(el) || r.height <= TITLE_BAR_MAX_H && !!el.textContent.trim())))) {
                   queueBgTexture(doc, el, cs, (css, c) => mapCached('bg', css, c, null).css);
                 }
               }
@@ -5534,6 +5534,7 @@
   const TEXTURE_MIN_BOX = 120;
   const TITLE_BAR_MIN_W = 60; // a title or button drawn as one picture (4.175)
   const TITLE_BAR_MIN_H = 20;
+  const TITLE_BAR_MAX_H = 40; // up to this height the text may sit in inner boxes (edecon.ro's middle title)
   const TEXTURE_SAMPLE = 24;
   const TEXTURE_EDGE = 12; // px
   const TEXTURE_MEAN_L = 0.88; // OKLab L
