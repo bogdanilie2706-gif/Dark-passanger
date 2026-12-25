@@ -34,7 +34,8 @@ export function freeDate(day, taken) {
 export function shotsProblem(meta) {
   if (!meta) return 'no result written';
   if (meta.skipped) return `skip: ${meta.skipped}`;
-  const failed = Object.entries(meta.failed || {});
+  // An error page or an empty first screen instead of the site or of our theme says nothing about either (uffizi.it, nivea.com).
+  const failed = Object.entries(meta.failed || {}).concat(Object.entries(meta.notRendered || {}).filter(([f]) => f === 'light.png' || f === 'dp.png'));
   return failed.length ? failed.map(([f, r]) => `${f}: ${r}`).join('; ') : '';
 }
 
@@ -128,7 +129,7 @@ async function main() {
   if (!resume) fs.rmSync(WORK, { recursive: true, force: true });
   const shots = path.join(WORK, 'shots'), perfDir = path.join(WORK, 'perf'), logs = path.join(WORK, 'logs');
   for (const d of [shots, perfDir, logs]) fs.mkdirSync(d, { recursive: true });
-  fs.writeFileSync(path.join(WORK, 'run.json'), JSON.stringify({ date }));
+  fs.writeFileSync(path.join(WORK, 'run.json'), JSON.stringify({ date, started: (prev && prev.started) || new Date().toISOString() }));
   const t0 = Date.now();
   const say = (m) => console.log(`[${Math.round((Date.now() - t0) / 1000)} s] ${m}`);
   const approved = new Set(baselineItems().map((i) => i.id));
@@ -197,9 +198,14 @@ async function main() {
   let baseSpeed = null;
   const ref = skip.has('speedcheck') || only ? null : lastReportCommit(reports, date);
   if (ref) {
-    const from = new Date().toISOString();
-    const r = await run(node, ['speed-check.mjs', '--ref', ref], { limit: 40 * MIN, log: path.join(logs, 'speedcheck.log') });
-    const last = readJson(path.join(repo, 'eval', 'baseline', 'last-speed.json'));
+    const lastFile = path.join(repo, 'eval', 'baseline', 'last-speed.json');
+    const from = (prev && prev.started) || new Date().toISOString();
+    let last = readJson(lastFile), r = {};
+    // A resumed build keeps the check that this report already made.
+    if (!(prev && prev.started && last && last.at >= from)) {
+      r = await run(node, ['speed-check.mjs', '--ref', ref], { limit: 40 * MIN, log: path.join(logs, 'speedcheck.log') });
+      last = readJson(lastFile);
+    }
     if (last && last.at >= from) baseSpeed = last;
     const slow = baseSpeed && baseSpeed.results.filter((x) => x.bad).map((x) => x.id);
     S.speedCheck = !slow ? `did not finish (${r.timedOut ? 'time limit' : `exit ${r.code}`})` : slow.length ? `slower or not measured: ${slow.join(', ')}` : `${baseSpeed.results.length} pages, none slower`;
