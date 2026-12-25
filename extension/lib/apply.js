@@ -108,6 +108,7 @@
         stateColors: null,
         stateBig: new Map(), // state rule selector -> its element is bigger than a button (4.118)
         keptOnMedia: new WeakSet(), // texts on a photo that keep the site's color
+        paleText: new Set(), // white text read on a light page that was still loading (readPaleText)
         keptCta: new WeakSet(), // bright accent buttons kept as they are, with their content (4.44)
       };
       states.set(doc, st);
@@ -1503,6 +1504,7 @@
             st.keptOnMedia.add(el);
           } else {
             st.keptOnMedia.delete(el);
+            if (tc0 && doc.readyState !== 'complete' && st.paleText.size < PALE_MAX && isPaleOn(tc0, originalParentBg(st, win, el))) st.paleText.add(el);
             if (!loose.has(el) || !loose.get(el).color) addText('color', colorCss);
           }
           // Light text over a big canvas/video/image (stripe.com nav over its hero artwork, 4.47a):
@@ -3331,6 +3333,12 @@
     };
     doc.addEventListener('load', a.sheetListener, true);
     doc.addEventListener('error', a.sheetListener, true);
+    if (doc.readyState !== 'complete' && win.addEventListener) {
+      a.paleReady = () => { if (active === a) readPaleText(a, false); };
+      a.paleLoad = () => { if (active === a) readPaleText(a, true); };
+      doc.addEventListener('DOMContentLoaded', a.paleReady, { once: true });
+      win.addEventListener('load', a.paleLoad, { once: true });
+    }
     active = a;
     for (const sr of getState(doc).shadowRoots) registerShadow(doc, sr); // found by an earlier full pass
     watchHosts(a, true);
@@ -3359,6 +3367,10 @@
     if (a.seen) a.seen.disconnect();
     a.doc.removeEventListener('load', a.sheetListener, true);
     a.doc.removeEventListener('error', a.sheetListener, true);
+    if (a.paleLoad) {
+      a.doc.removeEventListener('DOMContentLoaded', a.paleReady);
+      a.win.removeEventListener('load', a.paleLoad);
+    }
   }
 
   /** Process everything queued right now; `wait`: unless stylesheets are still loading (at DOMContentLoaded). Returns stats or null. */
@@ -4056,6 +4068,32 @@
     return !!now && now.a > 0.5 && Color.rgbToOklch(now).l >= HALO_MIN_L && !(was && Color.rgbToOklch(was).l >= HALO_MIN_L);
   }
   const GLASS_MAX_ALPHA = 0.6; // a button's own color that lets the photo under it through
+  /**
+   * White text on a light ground lies on something that is not there yet: later visits read the header of uffizi.it
+   * before the photo under it had arrived, and its label turned gray (4.176). Pure.
+   */
+  const PALE_MAX = 300;
+  function isPaleOn(c, ground) {
+    return !!ground && Color.rgbToOklch(ground).l >= 0.85 && Color.contrast(c, ground) < 1.5;
+  }
+  /** At DOM-ready and at load: the pale texts that now lie on a big picture are read again. */
+  function readPaleText(a, last) {
+    const pale = getState(a.doc).paleText;
+    if (!pale.size) return;
+    const minArea = HALO_MEDIA_AREA * (a.win.innerWidth || 1280) * (a.win.innerHeight || 800);
+    const media = Array.from(a.doc.querySelectorAll('canvas, video, img')).slice(0, 300).map((m) => [m, m.getBoundingClientRect()])
+      .filter(([, r]) => r.width * r.height >= minArea);
+    let any = false;
+    for (const el of media.length ? pale : []) {
+      const r = el.isConnected && el.getBoundingClientRect();
+      if (!r || !r.width || !media.some(([m, b]) => !el.contains(m) && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top)) continue;
+      a.roots.add(el);
+      pale.delete(el);
+      any = true;
+    }
+    if (last) pale.clear();
+    if (any) scheduleFlush();
+  }
   const KEEP_OVER_MEDIA_L = 0.85;
   /** Share of a relative box [x0,y0,x1,y1] (0..1) of an RGBA sample that is opaque (alpha >= 0.9). Pure (4.59). */
   function opaqueShare(data, w, h, box) {
@@ -6151,7 +6189,7 @@
   }
 
   const api = {
-    addedStyles, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

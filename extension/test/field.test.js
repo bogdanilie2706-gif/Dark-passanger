@@ -102,3 +102,11 @@ test('twoToneInk: light text on the dark page, deep blue >= 4.5:1 on bright artw
   assert.equal(twoToneInk({ r: 230, g: 230, b: 230, a: 1 }, { r: 240, g: 240, b: 240, a: 1 }), null);
   assert.equal(twoToneInk({ r: 60, g: 60, b: 60, a: 1 }, page), null);
 });
+
+test('isPaleOn: white text on a light page still loading waits for the photo under it (uffizi.it, 4.176)', () => {
+  const { isPaleOn } = require('../lib/apply.js');
+  assert.equal(isPaleOn(Color.parse('rgba(255, 255, 255, 0.7)'), Color.parse('rgb(255, 255, 255)')), true);
+  assert.equal(isPaleOn(Color.parse('rgb(255, 255, 255)'), Color.parse('rgb(245, 245, 245)')), true);
+  assert.equal(isPaleOn(Color.parse('rgb(255, 255, 255)'), Color.parse('rgb(20, 40, 90)')), false); // a dark bar
+  assert.equal(isPaleOn(Color.parse('rgb(255, 255, 255)'), null), false);
+});
