@@ -35,7 +35,7 @@ export function shotsProblem(meta) {
   if (!meta) return 'no result written';
   if (meta.skipped) return `skip: ${meta.skipped}`;
   // An error page or an empty first screen instead of the site or of our theme says nothing about either (uffizi.it, nivea.com).
-  const failed = Object.entries(meta.failed || {}).concat(Object.entries(meta.notRendered || {}).filter(([f]) => f === 'light.png' || f === 'dp.png'));
+  const failed = Object.entries(meta.failed || {}).concat(Object.entries(meta.notRendered || {}).filter(([f, r]) => /blank/.test(r) && (f === 'light.png' || f === 'dp.png')));
   return failed.length ? failed.map(([f, r]) => `${f}: ${r}`).join('; ') : '';
 }
 
