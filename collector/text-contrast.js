@@ -296,7 +296,7 @@ const PROBE = (full, min, insetSrc) => {
 async function main() {
   const { urls, opts } = parseArgs(process.argv.slice(2));
   const { default: puppeteer } = await import('puppeteer-core');
-  const browser = await puppeteer.launch({
+  const browser = await puppeteer.launch({ timeout: 120000,
     browser: 'firefox',
     executablePath: findFirefox(),
     headless: true,

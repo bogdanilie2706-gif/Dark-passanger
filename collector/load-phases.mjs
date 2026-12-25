@@ -43,7 +43,7 @@ export async function timedCopy(src) {
 
 /** Firefox with the timed copy installed; slow = everything on one CPU. */
 export async function launchTimed(ext, slow) {
-  const b = await puppeteer.launch({ browser: 'firefox', executablePath: findFirefox(), headless: true, protocolTimeout: 180000, extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF.light } });
+  const b = await puppeteer.launch({ timeout: 120000, browser: 'firefox', executablePath: findFirefox(), headless: true, protocolTimeout: 180000, extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF.light } });
   if (slow) pin(b.process().pid);
   await b.installExtension(ext);
   return b;

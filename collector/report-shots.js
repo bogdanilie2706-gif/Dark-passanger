@@ -172,7 +172,7 @@ async function main() {
   }
   // 3. extension, light scheme: two visits per site.
   const { default: puppeteer } = await import('puppeteer-core');
-  const browser = await puppeteer.launch({
+  const browser = await puppeteer.launch({ timeout: 120000,
     browser: 'firefox', executablePath: findFirefox(), headless: true,
     protocolTimeout: 180000, // a slow first session on a busy machine (low free RAM)
     extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF.light },

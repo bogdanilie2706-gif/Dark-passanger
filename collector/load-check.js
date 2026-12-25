@@ -99,7 +99,7 @@ async function prepareExtension(src) {
 
 async function measure(url, mode, visit, o) {
   const { default: puppeteer } = await import('puppeteer-core');
-  const browser = await puppeteer.launch({
+  const browser = await puppeteer.launch({ timeout: 120000,
     browser: 'firefox', executablePath: findFirefox(), headless: !o.headful,
     extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': 1 },
   });

@@ -54,7 +54,7 @@ for (const url of args) {
   const got = { off: [], on: [] };
   for (let n = 0; n < runs; n++) {
     for (const mode of n % 2 ? ['on', 'off'] : ['off', 'on']) {
-      const browser = await puppeteer.launch({ browser: 'firefox', executablePath: findFirefox(), headless: true, protocolTimeout: 90000, extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF.light } });
+      const browser = await puppeteer.launch({ timeout: 120000, browser: 'firefox', executablePath: findFirefox(), headless: true, protocolTimeout: 90000, extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF.light } });
       try {
         if (mode === 'on') await browser.installExtension(ext);
         const page = await browser.newPage();

@@ -174,7 +174,7 @@ async function run(items, extDir, shotName, done) {
   const failures = [];
   const server = await serveItems(items);
   const port = server.address().port;
-  const launch = (extra = {}, env = process.env) => puppeteer.launch({
+  const launch = (extra = {}, env = process.env) => puppeteer.launch({ timeout: 120000,
     browser: 'firefox', executablePath: findFirefox(), headless: true, protocolTimeout: 180000, env,
     extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF.light, ...extra },
   });

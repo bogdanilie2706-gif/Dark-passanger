@@ -20,7 +20,7 @@ const __dirname = path.dirname(__filename);
 const SITES_FILE = path.join(__dirname, '..', 'eval', 'sweep-sites.json');
 const USER_AGENT = 'Mozilla/5.0 (compatible; sweep-check)';
 const AT_ONCE = 3; // 2 when memory is short; one less after each time limit or failed start
-const SITE_LIMIT_MS = 120000;
+const SITE_LIMIT_MS = (+process.env.SWEEP_LIMIT_S || 120) * 1000; // raise it when the computer is busy
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Pure: the key of a site in the JSON: its host without "www.". */
@@ -126,7 +126,7 @@ async function probe(url, shot) {
   const { default: puppeteer } = await import('puppeteer-core');
   let browser;
   try {
-    browser = await puppeteer.launch({
+    browser = await puppeteer.launch({ timeout: 120000,
       browser: 'firefox',
       executablePath: findFirefox(),
       headless: true,
