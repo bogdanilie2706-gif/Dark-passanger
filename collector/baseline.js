@@ -197,6 +197,8 @@ async function run(items, extDir, shotName, done) {
           // A web font arriving after the theme changes every text width (mailchimp.com, 4% of the picture).
           const fonts = await page.evaluate(() => Promise.race([document.fonts.ready.then(() => [...document.fonts].filter((f) => f.status !== "unloaded").map((f) => f.family + f.weight + " " + f.status).join(", ")), new Promise((r) => setTimeout(r, 10000, "timeout"))]));
           if (process.env.DEBUG_FONTS) console.log(`  ${it.id}: ${fonts}`);
+          // A busy computer (2026-12-25, joshwcomeau.com): other letters, 6% of the picture, whatever the theme does.
+          else if (/ error\b/.test(fonts)) console.log(`  ${it.id}: web fonts failed to load in this browser, so the picture can differ without any change of ours`);
           const record = await page.evaluate(RECORD);
           const height = await page.evaluate((m) => Math.min(m, document.documentElement.scrollHeight), MAX_HEIGHT);
           const png = path.join(ITEMS, it.id, shotName);
