@@ -309,8 +309,11 @@
           if (targets) for (const el of targets) a.roots.add(el);
           else markRootDirty(a);
         } else if (r.attributeName !== 'style' || !isRootStyleInert(r.oldValue, t.getAttribute('style'))) markRootDirty(a);
+      } else {
+        const targets = wrapperClassTargets(a, r);
+        if (targets) for (const el of targets) a.roots.add(el);
+        else rest.push(r);
       }
-      else rest.push(r);
     }
     lateStyles(a, rest);
     const added = new Set();
@@ -340,6 +343,20 @@
       if (!wait) a.roots.add(el);
       else postpone(a, el, wait);
     }
+  }
+
+  /**
+   * A class change on an element that holds much of the page (nationalgeographic.com puts its breakpoint classes on
+   * one wrapper after load: 2112 elements read again, 4.104): the elements to read again, null for all in it.
+   */
+  function wrapperClassTargets(a, r) {
+    const t = r.target;
+    if (r.type !== 'attributes' || r.attributeName !== 'class' || !t || t.nodeType !== 1 || !t.isConnected || t.getRootNode() !== a.doc) return null;
+    if (a.roots.has(t) || !getState(a.doc).effBg.has(t) || !subtreesReach([t], BIG_SUBTREE)) return null;
+    const idx = classIndexFor(a, true);
+    const now = t.getAttribute('class');
+    if (!idx || !(a.win.CSS && a.win.CSS.escape) || classAttrFlips(idx, r.oldValue, now)) return null;
+    return rootClassTargets(a.doc, idx, changedClasses(r.oldValue, now), (c) => a.win.CSS.escape(c), t);
   }
 
   /**
@@ -2304,8 +2321,9 @@
    * A class change on html/body (4.104): the elements the color rules naming the changed classes can
    * reach, with those classes left out of the selectors (they match before and after the change).
    * null = re-read the whole page (no index, a rule for html/body itself, a bad selector, too many).
+   * `root`: the same for a class change on another big element: only what is in it or beside it counts.
    */
-  function rootClassTargets(doc, idx, changed, escape) {
+  function rootClassTargets(doc, idx, changed, escape, root) {
     if (!idx) return null;
     const found = new Set();
     for (const c of changed) {
@@ -2333,7 +2351,10 @@
         let list;
         try { list = doc.querySelectorAll(rest); } catch (e) { return null; }
         for (const el of Array.from(list)) {
-          if (el === doc.documentElement || el === doc.body) return null;
+          if (root) {
+            if (el === root) return null; // its own colors are inherited by all in it
+            if (!(root.parentNode || root).contains(el) || el.contains(root)) continue;
+          } else if (el === doc.documentElement || el === doc.body) return null;
           found.add(el);
           if (found.size > MAX_SHEET_TARGETS) return null;
         }
@@ -2391,7 +2412,7 @@
               let list = color.get(c);
               if (!list) color.set(c, (list = []));
               if (list[list.length - 1] === plain) continue; // named twice in one selector list
-              if (list.length < 50) list.push(plain);
+              if (list.length < 400) list.push(plain); // nationalgeographic.com's bp-tabletPlus: hundreds
               else list.tooMany = true;
             }
           }
@@ -3209,8 +3230,10 @@
       a.win.clearTimeout(a.rootTimer);
       a.rootTimer = 0;
       a.rootDirtySince = 0;
-      if (!roots.includes(html)) roots.push(html);
     }
+    // html paints the ground when the page leaves it see-through, in the color its body had when it was read: with the
+    // style file that colors the body late, smithsonianmag.com kept the gray of a white card on slow later visits.
+    if (st.htmlDone && html && roots.includes(a.doc.body) && !roots.includes(html)) roots.unshift(html);
     // Whole-page re-reads (html/body roots: initial pass, theme-class toggles) queue behind
     // the small subtrees that mutations add, so new content is themed within a frame even
     // while a 13k-element page (Wikipedia) is still being worked through (4.17).

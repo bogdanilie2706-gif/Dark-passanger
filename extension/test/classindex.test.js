@@ -235,3 +235,19 @@ test('classIndexFor: a sheet that came a moment ago makes other classes wait, a 
   assert.ok(A.classIndexFor(a, true).color.has('b'));
   assert.ok(A.classIndexFor(a).color.has('b')); // and the others have it from then on
 });
+
+test('rootClassTargets with a root: a wrapper given breakpoint classes (nationalgeographic.com)', () => {
+  const idx = A.colorClassIndex([{ cssRules: [
+    rule('.bp-tablet .card', 'border-color'),
+    rule('.wide .page', 'color'),
+  ] }]);
+  const inside = { contains: () => false };
+  const outside = { contains: () => false };
+  const root = { contains: (e) => e === root };
+  root.parentNode = { contains: (e) => e === inside || e === root };
+  const doc = { documentElement: {}, body: {}, querySelectorAll: (s) => (s.includes('card') ? [inside, outside] : [root]) };
+  const esc = (c) => c;
+  const got = A.rootClassTargets(doc, idx, ['bp-tablet'], esc, root);
+  assert.ok(got.length === 1 && got[0] === inside);
+  assert.strictEqual(A.rootClassTargets(doc, idx, ['wide'], esc, root), null); // the wrapper's own color
+});
