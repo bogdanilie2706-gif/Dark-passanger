@@ -120,3 +120,19 @@ test('lightGroundColor: a light title-bar picture is the ground of its text; pho
   assert.equal(lightGroundColor(px([...Array(10).fill(light), ...Array(10).fill(clear)])), null);
   assert.equal(lightGroundColor([]), null);
 });
+
+test('isLightTextGradient: dark-to-middle gradients keep light text (mariadb.org); light, even-dark-to-light ones do not', () => {
+  const { isLightTextGradient } = require('../lib/apply.js');
+  assert.equal(isLightTextGradient({ r: 116, g: 164, b: 199, a: 1 }, { r: 53, g: 88, b: 114, a: 1 }), true);
+  assert.equal(isLightTextGradient({ r: 250, g: 220, b: 200, a: 1 }, { r: 53, g: 88, b: 114, a: 1 }), false);
+  assert.equal(isLightTextGradient({ r: 180, g: 190, b: 199, a: 1 }, { r: 150, g: 164, b: 199, a: 1 }), false);
+});
+
+test('isPaleBar: white menu lines on a "white" page lie on another layer (nextcloud.com)', () => {
+  const { isPaleBar } = require('../lib/apply.js');
+  const white = { r: 255, g: 255, b: 255, a: 1 };
+  assert.equal(isPaleBar(31, 4, white, white), true);
+  assert.equal(isPaleBar(31, 4, { r: 200, g: 200, b: 200, a: 1 }, white), false);
+  assert.equal(isPaleBar(300, 1, white, white), false);
+  assert.equal(isPaleBar(31, 4, white, { r: 20, g: 60, b: 120, a: 1 }), false);
+});

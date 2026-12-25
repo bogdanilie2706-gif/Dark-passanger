@@ -1027,13 +1027,14 @@
     };
     // Big media boxes of this document (read once per pass), for the text halo above (4.47a).
     let media = null;
+    let mediaBoxes = null; // [picture, its box], read once per pass for both rules below (sanity.io: 17 passes, 4.104)
+    const boxesOfMedia = () => mediaBoxes || (mediaBoxes = Array.from(doc.querySelectorAll('canvas, video, img')).slice(0, 300).map((m) => [m, m.getBoundingClientRect()]));
     const meets = (r, b) => !!b && r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top;
     const overMedia = (el) => {
       if (!media) {
         media = [];
         const minArea = HALO_MEDIA_AREA * (vw || 1280) * (vh || 800);
-        for (const m of Array.from(doc.querySelectorAll('canvas, video, img')).slice(0, 300)) {
-          const r = m.getBoundingClientRect();
+        for (const [m, r] of boxesOfMedia()) {
           if (r.width * r.height >= minArea) media.push([m, r, hiderOf(m, win)]);
         }
       }
@@ -1077,9 +1078,8 @@
       if (!cardMedia) {
         cardMedia = [];
         const minArea = CARD_MEDIA_AREA * (vw || 1280) * (vh || 800);
-        for (const m of Array.from(doc.querySelectorAll('video, img')).slice(0, 300)) {
-          const b = m.getBoundingClientRect();
-          if (b.width >= CARD_MEDIA_MIN && b.height >= CARD_MEDIA_MIN && b.width * b.height >= minArea) cardMedia.push([m, b, hiderOf(m, win)]);
+        for (const [m, b] of boxesOfMedia()) {
+          if (m.localName !== 'canvas' && b.width >= CARD_MEDIA_MIN && b.height >= CARD_MEDIA_MIN && b.width * b.height >= minArea) cardMedia.push([m, b, hiderOf(m, win)]);
         }
       }
       if (!cardMedia.length) return false;
@@ -1321,7 +1321,8 @@
                 const line = mp0 && lineGray(mp0);
                 // A short dark bar on a light surface is a stroke of an icon (mediafax.ro's menu
                 // button: three 22x3 bars, 4.92): it gets the text color, like a glyph.
-                if (isIconBar(r.width, r.height, bg, originalParentBg(st, win, el))) {
+                const ground = originalParentBg(st, win, el);
+                if (isIconBar(r.width, r.height, bg, ground) || (isPaleBar(r.width, r.height, bg, ground) && hasTwinBar(el, r, cs.backgroundColor, win, st))) {
                   iconBar = true;
                   const t = mapCached('text', bgCss, bg, bgEff);
                   m = { same: t.css === bgCss, css: t.css };
@@ -1411,6 +1412,8 @@
               if (lightest && (!seeThrough || !((Color.parse(bgCss) || { a: 0 }).a > 0.5))) {
                 if (Color.luminance(lightest) <= GRADIENT_DARK_LUM) bgEff = lightest;
                 else if (Color.contrast(lightest, darkest) <= GRADIENT_EVEN_CONTRAST) bgEff = darkest;
+                // From dark to middle (mariadb.org's hero): made for light text, which keeps its own color there (below).
+                else if (bgEff && !seeThrough && isLightTextGradient(lightest, darkest)) bgEff = Object.assign({}, bgEff, { mixed: true });
               }
               if (mapped !== img) {
                 writes.push(['background-image', mapped]);
@@ -1501,7 +1504,8 @@
           const tc0 = keepsTextOverMedia(Color.parse(colorCss)) ? Color.parse(colorCss) : null;
           // A part of a kept headline without a box of its own is where the headline is (nivea.com, display: contents, 4.178).
           const boxless = !!inherits && st.keptOnMedia.has(pEl) && cs.display === 'contents';
-          if (boxless || (tc0 && overMedia(el)) || (hasOwnText(el) ? onOpaqueMedia(el) : iconOnMedia(el))) { // text first: the photo check reads the layout (4.104)
+          const ownText = hasOwnText(el);
+          if (boxless || (tc0 && ((bgEff && bgEff.mixed) || overMedia(el))) || (ownText ? onOpaqueMedia(el) : iconOnMedia(el))) { // text first: the photo check reads the layout (4.104)
             // Written out, so a remapped wrapper's color is not inherited instead.
             writes.push(['color', colorCss]);
             st.keptOnMedia.add(el);
@@ -1514,7 +1518,7 @@
           // the designer made it dark for the bright parts of the artwork. A soft dark halo keeps it
           // readable there and is invisible over the dark page.
           const textShadow = cs.textShadow; // each read crosses into the page: read once (4.104)
-          if (textShadow === 'none' && hasOwnText(el)) {
+          if (ownText && textShadow === 'none') {
             const cw = writes.find((w) => w[0] === 'color');
             const tc = Color.parse(cw ? cw[1] : colorCss);
             const was = Color.parse(colorCss);
@@ -1573,6 +1577,7 @@
             const css = cs.getPropertyValue(`border-${side}-color`);
             const c = Color.parse(css);
             if (!c || c.a === 0) continue;
+            if (around && around.mixed && keepsTextOverMedia(c)) continue; // the outline of a button on such a gradient
             let m = mapCached('border', css, c, null);
             if (c.a >= 0.99) {
               if (!lightUnder) lightUnder = bg && bg.a >= 0.99 ? bg : originalParentBg(st, win, el);
@@ -3677,6 +3682,10 @@
   const GRADIENT_SAME_CONTRAST = 1.3; // light stops this close to the bg color follow its mapping
   const GRADIENT_EVEN_CONTRAST = 1.6; // light stops this close: one surface
   const GRADIENT_DARK_LUM = 0.18;
+  /** A gradient from a dark stop to a middle one: only light text can stand on all of it. Pure. */
+  function isLightTextGradient(lightest, darkest) {
+    return Color.luminance(darkest) <= GRADIENT_DARK_LUM && Color.luminance(lightest) <= 0.4;
+  }
   const DARK_GROUND_LUM = 0.18; // light-page surface this dark: pictures drawn on it are kept (4.89) // all mapped stops this dark: a dark surface for text contrast
   const SVG_SCENERY_AREA = 0.02; // share of the viewport: bigger SVG shapes are filled like backgrounds
 
@@ -3725,6 +3734,24 @@
     const lu = Color.rgbToOklch(under).l;
     // Up to a middle tone: white menu lines on csid.ro's red bar.
     return (l < 0.45 && lu > 0.8) || (l > 0.8 && lu < 0.58);
+  }
+
+  /**
+   * Pure: a near-white bar on a "white" page can't be seen, so what it lies on is painted by another layer
+   * (nextcloud.com's menu lines: a see-through header over the blue hero).
+   */
+  function isPaleBar(w, h, color, under) {
+    return !!under && isIconBar(w, h, color, { r: 0, g: 0, b: 0, a: 1 }, 12) && Color.rgbToOklch(under).l > 0.9 && Color.contrast(color, under) < 1.15;
+  }
+  /** Is there a second line of the same size and color beside it, straight above or below? */
+  function hasTwinBar(el, r, css, win, st) {
+    for (const o of el.parentElement ? Array.from(el.parentElement.children).slice(0, 6) : []) {
+      if (o === el) continue;
+      const b = o.getBoundingClientRect();
+      if (Math.abs(b.height - r.height) > 1 || Math.abs(b.left - r.left) > 1 || Math.abs(b.top - r.top) < 3 || Math.abs(b.top - r.top) > 30) continue;
+      if ((st.origBgCss.get(o) || win.getComputedStyle(o).backgroundColor) === css) return true;
+    }
+    return false;
   }
 
   /** Pure: a small light circle drawn with a border on a dark ground: the glass of a magnifier (g4media.ro), kept as it is. */
@@ -6230,7 +6257,7 @@
 
   const api = {
     addedStyles, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
