@@ -1450,7 +1450,10 @@
                   writes.push(['background-image', groundSvgUrl(t.svg, (css, c) => mapCached('bg', css, c, null).css, t.mid)]);
                 } else if (t && t.strip) {
                   writes.push(['background-image', Color.cssUrl(t.strip)]);
-                } else if (t === undefined && (r.width >= TEXTURE_MIN_BOX && r.height >= TEXTURE_MIN_BOX || mayBeStrip(cs.backgroundRepeat, r.width, r.height))) {
+                } else if (t && t.light) {
+                  bgEff = Color.parse(t.light);
+                } else if (t === undefined && (r.width >= TEXTURE_MIN_BOX && r.height >= TEXTURE_MIN_BOX || mayBeStrip(cs.backgroundRepeat, r.width, r.height) ||
+                  (r.width >= TITLE_BAR_MIN_W && r.height >= TITLE_BAR_MIN_H && hasOwnText(el)))) {
                   queueBgTexture(doc, el, cs, (css, c) => mapCached('bg', css, c, null).css);
                 }
               }
@@ -5473,6 +5476,8 @@
   // white. Same-origin pictures only (Q10: no new fetches for other hosts): sampled at 24x24 once;
   // all opaque, very light and flat -> the picture is dropped and the dark page shows through.
   const TEXTURE_MIN_BOX = 120;
+  const TITLE_BAR_MIN_W = 60; // a title or button drawn as one picture (4.175)
+  const TITLE_BAR_MIN_H = 20;
   const TEXTURE_SAMPLE = 24;
   const TEXTURE_EDGE = 12; // px
   const TEXTURE_MEAN_L = 0.88; // OKLab L
@@ -5525,6 +5530,25 @@
     }
     return light >= n * share;
   }
+  /**
+   * Pure: the mean color of a sampled picture that is a light surface nearly everywhere, or null. Such a picture stays,
+   * so the text on it is judged against it and not against our dark page (edecon.ro's title bars, 4.175).
+   */
+  function lightGroundColor(data) {
+    const n = Math.floor(data.length / 4);
+    const sum = [0, 0, 0];
+    let light = 0;
+    for (let i = 0; i < n; i++) {
+      if (data[i * 4 + 3] < 250) continue;
+      if (Color.rgbToOklch({ r: data[i * 4], g: data[i * 4 + 1], b: data[i * 4 + 2] }).l < LIGHT_GROUND_L) continue;
+      light++;
+      for (let k = 0; k < 3; k++) sum[k] += data[i * 4 + k];
+    }
+    if (!n || light < n * LIGHT_GROUND_SHARE) return null;
+    return Color.toCss({ r: Math.round(sum[0] / light), g: Math.round(sum[1] / light), b: Math.round(sum[2] / light), a: 1 });
+  }
+  const LIGHT_GROUND_L = 0.8;
+  const LIGHT_GROUND_SHARE = 0.85;
   /** Pure: SVG source with its light fills mapped by `mapBg(css, color)`; `mid`: middle tones too, all of them dark. */
   function darkenSvgGround(text, mapBg, mid = false) {
     return text.replace(/((?:fill|stop-color)\s*[=:]\s*["']?\s*)(#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|white\b)/gi, (all, head, css) => {
@@ -5611,7 +5635,7 @@
     const repeat = cs.backgroundRepeat;
     const box = { w: el.offsetWidth, h: el.offsetHeight };
     const small = box.w < TEXTURE_MIN_BOX || box.h < TEXTURE_MIN_BOX;
-    if (small && (notStrips.has(abs.href) || isSpritePosition(cs.backgroundPosition))) {
+    if (small && !crop && (notStrips.has(abs.href) || isSpritePosition(cs.backgroundPosition))) {
       bgTextureDone.set(el, false);
       return;
     }
@@ -5621,6 +5645,7 @@
       let drop = false;
       let ground = false;
       let mid = false;
+      let light = null;
       try {
         if (src) {
           const c = doc.createElement('canvas');
@@ -5633,23 +5658,32 @@
             const strip = darkStrip(doc, src, sw, sh, mapBg);
             return finish(strip ? { strip, map } : false);
           }
-          notStrips.add(abs.href);
-          if (small) return finish(false);
+          // Drawn at its own size it must fill the box to be the ground of the text.
+          const fills = crop || /cover|100%/.test(cs.backgroundSize) || !/no-repeat/.test(repeat) || (sw >= box.w * 0.95 && sh >= box.h * 0.95);
           const part = crop && (sw > crop.w * 1.02 || sh > crop.h * 1.02);
           if (part) ctx.drawImage(src, crop.x, crop.y, crop.w, crop.h, 0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE);
           else ctx.drawImage(src, 0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE);
           const data = ctx.getImageData(0, 0, TEXTURE_SAMPLE, TEXTURE_SAMPLE).data;
+          light = fills ? lightGroundColor(data) : null;
+          if (small) {
+            if (!light && !crop) notStrips.add(abs.href);
+            return finish(light ? { light } : false);
+          }
           drop = isLightTexturePixels(data);
           ground = !drop && isLightGroundPixels(data);
           mid = !drop && !ground && darkText && isLightGroundPixels(data, MID_GROUND_L, MID_GROUND_SHARE);
         }
       } catch (e) { drop = false; }
-      if (ground || mid) return svgSource(abs.href).then((svg) => finish(svg ? { svg, mid } : false));
-      return finish(drop);
+      if (ground || mid) return svgSource(abs.href).then((svg) => finish(svg ? { svg, mid } : light ? { light } : false));
+      return finish(drop || (light ? { light } : false));
     });
     const finish = (drop) => {
       bgTextureDone.set(el, drop);
       if (!drop || !el.isConnected || !doc.documentElement.hasAttribute('data-dp-applied')) return;
+      if (drop.light) { // the picture stays; the texts on it are read again
+        if (active && active.doc === doc) { active.roots.add(el); scheduleFlush(); }
+        return;
+      }
       withPaused(() => {
         if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
         el.style.setProperty('background-image', drop.svg ? groundSvgUrl(drop.svg, mapBg, drop.mid) : drop.strip ? Color.cssUrl(drop.strip) : 'none', 'important');
@@ -6041,6 +6075,7 @@
   const PSEUDO_PICS_MAX = 60; // different pictures per page
   const PSEUDO_PIC_MAX_W = 48;
   const PSEUDO_LOGO_MAX_W = 640; // of an element named logo (zf.ro's wordmark, 4.155)
+  const FILLED_MAX = 48;
   /** Pure: the px width a small picture is drawn at by this background-size (auto: its own), or null. Unit-tested. */
   function smallDrawnWidth(size, natW, maxW = PSEUDO_PIC_MAX_W) {
     const m = /^(auto|[\d.]+px)( auto| [\d.]+px)?$/.exec(String(size).trim());
@@ -6056,14 +6091,17 @@
     const maxW = /logo/i.test(`${el.id} ${el.getAttribute('class') || ''}`) ? PSEUDO_LOGO_MAX_W : PSEUDO_PIC_MAX_W;
     const part = pseudoCrop(ps, maxW);
     // A part cut from inside a sheet looks the same with and without `repeat`.
-    const url = bgLogoUrl(part ? { backgroundImage: ps.backgroundImage, backgroundRepeat: 'no-repeat' } : ps);
+    // So does a picture that fills its small box (valtioneuvosto.fi's 24 px arrow in 21 px, 4.174): known once it is loaded.
+    const boxW = parseFloat(ps.width), boxH = parseFloat(ps.height);
+    const filled = !part && !/no-repeat/.test(ps.backgroundRepeat) && boxW >= 6 && boxH >= 6 && boxW <= FILLED_MAX && boxH <= FILLED_MAX;
+    const url = bgLogoUrl(part || filled ? { backgroundImage: ps.backgroundImage, backgroundRepeat: 'no-repeat' } : ps);
     if (!url) return null;
     if (!part && (isSpritePosition(ps.backgroundPosition) || !smallDrawnWidth(ps.backgroundSize, 1, maxW))) return null;
     let abs;
     try { abs = new URL(url, doc.baseURI).href; } catch (e) { return null; }
     if (!/^https?:/i.test(abs)) return null;
     const size = ps.backgroundSize;
-    const key = (part ? [part.x, part.y, part.w, part.h].join() : maxW) + ' ' + size + ' ' + abs;
+    const key = (part ? [part.x, part.y, part.w, part.h].join() : maxW) + (filled ? ' in ' + boxW + 'x' + boxH : '') + ' ' + size + ' ' + abs;
     const known = st.pseudoPics.get(key);
     if (known) {
       if (known.els) known.els.add(el);
@@ -6079,7 +6117,9 @@
         entry.copy = made && { url: made.url, crop: part.w + 'px ' + part.h + 'px' };
         return;
       }
-      const w = src && smallDrawnWidth(size, src.naturalWidth || src.width, maxW);
+      const natW = src && (src.naturalWidth || src.width);
+      const w = src && smallDrawnWidth(size, natW, maxW);
+      if (filled && !(w && w >= boxW - 0.5 && w * (src.naturalHeight || src.height) / natW >= boxH - 0.5)) return;
       entry.copy = w ? recoloredBg(doc, src, null, w, maxW) : null;
     }).catch(() => {}).then(() => {
       const els = Array.from(entry.els).filter((e) => e.isConnected);
@@ -6189,7 +6229,7 @@
   }
 
   const api = {
-    addedStyles, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

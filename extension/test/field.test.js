@@ -110,3 +110,13 @@ test('isPaleOn: white text on a light page still loading waits for the photo und
   assert.equal(isPaleOn(Color.parse('rgb(255, 255, 255)'), Color.parse('rgb(20, 40, 90)')), false); // a dark bar
   assert.equal(isPaleOn(Color.parse('rgb(255, 255, 255)'), null), false);
 });
+
+test('lightGroundColor: a light title-bar picture is the ground of its text; photos and see-through pictures are not (edecon.ro, 4.175)', () => {
+  const { lightGroundColor } = require('../lib/apply.js');
+  const px = (list) => list.flat();
+  const light = [230, 230, 230, 255], line = [180, 180, 180, 255], dark = [40, 60, 30, 255], clear = [0, 0, 0, 0];
+  assert.equal(lightGroundColor(px([...Array(18).fill(light), line, line])), 'rgb(230, 230, 230)');
+  assert.equal(lightGroundColor(px([...Array(10).fill(light), ...Array(10).fill(dark)])), null);
+  assert.equal(lightGroundColor(px([...Array(10).fill(light), ...Array(10).fill(clear)])), null);
+  assert.equal(lightGroundColor([]), null);
+});
