@@ -86,6 +86,8 @@
     dropHold();
     rememberPageBg();
     guardSettled();
+    // The index of class changes is needed next: build it in an idle moment, from the copies the first pass made.
+    setTimeout(() => warmLater(), 0);
   }
 
   // A page may strip every attribute from <html> and <body> and build its content again (React 19 when the server's

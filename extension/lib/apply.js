@@ -2752,7 +2752,7 @@
     if (r.type === 7 || r.type === 5) return {}; // @keyframes, @font-face
     return { style: r.style, media: r.media, conditionText: r.conditionText, name: r.name, nameText: r.nameText, cssRules: r.cssRules ? Array.from(r.cssRules, plainRule) : undefined };
   }
-  const PLAIN_KEEP_MS = 5000; // long enough for the three indexes of the first pass
+  const PLAIN_KEEP_MS = 20000; // long enough for all indexes: sanity.io needs the class index ~6 s after the others on a busy laptop, 320 ms again
   let plainSheets = null;
   function plainSheet(sheet, n) {
     if (!plainSheets) {
@@ -2842,12 +2842,13 @@
   // ---- 4.122: style files of another host (owner decision Q11) ----
   // Firefox hides the rules of a style file from another host, and one such file switches every index
   // off (stripe.com). When its server allows reading it (CORS), read the same file once more, cache
-  // first and without cookies, and look the rules up in that copy. The page never gets the copy.
+  // first and without cookies, and look the rules up in that copy. The page never gets the copy. Asked for at
+  // the first pass that meets one: nationalgeographic.com's `load` comes so late that ~4000 elements were tested for
+  // ::before/::after boxes one by one (1.0-1.5 s for 39 boxes).
   const COPY_MAX_BYTES = 1024 * 1024; // per file
   const COPY_MAX_TOTAL = 3 * 1024 * 1024; // per page
   const COPY_MAX_FILES = 100; // per page
   const COPY_BATCH = 8; // files read at the same time
-  const COPY_DELAY_MS = 500; // after the page has loaded, so it never competes with the page's own files
   const sheetCopies = new WeakMap(); // sheet -> readable copy
   const isBlind = (s) => { try { return !s.cssRules; } catch (e) { return true; } };
   const readableSheet = (s) => (s && !s.disabled && sheetCopies.get(s)) || s;
@@ -2858,7 +2859,7 @@
   /** The text of a style file, or null: refused, not CSS, too big, or incomplete without its @import files. */
   async function fetchSheetText(url, max) {
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
-    const r = await fetch(url, { mode: 'cors', cache: 'force-cache', credentials: 'omit', signal: controller ? controller.signal : undefined });
+    const r = await fetch(url, { mode: 'cors', cache: 'force-cache', credentials: 'omit', priority: 'low', signal: controller ? controller.signal : undefined });
     const b = await readLimited(r, controller, max, /^text\/css\b/);
     if (!b) return null;
     const text = await b.text(); // may be empty (stripe.com has such a file)
@@ -2895,9 +2896,7 @@
     if (job.busy || job.off) return;
     job.busy = true;
     const run = () => copySheets(doc, win, st).catch(() => { job.off = true; }).then(() => { job.busy = false; });
-    const later = () => win.setTimeout(run, COPY_DELAY_MS);
-    if (doc.readyState === 'complete') later();
-    else win.addEventListener('load', later, { once: true });
+    win.setTimeout(run, 0);
   }
 
   const blindSheets = (doc) => pageSheets(doc).filter((s) => !sheetCopies.has(s) && isBlind(s));
