@@ -1427,7 +1427,7 @@
               if (isSwitchKnob({ width: cs.width, height: cs.height, radius: cs.borderRadius, bg },
                 { width: ts.width, height: ts.height, radius: ts.borderRadius, bg: Color.parse(st.origBgCss.get(pill) || ts.backgroundColor) })) {
                 iconBar = true; // not a surface for anything
-                m = mapCached('text', bgCss, bg, bgEff);
+                m = lightKnob(mapCached('text', bgCss, bg, bgEff), bgCss, bgEff);
               }
             }
             const knob = iconBar;
@@ -1825,12 +1825,12 @@
                   if (!jobOf.has(el)) { jobs.push([el, writes, '']); jobOf.set(el, writes); }
                   writes.push(['background-color', Color.toCss(seen)]);
                 }
-                m = mapCached('text', pbgCss, pbg, bgEff);
+                m = lightKnob(mapCached('text', pbgCss, pbg, bgEff), pbgCss, seen || bgEff);
               } else if (pseudo === '::after' && content === '""' && pbg.a >= 0.9 && parseFloat(ps.width) <= 34 && Color.rgbToOklch(pbg).l >= 0.93) {
                 const track = win.getComputedStyle(el, '::before'); // Bootstrap 4: both parts are pseudo-elements of the label
                 const tbg = track.content === '""' && Color.parse(track.backgroundColor);
                 if (tbg && isSwitchKnob({ width: ps.width, height: ps.height, radius: ps.borderRadius, bg: pbg }, { width: track.width, height: track.height, radius: track.borderRadius, bg: tbg })) {
-                  m = mapCached('text', pbgCss, pbg, bgEff);
+                  m = lightKnob(mapCached('text', pbgCss, pbg, bgEff), pbgCss, bgEff);
                 }
               }
               if (!m.same) decls.push(['background-color', m.css]);
@@ -4061,6 +4061,11 @@
     // The computed size can hold the border itself (box-sizing: border-box).
     const flat = (size, line, across, others) => size <= line + 0.5 && across >= 6 && across <= 32 && line > 0 && line <= 4 && !others;
     return flat(h, t + b, w, r + l) || flat(w, r + l, h, t + b);
+  }
+  /** Pure: a knob stays lighter than its track; on a middle gray the text rule would pick dark (ecco.com's consent). */
+  function lightKnob(m, css, track) {
+    const now = Color.parse(m.css);
+    return now && track && Color.luminance(now) < Color.luminance(track) ? { css, same: true } : m;
   }
   const CONTROL_SEL = 'input,select,textarea,[role=checkbox],[role=radio],[role=switch]';
   /** Pure: a see-through black outline of a control (Bootstrap 5's unticked boxes) turned light on a dark ground, or null. */
@@ -6988,7 +6993,7 @@
   }
 
   const api = {
-    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, iconOnOwnDisc, isCssStroke, pillUnder, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, lightKnob, iconOnOwnDisc, isCssStroke, pillUnder, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

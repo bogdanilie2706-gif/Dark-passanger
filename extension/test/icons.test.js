@@ -719,3 +719,10 @@ test('iconOnOwnDisc: a chat icon on its own disc, not a bare glyph (delonghi.com
   assert.strictEqual(A.iconOnOwnDisc(frame(shape(52, 'rgb(93, 95, 105)', '0')), win), false);
   assert.strictEqual(A.iconOnOwnDisc(frame(), win), false);
 });
+
+test('lightKnob: a switch knob never gets darker than its track (ecco.com)', () => {
+  const gray = { r: 134, g: 134, b: 134, a: 1 };
+  assert.deepStrictEqual(A.lightKnob({ css: 'rgb(29, 27, 27)', same: false }, 'rgb(255, 255, 255)', gray), { css: 'rgb(255, 255, 255)', same: true });
+  const light = { css: 'rgb(199, 197, 197)', same: false };
+  assert.strictEqual(A.lightKnob(light, 'rgb(255, 255, 255)', { r: 0, g: 94, b: 3, a: 1 }), light);
+});
