@@ -1235,7 +1235,7 @@
       if (!iconKept.has(root)) {
         const r = root.getBoundingClientRect();
         // ... and so does a wordmark (iittala.com's, 340 px wide on a light film).
-        iconKept.set(root, r.width > 0 && (Math.max(r.width, r.height) <= 64 || (r.width <= 480 && r.height <= 120 && r.width >= 2 * r.height)) && onOpaqueMedia(root));
+        iconKept.set(root, r.width > 0 && (Math.max(r.width, r.height) <= 64 || (r.width <= 480 && r.height <= 120 && r.width >= 1.5 * r.height)) && onOpaqueMedia(root));
       }
       return iconKept.get(root);
     };
@@ -4779,7 +4779,7 @@
     for (let p = parentOf(el); p; p = parentOf(p)) {
       const css = st.origBgCss.has(p) ? st.origBgCss.get(p) : win.getComputedStyle(p).backgroundColor;
       const c = Color.parse(css);
-      if (c && c.a >= 0.99) return c;
+      if (c && c.a >= 0.9) return c; // a bar at 96% (ortlieb.com's consent bar) is the ground too
     }
     return { r: 255, g: 255, b: 255, a: 1 };
   }
