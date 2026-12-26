@@ -78,6 +78,7 @@ test('prioritize: mutation subtrees go first, then a whole-page re-read before t
 test('isMotionOnly: moving or fading is ignored, colors and sizes are not (4.80)', () => {
   assert.ok(A.isMotionOnly('transform: translateX(-1px);', 'transform: translateX(-2px);'));
   assert.ok(A.isMotionOnly('', 'opacity: 0.5; transform: none'));
+  assert.ok(A.isMotionOnly('width: 396px;', 'width: 396px; margin-right: 16px;')); // slider libraries write it on every slide (specialized.com, 4.180)
   assert.ok(A.isMotionOnly('color: red; left: 1px', 'left: 2px; color: red;'));
   assert.ok(!A.isMotionOnly('transform: none; color: red', 'transform: none; color: blue'));
   assert.ok(!A.isMotionOnly('background-color: white !important; left: 1px', 'left: 2px')); // our override wiped
@@ -284,4 +285,13 @@ test('filterPaint: the color a filter chain paints an icon in (nordsee.com)', ()
   assert.strictEqual(A.paintsDark('brightness(0)'), true);
   for (const f of ['none', '', 'brightness(0.5)', 'invert(1)', 'brightness(0) drop-shadow(0 0 1px red)', 'url(#a)']) assert.strictEqual(A.filterPaint(f), null, f);
   assert.strictEqual(A.grayCss([{ sel: '.i', value: 'brightness(0)', media: [], important: '' }]), '.i:where([data-dp-gray]){filter:brightness(0) invert(1) hue-rotate(180deg)}');
+});
+
+test('collectFromRecords: a first inline style that only moves the element is no change (specialized.com, 4.180)', () => {
+  const el = (style) => ({ nodeType: 1, localName: 'div', getAttribute: () => style, getClientRects: () => [1] });
+  const got = (style) => A.collectFromRecords([{ type: 'attributes', attributeName: 'style', oldValue: null, target: el(style) }], new Set()).size;
+  assert.strictEqual(got('transform: translate3d(0px, 0px, 0px);'), 0);
+  assert.strictEqual(got('margin-right: 24px;'), 0);
+  assert.strictEqual(got('color: red;'), 1);
+  assert.strictEqual(got('width: 396px;'), 1);
 });

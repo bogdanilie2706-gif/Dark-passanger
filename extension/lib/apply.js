@@ -158,7 +158,7 @@
   // ---- animations (4.80) ----
   // Inline properties that move or fade an element without changing any color we read. Scripts write
   // them on every frame (stripe.com's logo carousel: transform on a <ul> with 175 descendants).
-  const MOTION_DECL = /(^|;)\s*(?:-webkit-|-moz-)?(?:transform(?:-[a-z]+)?|translate|rotate|scale|perspective(?:-origin)?|opacity|top|right|bottom|left|inset(?:-[a-z-]+)?|will-change|offset(?:-[a-z]+)?|clip-path|background-position(?:-[xy])?|stroke-dash(?:offset|array)|transition(?:-[a-z]+)?|animation(?:-[a-z-]+)?|z-index|aspect-ratio|cursor|pointer-events|user-select)\s*:[^;]*(?=;|$)/gi;
+  const MOTION_DECL = /(^|;)\s*(?:-webkit-|-moz-)?(?:transform(?:-[a-z]+)?|translate|rotate|scale|perspective(?:-origin)?|opacity|top|right|bottom|left|inset(?:-[a-z-]+)?|will-change|offset(?:-[a-z]+)?|clip-path|background-position(?:-[xy])?|stroke-dash(?:offset|array)|transition(?:-[a-z]+)?|animation(?:-[a-z-]+)?|margin(?:-[a-z-]+)?|z-index|aspect-ratio|cursor|pointer-events|user-select)\s*:[^;]*(?=;|$)/gi;
 
   function withoutMotion(style) {
     return (style || '').replace(MOTION_DECL, '$1').replace(/[;\s]+/g, ' ').trim();
@@ -310,6 +310,8 @@
       } else if (r.type === 'attributes') {
         const t = r.target;
         if (!t || t.nodeType !== 1 || out.has(t)) continue;
+        // The first inline style of an element, and it only moves it: a slider's wrapper with all its slides (specialized.com, 4.180).
+        if (r.attributeName === 'style' && r.oldValue === null && isMotionOnly('', t.getAttribute('style'))) continue;
         if (r.attributeName === 'style' && typeof r.oldValue === 'string' && isSizeVarUpdate(r.oldValue, t.getAttribute('style'))) continue;
         if (r.attributeName === 'style' && typeof r.oldValue === 'string' && isShowHide(r.oldValue, t.getAttribute('style'))) {
           if (isMotionOnly(r.oldValue, t.getAttribute('style'))) continue;
@@ -2869,6 +2871,7 @@
       values.set(n, d.slice(at + 1).replace(/\s*!important\s*$/i, '').trim());
     }
     names.getPropertyValue = (n) => values.get(n) || '';
+    names.cssText = text;
     return names;
   }
   /** Pure: split at the ';' that are not in a string or brackets (data: addresses have them). */
@@ -3121,7 +3124,8 @@
     };
     for (const s of sheets) {
       let rules;
-      try { rules = s.cssRules; } catch (e) { rules = null; }
+      // The copy the other indexes made: reading the browser's rules again was 120 ms (specialized.com, 4.180).
+      try { rules = plainSheet(s, s.cssRules.length).cssRules; } catch (e) { rules = null; }
       if (!rules || !walk(rules, '')) return new Map(names.map((n) => [n, null]));
     }
     return out;
