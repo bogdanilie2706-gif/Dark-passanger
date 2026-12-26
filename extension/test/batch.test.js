@@ -295,3 +295,15 @@ test('collectFromRecords: a first inline style that only moves the element is no
   assert.strictEqual(got('color: red;'), 1);
   assert.strictEqual(got('width: 396px;'), 1);
 });
+
+test('isCopiedColor: our colors on a copied element go, the page\'s own and our pictures stay (muuto.com)', () => {
+  const A = require('../lib/apply.js');
+  assert.strictEqual(A.isCopiedColor('background-color', 'rgb(0, 73, 18)', 'important', ''), true);
+  assert.strictEqual(A.isCopiedColor('border-top-color', 'rgb(1, 2, 3)', 'important', 'red'), true);
+  assert.strictEqual(A.isCopiedColor('--dp-b1', 'rgb(1, 2, 3)', 'important', ''), true);
+  assert.strictEqual(A.isCopiedColor('background-image', 'linear-gradient(red, blue)', 'important', ''), true);
+  assert.strictEqual(A.isCopiedColor('background-image', 'url("data:image/png;base64,AA")', 'important', ''), false);
+  assert.strictEqual(A.isCopiedColor('background-color', 'red', 'important', 'red'), false);
+  assert.strictEqual(A.isCopiedColor('color', 'red', '', ''), false);
+  assert.strictEqual(A.isCopiedColor('width', '10px', 'important', ''), false);
+});

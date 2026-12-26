@@ -667,10 +667,43 @@
     else el.style.removeProperty('transition-property');
   }
 
+  // Elements whose own style we saved ourselves. Pages also copy elements with our colors and our marks on them
+  // (muuto.com puts a copy in place of each section on later visits, sliders repeat their slides): the copy's dark
+  // color was then taken for the page's own and mapped once more, a dark green came out lighter.
+  const marked = new WeakSet();
+  function markOrig(el) {
+    if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+    marked.add(el);
+  }
+  const isCopy = (el) => !!el.hasAttribute && el.hasAttribute('data-dp-orig-style') && !marked.has(el);
+
+  /** Pure: did we write this value (only color properties; a picture we drew stays, like in the element it was copied from)? */
+  function isCopiedColor(prop, value, priority, own) {
+    if (priority !== 'important' || own === value) return false;
+    if (prop === 'background-image') return /gradient\(/.test(value) && !/url\(/.test(value);
+    return /(^|-)color$|^(fill|stroke|box-shadow|text-shadow)$|^--dp-/.test(prop);
+  }
+  function dropCopiedColors(el) {
+    if (el.tagName === 'IMG') { marked.add(el); return; } // its picture was drawn for the dark page already
+    const orig = el.dataset[ATTR];
+    const own = el.ownerDocument.createElement('i').style;
+    if (orig !== NONE) own.cssText = orig;
+    for (const p of Array.from(el.style)) {
+      const was = own.getPropertyValue(p);
+      if (!isCopiedColor(p, el.style.getPropertyValue(p), el.style.getPropertyPriority(p), was)) continue;
+      if (was) el.style.setProperty(p, was, own.getPropertyPriority(p));
+      else el.style.removeProperty(p);
+    }
+    for (const a of ['data-dp-id', 'data-dp-hold']) el.removeAttribute(a);
+    if (el.getAttribute('style') === '') el.removeAttribute('style');
+    const bg = el.style.getPropertyValue('background-image');
+    if (bg && bg !== own.getPropertyValue('background-image')) { marked.add(el); ownBg.add(el); } else delete el.dataset[ATTR];
+  }
+
   // Undo our own inline writes on one element, keeping any style the page set meanwhile.
   function restoreOwn(st, el) {
     const w = st.written.get(el);
-    if (!w) return;
+    if (!w) { if (isCopy(el)) dropCopiedColors(el); return; }
     const orig = el.dataset[ATTR];
     const site = st.siteInline.get(el);
     if (orig !== undefined && orig !== NONE && st.after.get(el) === el.getAttribute('style')) {
@@ -1264,10 +1297,10 @@
       for (const el of elements) {
         // Read before but never written (mailchimp.com's see-through bar): a class that gives it a
         // background fades that in, and the read would get the first, still see-through value (4.116).
-        if (!st.written.has(el) && !(st.origBg.has(el) && hasTransition(win.getComputedStyle(el)))) continue;
+        if (!st.written.has(el) && !isCopy(el) && !(st.origBg.has(el) && hasTransition(win.getComputedStyle(el)))) continue;
         const list = win.getComputedStyle(el).transitionProperty;
         const keep = motionOnly(list);
-        if (st.written.has(el) || keep !== list) motion.set(el, keep);
+        if (st.written.has(el) || isCopy(el) || keep !== list) motion.set(el, keep);
       }
       for (const el of elements) {
         if (!motion.has(el)) continue;
@@ -1275,7 +1308,7 @@
         if (el.style && !frozen.has(el)) {
           // Record the page's own style first, so a later revert never keeps our freeze. A recolored
           // background copy still in place is ours, not the page's: its saved style stays (4.87).
-          if (!keepsOwnBg(el)) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+          if (!keepsOwnBg(el)) { delete el.dataset[ATTR]; markOrig(el); }
           freezeColors(el, motion.get(el), frozen);
         }
       }
@@ -1996,9 +2029,7 @@
       // Pass 2: write.
       let overrides = 0;
       for (const [el, writes, animated] of jobs) {
-        if (el.dataset[ATTR] === undefined) {
-          el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
-        }
+        markOrig(el);
         // Pass 1 just computed its original (light) colors: with a transition, writing ours would
         // animate light -> dark in front of the reader (vuejs.org buttons). Freeze it like re-themes.
         if (animated && !frozen.has(el)) freezeColors(el, animated, frozen);
@@ -2039,7 +2070,7 @@
         }
       }
       for (const el of flips) {
-        if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+        markOrig(el);
         el.style.setProperty('filter', 'none', 'important');
         flipped.add(el);
       }
@@ -2091,7 +2122,7 @@
 
   function holdKeptLabels(st, moved) {
     for (const [el, css] of moved) {
-      if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+      markOrig(el);
       let w = st.written.get(el);
       if (!w) st.written.set(el, (w = new Map()));
       el.style.setProperty('color', css, 'important');
@@ -5304,7 +5335,7 @@
       const q = o.getBoundingClientRect();
       if (Math.min(q.right, r.right) - Math.max(q.left, r.left) > 4 && Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) > 4) return false;
     }
-    if (img.dataset[ATTR] === undefined) img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
+    markOrig(img);
     img.style.setProperty('mix-blend-mode', 'normal', 'important');
     return true;
   }
@@ -5735,9 +5766,7 @@
     } catch (e) {
       return false;
     }
-    if (img.dataset[ATTR] === undefined) {
-      img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
-    }
+    markOrig(img);
     img.style.setProperty('object-position', '-100000px 0', 'important');
     // 4.64: a light chip the site paints behind the logo (scikit-learn's white padded sponsor logo)
     // would sit under now-light lettering: it goes, and the copy stays in the content box.
@@ -5755,18 +5784,14 @@
 
   /** Light chip behind a logo with dark text; the ring (box-shadow) adds no layout. */
   function backdropIcon(img) {
-    if (img.dataset[ATTR] === undefined) {
-      img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
-    }
+    markOrig(img);
     img.style.setProperty('background-color', ICON_BACKDROP, 'important');
     img.style.setProperty('box-shadow', '0 0 0 3px ' + ICON_BACKDROP, 'important');
     img.style.setProperty('border-radius', '3px', 'important');
   }
 
   function invertIcon(img) {
-    if (img.dataset[ATTR] === undefined) {
-      img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
-    }
+    markOrig(img);
     img.style.setProperty('filter', 'invert(1) hue-rotate(180deg)', 'important');
   }
 
@@ -5966,9 +5991,7 @@
     // drawn on the picture (lego.com's category cards, 4.85) would vanish behind it. Left undimmed.
     if (textOverBox(img, img.getBoundingClientRect())) return 'checked'; // the page may have scrolled since r was read
     withPaused(() => { // only the write: stopping the observer costs some ms on a big page
-      if (img.dataset[ATTR] === undefined) {
-        img.dataset[ATTR] = img.hasAttribute('style') ? img.getAttribute('style') : NONE;
-      }
+      markOrig(img);
       img.style.setProperty('filter', WHITE_BOX_DIM, 'important');
     });
     return 'dimmed';
@@ -6310,7 +6333,7 @@
         return;
       }
       withPaused(() => {
-        if (el.dataset[ATTR] === undefined) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
+        markOrig(el);
         el.style.setProperty('background-image', drop.svg ? groundSvgUrl(drop.svg, mapBg, drop.mid) : drop.strip ? Color.cssUrl(drop.strip) : 'none', 'important');
         ownBg.add(el);
       });
@@ -6318,9 +6341,7 @@
   }
   function writeBgLogo(el, res) {
     withPaused(() => {
-      if (el.dataset[ATTR] === undefined) {
-        el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
-      }
+      markOrig(el);
       if (res.size) el.style.setProperty('background-size', res.size, 'important');
       if (res.pos) el.style.setProperty('background-position', res.pos, 'important');
       el.style.setProperty('background-image', res.css || Color.cssUrl(res.url), 'important');
@@ -7015,7 +7036,7 @@
   }
 
   const api = {
-    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, isHomeAddress, lightKnob, iconOnOwnDisc, isCssStroke, pillUnder, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, isHomeAddress, isCopiedColor, lightKnob, iconOnOwnDisc, isCssStroke, pillUnder, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
