@@ -656,3 +656,12 @@ test('isCssCorner: a tick or chevron of two borders on a small turned box', () =
   assert.strictEqual(A.isCssCorner(cs('80px', turned, 0, 3, 3, 0)), false);
   assert.strictEqual(A.isCssCorner(cs('auto', turned, 0, 3, 3, 0)), false);
 });
+
+test('sheerControlLine: the see-through black outline of an unticked box turns light on dark (staedtler.com)', () => {
+  const dark = { r: 21, g: 22, b: 27, a: 1 };
+  const line = { r: 0, g: 0, b: 0, a: 0.4 };
+  assert.deepStrictEqual(A.sheerControlLine(line, dark), { r: 235, g: 235, b: 235, a: 0.4 });
+  assert.strictEqual(A.sheerControlLine(line, { r: 255, g: 255, b: 255, a: 1 }), null);
+  assert.strictEqual(A.sheerControlLine({ r: 0, g: 90, b: 200, a: 0.5 }, dark), null);
+  assert.strictEqual(A.sheerControlLine(line, null), null);
+});
