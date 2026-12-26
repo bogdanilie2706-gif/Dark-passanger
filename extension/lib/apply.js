@@ -88,6 +88,7 @@
         iconSeen: new WeakSet(),
         photos: new Set(), // big pictures waiting to be read in idle time (4.148)
         photoRun: false,
+        onPseudoFace: new WeakSet(), // labels on a button face painted by a ::before/::after
         bgPics: new WeakSet(), // elements read with a url() background (for applyBgLogos)
         bgQueue: [], // the new ones of these, for queueBgLogos
         sprites: new Map(), // address of an external <use> picture -> { els } while it loads, then { dark } (darkSpriteUse)
@@ -1613,7 +1614,12 @@
           // A part of a kept headline without a box of its own is where the headline is (nivea.com, display: contents, 4.178).
           const boxless = !!inherits && st.keptOnMedia.has(pEl) && cs.display === 'contents';
           const ownText = hasOwnText(el);
-          if (boxless || (tc0 && ((bgEff && bgEff.mixed) || overMedia(el))) || (ownText ? onOpaqueMedia(el) : iconOnMedia(el))) { // text first: the photo check reads the layout (4.104)
+          // A label on a face painted by its button's ::before is on that face, not on the photo around the button
+          // (oceanconservancy.org's "Donate": the face turned dark and the label stayed black).
+          const onFace = !!pseudoFace || (pEl && st.onPseudoFace.has(pEl));
+          if (onFace) st.onPseudoFace.add(el);
+          else st.onPseudoFace.delete(el);
+          if (!onFace && (boxless || (tc0 && ((bgEff && bgEff.mixed) || overMedia(el))) || (ownText ? onOpaqueMedia(el) : iconOnMedia(el)))) { // text first: the photo check reads the layout (4.104)
             // Written out, so a remapped wrapper's color is not inherited instead.
             writes.push(['color', colorCss]);
             st.keptOnMedia.add(el);
@@ -1630,7 +1636,7 @@
             const cw = writes.find((w) => w[0] === 'color');
             const tc = Color.parse(cw ? cw[1] : colorCss);
             const was = Color.parse(colorCss);
-            if (needsHalo(was, tc) && bareOverMedia(el)) {
+            if (!onFace && needsHalo(was, tc) && bareOverMedia(el)) {
               writes.push(['text-shadow', HALO]);
             }
           }
