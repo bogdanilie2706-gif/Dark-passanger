@@ -1430,6 +1430,11 @@
                 m = lightKnob(mapCached('text', bgCss, bg, bgEff), bgCss, bgEff);
               }
             }
+            // The see-through black track of a switch (iubenda's consent on guzzini.com) turns light, like such outlines.
+            if (!iconBar && bg.a <= 0.5 && el.matches(TICK_SEL)) {
+              const face = sheerControlLine(bg, bgEff);
+              if (face) m = { same: false, css: Color.toCss(face) };
+            }
             const knob = iconBar;
             // A strong face on a span inside a button (ikea.com's "Accept all") is the button, not a highlight.
             const btnFace = knob || !!el.parentElement && isButtonEl(el.parentElement) && Color.contrast(bg, originalParentBg(st, win, el)) >= PLAIN_BTN_LIGHT_CONTRAST;
@@ -4067,6 +4072,7 @@
     const now = Color.parse(m.css);
     return now && track && Color.luminance(now) < Color.luminance(track) ? { css, same: true } : m;
   }
+  const TICK_SEL = 'input[type=checkbox],input[type=radio],[role=checkbox],[role=radio],[role=switch]';
   const CONTROL_SEL = 'input,select,textarea,[role=checkbox],[role=radio],[role=switch]';
   /** Pure: a see-through black outline of a control (Bootstrap 5's unticked boxes) turned light on a dark ground, or null. */
   function sheerControlLine(line, ground) {
