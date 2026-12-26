@@ -109,6 +109,8 @@
         stateColors: null,
         stateBig: new Map(), // state rule selector -> its element is bigger than a button (4.118)
         keptOnMedia: new WeakSet(), // texts on a photo that keep the site's color
+        photoText: new Set(), // texts kept for a photo behind them, until one look at them on the screen (watchPhotoText)
+        photoSeen: new WeakSet(),
         paleText: new Set(), // white text read on a light page that was still loading (readPaleText)
         keptCta: new WeakSet(), // bright accent buttons kept as they are, with their content (4.44)
       };
@@ -1718,6 +1720,7 @@
             // Written out, so a remapped wrapper's color is not inherited instead.
             writes.push(['color', colorCss]);
             st.keptOnMedia.add(el);
+            if (!boxless && !st.photoSeen.has(el) && st.photoText.size < PALE_MAX) st.photoText.add(el);
           } else {
             st.keptOnMedia.delete(el);
             if (tc0 && doc.readyState !== 'complete' && st.paleText.size < PALE_MAX && isPaleOn(tc0, originalParentBg(st, win, el))) st.paleText.add(el);
@@ -2096,6 +2099,7 @@
       else if (!flushed && (st.keptLabels.size || st.lightLogos.size)) lookNextFrame(doc, win, st);
       try { applyMaps(doc); } catch (e) { /* ignore */ }
       queueBgLogos(doc, win);
+      if (active && active.doc === doc) watchPhotoText(active);
       queueStateRules(doc, win, map);
       stats.overrides = overrides;
       stats.pseudoOverrides = pseudoOverrides;
@@ -3680,6 +3684,7 @@
     observeAll(a);
     if (unread && unread.doc === doc && opts.initialPass === false && a.opened) parkBoxes(a, unread.boxes);
     unread = null;
+    watchPhotoText(a);
     if (doc.body && opts.initialPass !== false) {
       a.roots.add(doc.body);
       scheduleFlush();
@@ -3700,6 +3705,7 @@
     a.shadowMos.clear();
     if (a.opened) a.opened.disconnect();
     if (a.seen) a.seen.disconnect();
+    if (a.photoIo) a.photoIo.disconnect();
     a.doc.removeEventListener('load', a.sheetListener, true);
     a.doc.removeEventListener('error', a.sheetListener, true);
     a.doc.removeEventListener('input', a.onTick, true);
@@ -4533,6 +4539,32 @@
     }
     if (last) pale.clear();
     if (any) scheduleFlush();
+  }
+  /**
+   * The other way round: a dark title kept for the photo behind it, read while the page had not found its place yet.
+   * Parts below the screen can lie on top of each other until one scrolls there (brabantia.com's third article), so each
+   * of these texts gets one more look when it comes on the screen.
+   */
+  function watchPhotoText(a) {
+    const st = getState(a.doc);
+    if (!st.photoText.size || !a.win.IntersectionObserver) return;
+    if (!a.photoIo) {
+      a.photoIo = new a.win.IntersectionObserver((entries) => {
+        if (active !== a) return;
+        const seen = entries.filter((e) => e.isIntersecting).map((e) => e.target);
+        if (!seen.length) return;
+        for (const el of seen) { a.photoIo.unobserve(el); st.photoSeen.add(el); }
+        const pictures = Array.from(a.doc.querySelectorAll('canvas, video, img')).map((m) => m.getBoundingClientRect());
+        const alone = seen.filter((el) => {
+          const r = el.getBoundingClientRect();
+          return el.isConnected && r.width > 0 && !pictures.some((b) => r.left < b.right && r.right > b.left && r.top < b.bottom && r.bottom > b.top);
+        });
+        for (const el of alone) a.roots.add(el);
+        if (alone.length) scheduleFlush();
+      });
+    }
+    for (const el of st.photoText) a.photoIo.observe(el);
+    st.photoText.clear();
   }
   const KEEP_OVER_MEDIA_L = 0.85;
   /** Share of a relative box [x0,y0,x1,y1] (0..1) of an RGBA sample that is opaque (alpha >= 0.9). Pure (4.59). */
