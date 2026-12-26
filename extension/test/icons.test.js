@@ -726,3 +726,12 @@ test('lightKnob: a switch knob never gets darker than its track (ecco.com)', () 
   const light = { css: 'rgb(199, 197, 197)', same: false };
   assert.strictEqual(A.lightKnob(light, 'rgb(255, 255, 255)', { r: 0, g: 94, b: 3, a: 1 }), light);
 });
+
+test('isHomeAddress and isNamedLogo: a picture alone in the link to the start page is a logo (triennale.org)', () => {
+  const here = 'https://triennale.org/en/visit?x=1';
+  for (const h of ['/', '/en', '/en-gb/', 'https://triennale.org']) assert.strictEqual(A.isHomeAddress(h, here), true, h);
+  for (const h of ['#', '/visit', '/en/shop', 'https://example.org/', 'mailto:a@b.c', '/?q=1']) assert.strictEqual(A.isHomeAddress(h, here), false, h);
+  assert.strictEqual(A.isNamedLogo('/m/triennale.svg', 'Triennale Milano', 'w-11', 108, 108, ' to-home-page'), true);
+  assert.strictEqual(A.isNamedLogo('/m/triennale.svg', 'Triennale Milano', 'w-11', 108, 108, ''), false);
+  assert.strictEqual(A.isNamedLogo('/m/hero.jpg', '', '', 1200, 160, ' to-home-page'), false);
+});

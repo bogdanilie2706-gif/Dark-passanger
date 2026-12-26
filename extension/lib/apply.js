@@ -1526,14 +1526,15 @@
               let darkest = null;
               let seeThrough = false; // a translucent stop lets the bg color show
               // Near-equal opaque stops on an opaque bg color (python.org buttons: two yellows) follow
-              // the bg color's mapping, so a subtle light gradient stays one surface when dark.
+              // the bg color's mapping, so a subtle light gradient stays one surface when dark. Each stop keeps its own
+              // transparency: the tint over italiarail.com's hero photo had become a solid color.
               const own = Color.parse(bgCss);
               const anchor = role === 'bg' && own && own.a > 0.5 ? evenGradientAnchor(img, own) : null;
               const anchorOut = anchor ? Color.parse(mapCached('bg', bgCss, own, null).css) : null;
               const mapped = Color.replaceColors(img, (css) => {
                 const c = Color.parse(css);
                 if (!c) return css;
-                const out = anchorOut && c.a > 0.5 ? Color.toCss(shiftLike(anchorOut, own, c)) : mapCached(role, css, c, null).css;
+                const out = anchorOut && c.a > 0.5 ? Color.toCss(Object.assign(shiftLike(anchorOut, own, c), { a: c.a })) : mapCached(role, css, c, null).css;
                 const oc = Color.parse(out);
                 if (!oc || oc.a <= 0.5) seeThrough = true;
                 else if (role === 'bg') {
@@ -4994,12 +4995,23 @@
   function isNamedLogo(src, alt, cls, w, h, link) {
     if (!(w > 0 && h > 0 && h <= 160)) return false;
     // A home link that says so holds nothing but the logo: wider ones too (lunduniversity.lu.se, 530x109).
-    return (w <= 400 && /logo/i.test([src, alt, cls].filter(Boolean).join(' '))) || (w <= 640 && w >= 2 * h && /logo/i.test(link || ''));
+    return (w <= 400 && (/logo/i.test([src, alt, cls].filter(Boolean).join(' ')) || HOME_LINK.test(link || ''))) || (w <= 640 && w >= 2 * h && /logo/i.test(link || ''));
   }
-  /** Class and id of the link that holds only this picture, else ''. */
+  const HOME_LINK = / to-home-page$/;
+  /** Pure: does this address lead to the start page of the site itself (also /en, /en-gb/)? */
+  function isHomeAddress(href, here) {
+    try {
+      const a = new URL(href, here);
+      return a.host === new URL(here).host && !a.search && /^\/([a-z]{2}([-_][a-z]{2})?\/?)?$/i.test(a.pathname) && !a.hash;
+    } catch (e) {
+      return false;
+    }
+  }
+  /** Class and id of the link that holds only this picture, and whether it leads home (triennale.org's mark); else ''. */
   function linkName(img) {
     const a = img.closest && img.closest('a');
-    return a && !(a.textContent || '').trim() && a.querySelectorAll('img').length === 1 ? (a.getAttribute('class') || '') + ' ' + (a.id || '') : '';
+    return a && !(a.textContent || '').trim() && a.querySelectorAll('img').length === 1 ? (a.getAttribute('class') || '') + ' ' + (a.id || '') +
+      (isHomeAddress(a.getAttribute('href') || '#', img.ownerDocument.location.href) ? ' to-home-page' : '') : '';
   }
 
   // Wide-but-short logo / wordmark: shown size (else natural size) at most 400x64.
@@ -5457,7 +5469,11 @@
     if ((cls.darkInk || cls.backdrop || cls.invert) && madeForDark(doc, img, cls)) return 'checked';
     if (cls.darkInk && recolorIcon(doc, img, img, 0, 0, { pixels: liftDarkInkPixels })) return 'recolored';
     if (siteFilter && !cls.backdrop && !cls.invert && liftGrayLogo(doc, img, siteFilter, data, w, h)) return 'checked';
-    if (textShaped && !cls.invert) return dimWhiteBoxImage(doc, img, r);
+    if (textShaped && !cls.invert) {
+      // A long wordmark on white paper (museivaticani.va, 438x58).
+      if (r.height < 64 && !cls.backdrop && isFlatWhiteLogo(data, w, h) && recolorIcon(doc, img, img, 0, 0, { clearWhite: true })) return 'recolored';
+      return dimWhiteBoxImage(doc, img, r);
+    }
     if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h) && recolorIcon(doc, img, img, 0, 0, { clearWhite: true })) return 'recolored';
     if (cls.backdrop) {
       if (recolorIcon(doc, img, img)) return 'recolored';
@@ -6999,7 +7015,7 @@
   }
 
   const api = {
-    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, lightKnob, iconOnOwnDisc, isCssStroke, pillUnder, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, isHomeAddress, lightKnob, iconOnOwnDisc, isCssStroke, pillUnder, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
