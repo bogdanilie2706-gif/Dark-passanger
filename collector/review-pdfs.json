@@ -10,6 +10,10 @@
     {"id": "imap-sheet", "commons": "IMAP-Fact-Sheet.pdf", "license": "Public domain", "label": "Space mission fact sheet", "pages": [1, 2]},
     {"id": "trail-map", "commons": "CWDW-Hiking-Biking-Trail-Guide-map-brochure-Access.pdf", "license": "Public domain", "label": "Trail map brochure", "pages": [1]},
     {"id": "river-guide", "commons": "Along the river- Mississippi River Project's guide to recreation - USACE-p16021coll11-3232.pdf", "license": "Public domain", "label": "Recreation guide booklet", "pages": [3]},
-    {"id": "crs-report", "commons": "Congressional Research Service Report R43419 - NASA Appropriations and Authorizations - A Fact Sheet.pdf", "license": "Public domain", "label": "Report with tables", "pages": [2]}
+    {"id": "crs-report", "commons": "Congressional Research Service Report R43419 - NASA Appropriations and Authorizations - A Fact Sheet.pdf", "license": "Public domain", "label": "Report with tables", "pages": [2]},
+    {"id": "wmua-brochure", "commons": "WMUA Wikipedia Brochure 2019.pdf", "license": "CC BY-SA 4.0", "label": "Folded brochure", "pages": [1]},
+    {"id": "wmza-framework", "commons": "WMZA Strategic Framework Brochure 2027-2031.pdf", "license": "CC BY 4.0", "label": "Designed strategy brochure", "pages": [6]},
+    {"id": "coastal-news", "commons": "Puerto Rico coastal study newsletter - USACE-p16021coll8-4065.pdf", "license": "Public domain", "label": "Newsletter with photos and columns", "pages": [1]},
+    {"id": "instructor-basics", "commons": "Instructor Basics How to Use Wikipedia as a Teaching Tool.pdf", "license": "CC BY-SA 3.0", "label": "Teaching booklet", "pages": [4]}
   ]
 }

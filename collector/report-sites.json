@@ -58,10 +58,6 @@
       "label": "Drawing program (artwork hero, cards the site inverts) · no dark theme"
     },
     {
-      "url": "https://www.rijksmuseum.nl/en",
-      "label": "Museum (large paintings, thin type) · no dark theme"
-    },
-    {
       "url": "https://visitestonia.com/en",
       "label": "Travel guide (full-width photos, cards) · no dark theme"
     },
@@ -98,10 +94,6 @@
       "label": "Watch and GPS maker (header menu stayed light on some visits) · no dark theme"
     },
     {
-      "url": "https://www.lmu.de/en/",
-      "label": "University of Munich (words appeared instead of the menu icons) · no dark theme"
-    },
-    {
       "url": "https://www.uffizi.it/en",
       "label": "Uffizi museum (black headline on a darkened painting) · no dark theme"
     },
@@ -128,6 +120,22 @@
     {
       "url": "https://www.miele.com/",
       "label": "Home appliances (red logo had turned pink) · no dark theme"
+    },
+    {
+      "url": "https://www.embl.org/",
+      "label": "Research laboratory (its logo had disappeared) · no dark theme"
+    },
+    {
+      "url": "https://www.nordsee.com/",
+      "label": "Restaurant chain (dark blue menu icons and arrows could not be seen) · no dark theme"
+    },
+    {
+      "url": "https://www.nationalrail.co.uk/",
+      "label": "Train tickets (field names over the photo stayed black) · no dark theme"
+    },
+    {
+      "url": "https://getbootstrap.com/docs/5.0/forms/checks-radios/",
+      "label": "Form controls (click the switches and boxes: they now change color) · no dark theme"
     }
   ],
   "ownDark": [
