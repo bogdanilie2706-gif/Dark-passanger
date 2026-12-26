@@ -20,14 +20,15 @@ export async function timedCopy(src) {
   async function patch(file, edits) {
     let t = (await readFile(path.join(ext, file), 'utf8')).replace(/\r\n/g, '\n');
     for (const [from, to] of edits) {
-      if (t.split(from).length !== 2) throw new Error(`${file}: marker not found once: ${from.slice(0, 60)}`);
-      t = t.replace(from, () => to);
+      const all = from instanceof RegExp ? t.match(new RegExp(from.source, 'g')) || [] : t.split(from).slice(1);
+      if (all.length !== 1) throw new Error(`${file}: marker not found once: ${String(from).slice(0, 60)}`);
+      t = t.replace(from, (m) => (typeof to === 'function' ? to(m) : to));
     }
     await writeFile(path.join(ext, file), t);
   }
   const PRE = `const __P = globalThis.__dpT ||= { passes: [], learn: [], t: 0 }; `;
   await patch('lib/apply.js', [
-    ['      const frozen = [];\n', `      ${PRE}const __a = performance.now(); let __b, __c, __d, __e;\n      const frozen = [];\n`],
+    [/ {6}const frozen = (?:\[\]|new Map\(\));.*\n/, (m) => `      ${PRE}const __a = performance.now(); let __b, __c, __d, __e;\n${m}`],
     ["      const blanketMedia = blanket ? blanket.media : '';\n", "      __b = performance.now();\n      const blanketMedia = blanket ? blanket.media : '';\n"],
     ['      const cIdx = colorRuleIndexFor(doc);', '      win.getComputedStyle(html).color; __c = performance.now();\n      const cIdx = colorRuleIndexFor(doc);'],
     ['      // Pass 2: write.\n', '      __d = performance.now();\n      // Pass 2: write.\n'],
