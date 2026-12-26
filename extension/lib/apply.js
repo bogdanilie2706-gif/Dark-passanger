@@ -1544,7 +1544,10 @@
                 textOnOwnBoxes(el, win)) remove = false;
               // 4.84: a kept picture behind text may be a washed-out near-white texture (investopedia's
               // sidebar): read it later and drop it if so; once known, every re-theme drops it again.
-              if (!remove && (darkRoot || !isRoot && hasText)) {
+              const inline = !isRoot && /url\(["']?data:image\/svg/i.test(img);
+              const box = inline && { w: r.width, h: r.height, logo: isLogoNamed(el) };
+              if (remove && inline && inlineIcons(img, cs, box, null, null) === img) remove = false; // an icon beside a wide text
+              if (!remove && !inline && (darkRoot || !isRoot && hasText)) {
                 let t = bgTextureDone.get(el);
                 if (t && t.strip && t.map !== map) t = undefined; // made with other colors (popup)
                 if (t === true) remove = true;
@@ -1567,6 +1570,12 @@
                   bgWritten = true;
                   bgEff = defaultBg;
                 }
+              } else if (inline && bgEff && Color.rgbToOklch(bgEff).l < 0.5 && !followsCheckbox(el)) {
+                const light = inlineIcons(img, cs, box, bgEff, (css, c) => mapCached('text', css, c, bgEff).css);
+                if (light) writes.push(['background-image', light]);
+              } else if (hasText && r.width >= PICTURE_GROUND_W && r.height >= PICTURE_GROUND_H && bgEff && Color.luminance(bgEff) < DARK_GROUND_LUM) {
+                // The picture stays as it is, so white text on it stays white (rhs.org.uk's footer: links on green waves).
+                bgEff = Object.assign({}, bgEff, { mixed: true });
               }
             }
           }
@@ -1765,7 +1774,11 @@
               });
               if (mapped !== pimg) decls.push(['background-image', mapped]);
             } else if (pimg && pimg.startsWith('url(') && pctx && Color.rgbToOklch(pctx).l < 0.5) {
-              const copy = pseudoPicture(doc, st, el, ps);
+              const inline = /^url\(["']?data:image\/svg/i.test(pimg);
+              const light = inline && !followsCheckbox(el) &&
+                inlineIcons(pimg, ps, { w: parseFloat(ps.width), h: parseFloat(ps.height), logo: isLogoNamed(el) }, pctx, (css, c) => mapCached('text', css, c, pctx).css);
+              if (light) decls.push(['background-image', light]);
+              const copy = !inline && pseudoPicture(doc, st, el, ps);
               if (copy) {
                 decls.push(['background-image', Color.cssUrl(copy.url)]);
                 if (copy.crop) decls.push(['background-size', copy.crop], ['background-position', '0px 0px']);
@@ -4821,6 +4834,8 @@
   }
 
   /** Pure: two colors nobody can tell apart, whatever their alpha. */
+  const PICTURE_GROUND_W = 200; // px: a background picture this big is a ground for text, not an icon beside it
+  const PICTURE_GROUND_H = 40;
   /** Does a picture lie under this box, before the first opaque color of the light page? */
   function overPicture(st, win, el) {
     for (let p = parentOf(el); p; p = parentOf(p)) {
@@ -6399,6 +6414,114 @@
     a.carry.push(...els);
     scheduleFlush();
   }
+  function isLogoNamed(el) {
+    return /logo/i.test(`${el.id} ${el.getAttribute('class') || ''}`);
+  }
+  /** A box whose picture may follow a checkbox, which changes without a sign: a picture written here would stay. */
+  function followsCheckbox(el) {
+    const box = (e) => !!e && e.localName === 'input' && /^(checkbox|radio)$/i.test(e.type);
+    return box(el) || box(el.previousElementSibling);
+  }
+  const INLINE_SVG_MAX = 20000; // characters
+  const INLINE_ICON_MAX = 64; // px drawn, each side
+  const INLINE_LOGO_MAX_W = 400;
+  const INLINE_LOGO_MAX_H = 96;
+  const INLINE_MIN_CONTRAST = 3;
+  const PAINT_NAMES = { black: '#000000', white: '#ffffff', currentcolor: '#000000' };
+  const PAINT_RE = /((?:\b(?:fill|stroke|stop-color)\s*=\s*["']\s*)|(?:(?:^|[\s;"'{])(?:fill|stroke|stop-color)\s*:\s*))(#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|[a-z]+\b(?!\())/gi;
+  /** Pure: the source of an SVG picture written as a data: URL, or null. */
+  function inlineSvgText(url) {
+    const m = /^data:image\/svg\+xml([^,]*),([\s\S]*)$/i.exec(url);
+    if (!m || m[2].length > INLINE_SVG_MAX) return null;
+    try {
+      if (!/;\s*base64/i.test(m[1])) return decodeURIComponent(m[2].replace(/%(?![0-9a-f]{2})/gi, '%25'));
+      return new TextDecoder().decode(Uint8Array.from(atob(decodeURIComponent(m[2]).replace(/\s/g, '')), (ch) => ch.charCodeAt(0)));
+    } catch (e) { return null; }
+  }
+  /** Pure: { w, h } an SVG says it has; without a size of its own, w and h are only a ratio (`ratio`). */
+  function inlineSvgSize(text) {
+    const root = (/<svg\b[^>]*>/i.exec(text) || [''])[0];
+    const num = (name) => parseFloat((new RegExp('\\s' + name + '\\s*=\\s*["\']\\s*([\\d.]+)(?:px)?\\s*["\']', 'i').exec(root) || [])[1]);
+    const w = num('width'), h = num('height');
+    if (w > 0 && h > 0) return { w, h, ratio: false };
+    const v = ((/\sviewBox\s*=\s*["']([^"']+)["']/i.exec(root) || [])[1] || '').trim().split(/[\s,]+/).map(Number);
+    return v.length === 4 && v[2] > 0 && v[3] > 0 ? { w: v[2], h: v[3], ratio: true } : null;
+  }
+  /** Pure: the px size { w, h } one background layer draws a picture of this natural size at in a box, or null. */
+  function layerDrawnSize(size, box, nat) {
+    const s = String(size).trim();
+    const fit = (k) => ({ w: nat.w * k, h: nat.h * k });
+    if (s === 'cover') return fit(Math.max(box.w / nat.w, box.h / nat.h));
+    if (s === 'contain' || (/^auto( auto)?$/.test(s) && nat.ratio)) return fit(Math.min(box.w / nat.w, box.h / nat.h));
+    if (/^auto( auto)?$/.test(s)) return fit(1);
+    const [a, b = 'auto'] = s.split(/\s+/);
+    const len = (v, whole) => (/^[\d.]+px$/.test(v) ? parseFloat(v) : /^[\d.]+%$/.test(v) ? parseFloat(v) / 100 * whole : null);
+    const w = len(a, box.w), h = len(b, box.h);
+    if (w === null && h === null) return null;
+    return { w: w === null ? h * nat.w / nat.h : w, h: h === null ? w * nat.h / nat.w : h };
+  }
+  /**
+   * Pure: SVG source of a one-tone dark icon with its dark paints replaced by `mapInk(css, color)`, or null when
+   * there is nothing to change: it shows on `ground` already, has light parts of its own (made to be seen on
+   * itself), several vivid colors (a flag) or a photo inside. What a mask or clip draws is not paint.
+   */
+  function lightenInlineSvg(text, ground, mapInk) {
+    if (!/<svg\b/i.test(text) || /<(image|foreignObject|script)\b/i.test(text)) return null;
+    const parts = text.split(/(<(?:mask|clipPath)\b[\s\S]*?<\/(?:mask|clipPath)\s*>)/i);
+    const colorOf = (css) => Color.parse(PAINT_NAMES[css.toLowerCase()] || css);
+    const isDark = (c) => c.a > 0 && Color.contrast({ r: c.r, g: c.g, b: c.b, a: 1 }, ground) < INLINE_MIN_CONTRAST;
+    const vivid = new Set();
+    let light = false;
+    let changed = false;
+    const out = parts.map((part, i) => (i % 2 ? part : part.replace(PAINT_RE, (all, head, css) => {
+      const c = colorOf(css);
+      if (!c || c.a === 0) return all;
+      const o = Color.rgbToOklch(c);
+      if (o.l >= 0.85 && c.a > 0.5) light = true;
+      if (o.c >= 0.1 && !isDark(c)) vivid.add(css.toLowerCase());
+      if (!isDark(c)) return all;
+      changed = true;
+      return head + mapInk(Color.toCss(c), c);
+    }))).join('');
+    if (light || vivid.size > 1) return null;
+    // Shapes without a paint of their own are black.
+    const root = /<svg\b[^>]*>/i.exec(out);
+    const black = { r: 0, g: 0, b: 0, a: 1 };
+    if (root && !/\sfill\s*=|[\s;"']fill\s*:/i.test(root[0]) && isDark(black) &&
+      /<(?:path|circle|rect|polygon|ellipse|text|use)\b(?![^>]*(?:\sfill\s*=|[\s;"']fill\s*:))/i.test(out)) {
+      return out.replace(/<svg\b/i, () => `<svg fill="${mapInk('rgb(0, 0, 0)', black)}"`);
+    }
+    return changed ? out : null;
+  }
+  /**
+   * The background-image value with the small dark icons written in it as data: URLs made light (Bootstrap's select
+   * arrow and close button, bayer.com's cookie box), or null. No loading: the picture's source is in the value.
+   * cs: its other background values; box: { w, h, logo }. Without `mapInk`: the value itself when all of its
+   * pictures are such small ones, light or dark.
+   */
+  function inlineIcons(value, cs, box, ground, mapInk) {
+    const sizes = String(cs.backgroundSize).split(',');
+    const repeats = String(cs.backgroundRepeat).split(',');
+    let at = -1;
+    let changed = false;
+    let found = 0;
+    const out = String(value).replace(/url\((?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\)/g, (all, a, b) => {
+      at++;
+      const text = inlineSvgText(String(a === undefined ? b : a).replace(/\\(.)/g, '$1'));
+      const nat = text && inlineSvgSize(text);
+      const d = nat && layerDrawnSize(sizes[at % sizes.length], box, nat);
+      if (!d) return all;
+      const small = (w, h) => (w <= INLINE_ICON_MAX && h <= INLINE_ICON_MAX) || (box.logo && w <= INLINE_LOGO_MAX_W && h <= INLINE_LOGO_MAX_H);
+      if (!small(d.w, d.h) || (!/no-repeat/.test(repeats[at % repeats.length]) && !small(box.w, box.h))) return all;
+      found++;
+      const made = mapInk && lightenInlineSvg(text, ground, mapInk);
+      if (!made) return all;
+      changed = true;
+      return Color.cssUrl('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(made));
+    });
+    if (!mapInk) return found > 0 && found === (String(value).match(/url\(/g) || []).length ? value : null;
+    return changed ? out : null;
+  }
   const PSEUDO_PICS_MAX = 60; // different pictures per page
   const PSEUDO_PIC_MAX_W = 48;
   const PSEUDO_LOGO_MAX_W = 640; // of an element named logo (zf.ro's wordmark, 4.155)
@@ -6415,7 +6538,7 @@
    * arrows), or null. The first time it is only asked for: the element is read again when a copy is ready.
    */
   function pseudoPicture(doc, st, el, ps) {
-    const maxW = /logo/i.test(`${el.id} ${el.getAttribute('class') || ''}`) ? PSEUDO_LOGO_MAX_W : PSEUDO_PIC_MAX_W;
+    const maxW = isLogoNamed(el) ? PSEUDO_LOGO_MAX_W : PSEUDO_PIC_MAX_W;
     const part = pseudoCrop(ps, maxW);
     // A part cut from inside a sheet looks the same with and without `repeat`.
     // So does a picture that fills its small box (valtioneuvosto.fi's 24 px arrow in 21 px, 4.174): known once it is loaded.
@@ -6556,7 +6679,7 @@
   }
 
   const api = {
-    addedStyles, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

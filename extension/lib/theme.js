@@ -522,7 +522,7 @@
   }
 
   const WHITE_INK_L = 0.85;
-  const NEAR_TARGET = 0.9;
+  const NEAR_TARGET = 0.92; // 4.14:1; mailchimp.com's teal footer (white 4.07:1) keeps its dark links
   /** Raise (dark bg) or lower (light bg) OKLCH lightness of rgb until contrast with bg >= 4.5. */
   function ensureContrast(rgb, bg, target = MIN_CONTRAST) {
     const bgArr = [bg.r, bg.g, bg.b];

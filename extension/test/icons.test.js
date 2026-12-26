@@ -565,3 +565,39 @@ test('pseudoCrop: a small icon cut from a sheet by ::before (4.168, lmu.de)', ()
   assert.strictEqual(A.pseudoCrop({ ...ps, width: '200px' }, 640).w, 200); // a logo (4.171, glossier.com)
   assert.strictEqual(A.pseudoCrop({ ...ps, paddingLeft: '4px' }), null);
 });
+
+test('inlineIcons: small dark icons written in the styles are made light (Bootstrap, bayer.com)', () => {
+  const ground = { r: 27, g: 27, b: 26, a: 1 };
+  const ink = () => 'rgb(230, 230, 230)';
+  const svg = (inner, root = "viewBox='0 0 16 16'") => `<svg xmlns='http://www.w3.org/2000/svg' ${root}>${inner}</svg>`;
+  const uri = (t) => `url("data:image/svg+xml,${encodeURIComponent(t)}")`;
+  const cs = (size = '16px 12px', repeat = 'no-repeat') => ({ backgroundSize: size, backgroundRepeat: repeat });
+  const box = { w: 240, h: 38 };
+  const run = (t, c = cs(), b = box) => { const v = A.inlineIcons(uri(t), c, b, ground, ink); return v && decodeURIComponent(v); };
+  const arrow = svg("<path fill='none' stroke='#343a40' d='m2 5 6 6 6-6'/>");
+  assert.match(run(arrow), /fill='none' stroke='rgb\(230, 230, 230\)'/);
+  assert.match(run(svg("<path d='M0 0h9'/>")), /<svg fill="rgb\(230, 230, 230\)"/); // no paint: black
+  assert.match(run(svg("<path style='stroke:#000;fill:none' d='M0 0h9'/>")), /stroke:rgb\(230, 230, 230\);fill:none/);
+  assert.match(run(svg("<style>.a{fill:currentColor}</style><path class='a' d='M0 0h9'/>")), /\.a\{fill:rgb/);
+  assert.strictEqual(run(svg("<path fill='#fff' d='M0 0h9'/>")), null);
+  assert.strictEqual(run(svg("<circle fill='#111' r='8'/><path fill='#fff' d='M0 0h9'/>")), null); // light sign on its own disc
+  assert.strictEqual(run(svg("<path d='M0 0h5v3H0z'/><path fill='#D00' d='M0 1h5'/><path fill='#FFCE00' d='M0 2h5'/>")), null); // a flag
+  assert.match(run(svg("<mask id='m' fill='#fff'><path d='M0 0h9'/></mask><g mask='url(#m)' fill='#000'><path d='M0 0h9'/></g>")), /<mask id='m' fill='#fff'>.*fill='rgb/);
+  assert.strictEqual(run(arrow, cs('400px')), null); // an illustration
+  assert.strictEqual(run(arrow, cs('16px 12px', 'repeat')), null); // a pattern
+  assert.strictEqual(A.inlineIcons(uri(arrow), cs(), box, { r: 250, g: 250, b: 250, a: 1 }, ink), null); // shows as it is
+  const b64 = `url("data:image/svg+xml;base64,${Buffer.from(arrow).toString('base64')}")`;
+  assert.match(decodeURIComponent(A.inlineIcons(b64, cs(), box, ground, ink)), /stroke='rgb/);
+  assert.strictEqual(A.inlineIcons(uri(arrow), cs(), box, null, null), uri(arrow));
+  assert.strictEqual(A.inlineIcons(uri(arrow), cs('400px'), box, null, null), null);
+  const two = A.inlineIcons('url("https://a.b/x.png"), ' + uri(arrow), cs('20px, 16px'), box, ground, ink);
+  assert.ok(two.startsWith('url("https://a.b/x.png"), url("data:image/svg+xml;charset=utf-8,%3Csvg'));
+});
+
+test('layerDrawnSize: how big a background picture is drawn', () => {
+  const box = { w: 200, h: 40 };
+  assert.deepStrictEqual(A.layerDrawnSize('auto', box, { w: 16, h: 16, ratio: false }), { w: 16, h: 16 });
+  assert.deepStrictEqual(A.layerDrawnSize('auto', box, { w: 16, h: 16, ratio: true }), { w: 40, h: 40 });
+  assert.deepStrictEqual(A.layerDrawnSize('auto 20px', box, { w: 10, h: 5, ratio: true }), { w: 40, h: 20 });
+  assert.deepStrictEqual(A.layerDrawnSize('50% auto', box, { w: 10, h: 5, ratio: true }), { w: 100, h: 50 });
+});
