@@ -273,3 +273,15 @@ test('ensureContrast: white on a vivid red that almost reaches 4.5:1 stays white
   assert.ok(Math.max(...T.ensureContrast([255, 255, 255], { r: 5, g: 149, b: 98 })) < 60); // 3.6:1: dark text
   assert.ok(Math.max(...T.ensureContrast([20, 20, 20], { r: 239, g: 33, b: 0 })) < 60); // dark text stays dark
 });
+
+test('filterPaint: the color a filter chain paints an icon in (nordsee.com)', () => {
+  const navy = 'brightness(0) saturate(1) invert(0.15) sepia(0.26) saturate(26.78) hue-rotate(178deg) brightness(0.96) contrast(1.09)';
+  const c = A.filterPaint(navy);
+  assert.ok(c.r < 20 && c.g > 25 && c.g < 60 && c.b > 50 && c.b < 100, JSON.stringify(c)); // #00274f
+  assert.strictEqual(A.paintsDark(navy), true);
+  assert.deepStrictEqual(A.filterPaint('brightness(0) invert(1)'), { r: 255, g: 255, b: 255, a: 1 });
+  assert.strictEqual(A.paintsDark('brightness(0) invert(1)'), false);
+  assert.strictEqual(A.paintsDark('brightness(0)'), true);
+  for (const f of ['none', '', 'brightness(0.5)', 'invert(1)', 'brightness(0) drop-shadow(0 0 1px red)', 'url(#a)']) assert.strictEqual(A.filterPaint(f), null, f);
+  assert.strictEqual(A.grayCss([{ sel: '.i', value: 'brightness(0)', media: [], important: '' }]), '.i:where([data-dp-gray]){filter:brightness(0) invert(1) hue-rotate(180deg)}');
+});

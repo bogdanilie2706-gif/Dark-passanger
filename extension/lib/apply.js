@@ -21,7 +21,7 @@
   // element names the rules it needs in data-dp-id and has the colors inline, in custom properties.
   // One rule per element made every pass rewrite the sheet, and that restyles the whole page (notion.com:
   // ~400 ms per pass on a slow CPU, 4.111).
-  const PSEUDO_PROPS = ['background-color', 'background-image', 'color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'background-size', 'background-position'];
+  const PSEUDO_PROPS = ['background-color', 'background-image', 'color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'background-size', 'background-position', 'content'];
   const pseudoToken = (pseudo, prop) => pseudo[2] + PSEUDO_PROPS.indexOf(prop); // '::before', 'color' -> 'b2'
   // NOT_ID: the weight of an id, so a page's own `.icon-x::before{color:... !important}` loses (lenovo.com, 4.140).
   const NOT_ID = '#dark-passenger-none';
@@ -1791,6 +1791,13 @@
                 else if (/^auto( auto)?$/.test(String(ps.backgroundSize).trim())) decls.push(['background-size', copy.nw + 'px ' + copy.nh + 'px']);
               }
             }
+            // A picture as the content itself (nordsee.com's menu arrows).
+            if (/^url\("[^"]*"\)$/.test(content) && pctx && Color.rgbToOklch(pctx).l < 0.5 && !followsCheckbox(el)) {
+              const value = contentPicture(doc, st, el, content);
+              const light = value && inlineIcons(value, { backgroundSize: 'auto', backgroundRepeat: 'no-repeat' }, { w: INLINE_ICON_MAX, h: INLINE_ICON_MAX }, pctx,
+                (css, c) => mapCached('text', css, c, pctx).css);
+              if (light) decls.push(['content', light]);
+            }
             const pcolCss = ps.color === cs.color ? colorCss : ps.color;
             const pcol = Color.parse(pcolCss);
             if (pcol && pcol.a > 0) {
@@ -1895,7 +1902,7 @@
       const pseudoIds = new Map(); // element -> its data-dp-id
       for (const [el, pseudo, decls] of pseudoJobs) {
         // Every value is validated before it becomes CSS text; a bad one drops the pseudo's colors (6.9).
-        if (!decls.length || !decls.every(([p, v]) => (/^background-(image|size|position)$/.test(p) ? Color.safeCssValue(v) : Color.safeCssColor(v)) !== null)) continue;
+        if (!decls.length || !decls.every(([p, v]) => (/^(?:content|background-(?:image|size|position))$/.test(p) ? Color.safeCssValue(v) : Color.safeCssColor(v)) !== null)) continue;
         let w = jobOf.get(el);
         if (!w) { w = []; jobs.push([el, w, false]); jobOf.set(el, w); }
         for (const [p, v] of decls) {
@@ -4888,6 +4895,50 @@
     const m = /grayscale\(\s*([0-9.]*)(%?)/i.exec(String(filter || ''));
     return !!m && (m[1] === '' ? 1 : Number(m[1]) / (m[2] ? 100 : 1)) >= 0.5;
   }
+  /**
+   * Pure: the one color a filter paints everything in, or null. Sites color an icon file with a chain that starts
+   * with brightness(0): black first, then invert, sepia, saturate and hue-rotate up to the color they want.
+   */
+  function filterPaint(filter) {
+    const parts = String(filter || '').toLowerCase().match(/[a-z-]+\([^()]*\)/g) || [];
+    let c = null;
+    for (const part of parts) {
+      const m = /^([a-z-]+)\(\s*(-?[\d.]*)\s*(%|deg|turn|rad|grad)?\s*\)$/.exec(part);
+      if (!m) return null;
+      const n = m[2] === '' ? 1 : Number(m[2]) / (m[3] === '%' ? 100 : 1);
+      if (!c) {
+        if (m[1] !== 'brightness' || n !== 0) return null;
+        c = [0, 0, 0];
+        continue;
+      }
+      const [r, g, b] = c;
+      const mix = (rows) => rows.map((row) => row[0] * r + row[1] * g + row[2] * b);
+      if (m[1] === 'brightness') c = c.map((v) => v * n);
+      else if (m[1] === 'contrast') c = c.map((v) => (v - 0.5) * n + 0.5);
+      else if (m[1] === 'invert') c = c.map((v) => v * (1 - 2 * Math.min(1, n)) + Math.min(1, n));
+      else if (m[1] === 'sepia') {
+        const k = 1 - Math.min(1, n);
+        c = mix([[0.393 + 0.607 * k, 0.769 - 0.769 * k, 0.189 - 0.189 * k], [0.349 - 0.349 * k, 0.686 + 0.314 * k, 0.168 - 0.168 * k], [0.272 - 0.272 * k, 0.534 - 0.534 * k, 0.131 + 0.869 * k]]);
+      } else if (m[1] === 'saturate' || m[1] === 'grayscale') {
+        const k = m[1] === 'saturate' ? n : 1 - Math.min(1, n);
+        const w = [0.213, 0.715, 0.072];
+        c = mix([0, 1, 2].map((i) => w.map((x, j) => x + ((i === j ? 1 : 0) - x) * k)));
+      } else if (m[1] === 'hue-rotate') {
+        const a = m[2] === '' ? 0 : Number(m[2]) * ({ turn: 2 * Math.PI, rad: 1, grad: Math.PI / 200 }[m[3]] || Math.PI / 180);
+        const x = Math.cos(a), y = Math.sin(a);
+        c = mix([[0.213 + x * 0.787 - y * 0.213, 0.715 - x * 0.715 - y * 0.715, 0.072 - x * 0.072 + y * 0.928],
+          [0.213 - x * 0.213 + y * 0.143, 0.715 + x * 0.285 + y * 0.14, 0.072 - x * 0.072 - y * 0.283],
+          [0.213 - x * 0.213 - y * 0.787, 0.715 - x * 0.715 + y * 0.715, 0.072 + x * 0.928 + y * 0.072]]);
+      } else if (m[1] !== 'opacity') return null;
+      c = c.map((v) => Math.max(0, Math.min(1, v)));
+    }
+    return c && { r: Math.round(c[0] * 255), g: Math.round(c[1] * 255), b: Math.round(c[2] * 255), a: 1 };
+  }
+  /** Pure: does this filter paint in a dark color? */
+  function paintsDark(filter) {
+    const c = filterPaint(filter);
+    return !!c && Color.rgbToOklch(c).l < 0.5;
+  }
   /** Pure: RGBA pixels of a logo (see-through or white around it) whose gray version is dark. */
   function isDarkWhenGray(data, w, h) {
     const boxed = isWhiteBoxPixels(data, w, h);
@@ -4916,8 +4967,9 @@
           continue;
         }
         const sel = r.selectorText !== undefined && r.style ? nestSelector(r.selectorText, outer) : outer;
-        if (r.style && sel && graysOut(r.style.getPropertyValue('filter'))) {
-          for (const one of splitTop(sel, (ch) => ch === ',')) if (!STATE_RULE.test(one) && !one.includes('::')) out.push({ sel: one.trim(), value: r.style.getPropertyValue('filter'), media, important: r.style.getPropertyPriority('filter') });
+        const own = r.style && sel ? r.style.getPropertyValue('filter') : '';
+        if (own && (graysOut(own) || paintsDark(own))) {
+          for (const one of splitTop(sel, (ch) => ch === ',')) if (!STATE_RULE.test(one) && !one.includes('::')) out.push({ sel: one.trim(), value: own, media, important: r.style.getPropertyPriority('filter') });
         }
         if (r.cssRules && r.cssRules.length) walk(r.cssRules, sel, r.media && r.media.mediaText ? media.concat(r.media.mediaText) : media);
       }
@@ -4932,7 +4984,7 @@
   /** Pure: our copy of those rules, for marked logos only. */
   function grayCss(rules) {
     return rules.filter((r) => !/[{}]/.test(r.sel + r.value + r.media.join(''))).map(({ sel, value, media, important }) => media.reduceRight((t, x) => `@media ${x}{${t}}`,
-      `${sel}:where([${GRAY_ATTR}]){filter:${value} invert(1)${important ? ' !important' : ''}}`)).join('\n');
+      `${sel}:where([${GRAY_ATTR}]){filter:${value} invert(1)${paintsDark(value) ? ' hue-rotate(180deg)' : ''}${important ? ' !important' : ''}}`)).join('\n');
   }
   /** Marks a logo that would be dark gray on the dark page. True when done. */
   function liftGrayLogo(doc, img, filter, data, w, h) {
@@ -4941,6 +4993,32 @@
     if (!st || !view || !graysOut(filter)) return false;
     if (img.hasAttribute(GRAY_ATTR)) return true;
     if (!isDarkWhenGray(data, w, h) || onDarkGround(st, view, img)) return false;
+    return markFiltered(doc, img);
+  }
+  /**
+   * The same for an icon that a filter paints dark (nordsee.com's pin and calendar): our copy of the rule turns the
+   * lightness over and keeps the hue.
+   */
+  function liftPaintedIcon(doc, img, filter) {
+    const st = states.get(doc);
+    const view = doc.defaultView;
+    const ink = st && view && paintsDark(filter) && filterPaint(filter);
+    if (!ink) return false;
+    let ground = null;
+    for (let p = parentOf(img); p && !ground; p = parentOf(p)) ground = st.effBg.get(p) || null;
+    if (!ground) { // checked before the page is read: a neutral light ground is going to be dark
+      for (let p = parentOf(img); p && p !== doc.body && p !== doc.documentElement; p = parentOf(p)) { // the page wears our color already
+        const c = Color.parse(st.origBgCss.get(p) || view.getComputedStyle(p).backgroundColor);
+        if (!c || c.a < 0.5) continue;
+        const o = Color.rgbToOklch(c);
+        if (o.l < 0.85 || o.c > 0.05) return false;
+        break;
+      }
+    } else if (Color.rgbToOklch(ground).l >= 0.5 || Color.contrast(ink, ground) >= INLINE_MIN_CONTRAST) return false;
+    if (overPicture(st, view, img)) return false;
+    return markFiltered(doc, img);
+  }
+  function markFiltered(doc, img) {
     if (!doc.getElementById(GRAY_STYLE_ID)) {
       const css = grayCss(grayRules(sheetsOf(doc)));
       if (!css) return false;
@@ -5162,7 +5240,10 @@
     if (img.dataset[ATTR] === undefined && !img.hasAttribute(GRAY_ATTR)) {
       const view = doc.defaultView;
       siteFilter = view ? (pre ? pre.filter : view.getComputedStyle(img).filter) : '';
-      if (keepsSiteFilter(siteFilter)) return 'checked';
+      if (keepsSiteFilter(siteFilter)) {
+        liftPaintedIcon(doc, img, siteFilter);
+        return 'checked';
+      }
     }
     const r = pre ? pre.rect : img.getBoundingClientRect();
     // The picture itself, without padding: debian.org's 60px icons in 80px boxes (4.145).
@@ -6584,6 +6665,32 @@
     });
     return null;
   }
+  /**
+   * The url() value of a ::before/::after whose content is one SVG picture, with the picture's source written in it,
+   * or null. A file of the same site is only asked for the first time: the element is read again when it is there.
+   */
+  function contentPicture(doc, st, el, value) {
+    if (/^url\("data:/i.test(value)) return value;
+    let abs;
+    try { abs = new URL(value.slice(5, -2), doc.baseURI); } catch (e) { return null; }
+    if (!/^https?:$/.test(abs.protocol) || !/\.svg$/i.test(abs.pathname) || abs.origin !== new URL(doc.baseURI).origin) return null;
+    const key = 'content ' + abs.href;
+    const known = st.pseudoPics.get(key);
+    if (known) {
+      if (known.els) known.els.add(el);
+      return known.copy;
+    }
+    if (st.pseudoPics.size >= PSEUDO_PICS_MAX) return null;
+    const entry = { els: new Set([el]), copy: null };
+    st.pseudoPics.set(key, entry);
+    svgSource(abs.href).then((text) => {
+      if (text && text.length <= INLINE_SVG_MAX) entry.copy = Color.cssUrl('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(text));
+      const els = Array.from(entry.els).filter((e) => e.isConnected);
+      entry.els = null;
+      if (entry.copy) readAgain(doc, els);
+    });
+    return null;
+  }
   function isIconBox(el) {
     if ((el.textContent || '').trim() && !el.querySelector('*')) return false; // text of its own; hidden labels sit in a child
     const r = el.getBoundingClientRect();
@@ -6685,7 +6792,7 @@
   }
 
   const api = {
-    addedStyles, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
