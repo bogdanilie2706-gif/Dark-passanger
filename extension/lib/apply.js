@@ -227,6 +227,60 @@
     return isMotionOnly((before || '').replace(SHOW_DECL, '$1'), (after || '').replace(SHOW_DECL, '$1'));
   }
 
+  // Properties that change no color we read, besides the moving ones of MOTION_DECL.
+  const LAYOUT_ONLY = /^(?:margin|transition|animation)(?:-|$)/;
+  const motionProps = new Map(); // property name -> it only moves, fades or spaces
+  function movesOnly(prop) {
+    let is = motionProps.get(prop);
+    if (is === undefined) motionProps.set(prop, (is = !prop.startsWith('--') && (LAYOUT_ONLY.test(prop) || withoutMotion(prop + ': 0') === '')));
+    return is;
+  }
+  /**
+   * Pure: is the page's own part of an inline style the same before and after? miele.com's animation library reads the
+   * whole style attribute, our colors with it, and writes it back on every frame without their !important: each frame
+   * had up to 300 elements read again (4.180). before/after: style objects; written: property -> our value;
+   * site: property -> [the page's own value we replaced, priority].
+   */
+  function samePageStyle(before, after, written, site) {
+    const own = (style) => {
+      const out = [];
+      for (let i = 0; i < style.length; i++) {
+        const p = style[i];
+        if (movesOnly(p)) continue;
+        const v = style.getPropertyValue(p);
+        if (written.has(p)) {
+          if (v === written.get(p)) continue; // ours, or a copy of it
+          const was = site && site.get(p);
+          if (was && was[0] === v) continue; // the page's own value is back
+        }
+        out.push(p + ':' + v + '!' + style.getPropertyPriority(p));
+      }
+      return out.sort().join(';');
+    };
+    return own(before) === own(after);
+  }
+
+  const REPAIRS_MAX = 200; // per element and CHURN_WINDOW_MS: a page that answers each of our writes with its own
+  /** For an element whose style the page rewrote without changing its own part: adds our lost colors to `fixes`. false: read it again. */
+  function repairStyle(a, el, before, fixes) {
+    const st = getState(a.doc);
+    const w = st.written.get(el);
+    if (!w || !w.size || !el.style || !el.isConnected) return false;
+    if (!a.scratch) a.scratch = a.doc.createElement('i');
+    a.scratch.style.cssText = before || '';
+    const site = st.siteInline.get(el);
+    if (!samePageStyle(a.scratch.style, el.style, w, site)) return false;
+    const lost = [];
+    for (const [p, v] of w) if (el.style.getPropertyValue(p) !== v || el.style.getPropertyPriority(p) !== 'important') lost.push([p, v]);
+    if (!lost.length) return true;
+    const now = Date.now();
+    const c = a.repairs.get(el);
+    if (!c || now - c.t >= CHURN_WINDOW_MS) a.repairs.set(el, { t: now, n: 1 });
+    else if (++c.n > REPAIRS_MAX) return false;
+    fixes.push([el, lost]);
+    return true;
+  }
+
   // An element whose class/style keeps changing is re-read at once CHURN_FREE times per window, then
   // once at the end of the window. Our colors stay on it meanwhile, so nothing flashes.
   const CHURN_WINDOW_MS = 1000;
@@ -327,8 +381,14 @@
     // Many small boxes at once cost as much as a big one (stripe.com's cards: 38 boxes, 536 elements read again, 4.104).
     const many = varsOf.size > 0 && subtreesReach(new Set(Array.from(varsOf.keys(), (r) => r.target)), BIG_SUBTREE);
     const allVars = many ? new Set([].concat(...varsOf.values())) : null;
+    const kept = new Map(); // element -> its style is as we left it, but for movement and our colors (first record: the state we knew)
+    const fixes = [];
     for (const r of rest) {
       if (r.type === 'attributes') {
+        if (r.attributeName === 'style' && r.target && r.target.nodeType === 1) {
+          if (!kept.has(r.target)) kept.set(r.target, repairStyle(a, r.target, r.oldValue, fixes));
+          if (kept.get(r.target)) continue;
+        }
         const vars = many ? varsOf.get(r) : null;
         const targets = vars && sizeVarTargets(a, r.target, vars, allVars);
         if (targets) for (const el of targets) added.add(el);
@@ -343,6 +403,7 @@
       if (!wait) a.roots.add(el);
       else postpone(a, el, wait);
     }
+    if (fixes.length) withPaused(() => { for (const [el, lost] of fixes) for (const [p, v] of lost) el.style.setProperty(p, v, 'important'); });
   }
 
   /**
@@ -379,7 +440,7 @@
       const styles = Array.from(a.styles).filter((s) => s.isConnected && s.sheet && sheetApplies(a.win, s));
       a.styles.clear();
       for (const s of styles) queueSheetTargets(a, s.sheet);
-      if (a.roots.size) scheduleFlush();
+      if (a.roots.size || a.doubt.size || a.unsure) scheduleFlush();
     };
     const wait = churnDelay(a.churn, a, Date.now());
     if (wait) a.stylesTimer = a.win.setTimeout(read, wait);
@@ -411,9 +472,14 @@
       const now = Date.now();
       if (now - a.lastSheetBody > ROOT_MAX_WAIT_MS) {
         a.lastSheetBody = now;
-        a.roots.add(a.doc.body);
+        if (sheet && !isBlind(readableSheet(sheet))) a.roots.add(a.doc.body);
+        else a.unsure = true;
       } else markRootDirty(a);
-    } else for (const el of targets) a.roots.add(el);
+    } else {
+      // Many sites write part of a style file into the page and load the whole file later: the same rules again.
+      const set = targets.length && subtreesReach(targets, BIG_SUBTREE) ? a.doubt : a.roots;
+      for (const el of targets) set.add(el);
+    }
     return targets;
   }
 
@@ -438,7 +504,7 @@
       a.rootTimer = 0;
       a.rootDirtySince = 0;
       if (active !== a || !a.doc.body) return;
-      a.roots.add(a.doc.documentElement);
+      a.unsure = true;
       scheduleFlush();
     }, wait);
   }
@@ -1312,6 +1378,18 @@
             if (!m.same) writes.push(['background-color', m.css]);
           } else if (bg && bg.a > 0) {
             let m = mapCached('bg', bgCss, bg, null);
+            // A see-through box in the color of its own ground shows nothing on the light page; mapped alone
+            // it came out as a gray block (emag.ro's prices: white at 90% on a white card, 4.182). It takes
+            // the ground's new color and stays see-through. Not over a picture that stays light (the caption chip on
+            // inkscape.org's drawing): there the chip is what makes its text readable.
+            if (bg.a < 0.99 && bg.a >= 0.5 && el !== html && el !== body && bgEff && Color.luminance(bgEff) < DARK_GROUND_LUM &&
+              sameColor(bg, originalParentBg(st, win, el)) && !overPicture(st, win, el)) {
+              const css = Color.toCss({ r: bgEff.r, g: bgEff.g, b: bgEff.b, a: bg.a });
+              m = { same: css === bgCss, css };
+            } else if (bg.a >= 0.99 && el !== html && el !== body && bgEff && !isButtonEl(el)) {
+              const calm = calmTint(bg, () => originalParentBg(st, win, el), Color.parse(m.css), bgEff);
+              if (calm) m = { same: false, css: Color.toCss(calm) };
+            }
             if (bg.a >= 0.99 && el !== html && el !== body && Color.luminance(bg) < DARK_GROUND_LUM) {
               const f = invertedBox(el, win, flipSeen);
               if (f) flips.add(f);
@@ -1450,6 +1528,10 @@
                 vw,
                 darkButton: el.localName === 'button' && Color.rgbToOklch(Color.parse(cs.color) || { r: 255, g: 255, b: 255 }).l < 0.55,
               });
+              // A page that is itself dark under its picture (edecon.ro: black, with a green pattern all the way
+              // down, 4.175) had it made for dark: it stays, unless its pixels turn out to be light.
+              const darkRoot = isRoot && !!bg && bg.a > 0.9 && Color.luminance(bg) < DARK_GROUND_LUM;
+              if (darkRoot) remove = false;
               // 4.89: on a box with no color of its own, drawn over a dark surface already on the
               // light page (debian.org's wave logo on its dark-blue banner), the picture was made
               // for a dark ground: it stays, like the surface under it.
@@ -1462,7 +1544,7 @@
                 textOnOwnBoxes(el, win)) remove = false;
               // 4.84: a kept picture behind text may be a washed-out near-white texture (investopedia's
               // sidebar): read it later and drop it if so; once known, every re-theme drops it again.
-              if (!remove && !isRoot && hasText) {
+              if (!remove && (darkRoot || !isRoot && hasText)) {
                 let t = bgTextureDone.get(el);
                 if (t && t.strip && t.map !== map) t = undefined; // made with other colors (popup)
                 if (t === true) remove = true;
@@ -1472,7 +1554,7 @@
                   writes.push(['background-image', Color.cssUrl(t.strip)]);
                 } else if (t && t.light) {
                   bgEff = Color.parse(t.light);
-                } else if (t === undefined && (r.width >= TEXTURE_MIN_BOX && r.height >= TEXTURE_MIN_BOX || mayBeStrip(cs.backgroundRepeat, r.width, r.height) ||
+                } else if (t === undefined && (isRoot || r.width >= TEXTURE_MIN_BOX && r.height >= TEXTURE_MIN_BOX || mayBeStrip(cs.backgroundRepeat, r.width, r.height) ||
                   (r.width >= TITLE_BAR_MIN_W && r.height >= TITLE_BAR_MIN_H && (hasOwnText(el) || r.height <= TITLE_BAR_MAX_H && !!el.textContent.trim())))) {
                   queueBgTexture(doc, el, cs, (css, c) => mapCached('bg', css, c, null).css);
                 }
@@ -1964,9 +2046,11 @@
     }
     const ps = root.getElementById(PSEUDO_STYLE_ID);
     if (ps) ps.remove();
+    const gs = root.getElementById(GRAY_STYLE_ID);
+    if (gs) gs.remove();
     const ss = root.getElementById(STATE_STYLE_ID);
     if (ss) ss.remove();
-    for (const a of ['data-dp-id', 'data-dp-hold', KEEP_ATTR, READ_ATTR]) for (const el of Array.from(root.querySelectorAll(`[${a}]`))) el.removeAttribute(a);
+    for (const a of ['data-dp-id', 'data-dp-hold', KEEP_ATTR, READ_ATTR, GRAY_ATTR]) for (const el of Array.from(root.querySelectorAll(`[${a}]`))) el.removeAttribute(a);
   }
 
   /**
@@ -1981,7 +2065,7 @@
       const sheets = []; // [our style element, its media]
       const label = html.getAttribute('data-dp-applied');
       for (const root of [doc, ...(st ? st.shadowRoots : [])]) {
-        for (const id of [PSEUDO_STYLE_ID, STATE_STYLE_ID, EARLY_STYLE_ID]) {
+        for (const id of [PSEUDO_STYLE_ID, STATE_STYLE_ID, GRAY_STYLE_ID, EARLY_STYLE_ID]) {
           const el = root.getElementById(id);
           if (el && el.media !== 'not all') sheets.push([el, el.media]);
         }
@@ -3191,6 +3275,62 @@
     return PARSE_PASS_MS - since;
   }
 
+  /** Pure: element -> its kind: tag and classes, its own and its parent's. */
+  function kindsOf(els) {
+    const own = new Map();
+    const name = (el) => {
+      let n = own.get(el);
+      if (n === undefined) own.set(el, (n = el.localName + '.' + (el.getAttribute('class') || '')));
+      return n;
+    };
+    return new Map(els.map((el) => [el, name(el) + '<' + (el.parentElement ? name(el.parentElement) : '')]));
+  }
+  /** Pure: the first and the last element of each kind, in page order; null when that is more than half of them. */
+  function samplePage(kinds) {
+    const first = new Map(), last = new Map();
+    for (const [el, k] of kinds) {
+      if (!first.has(k)) first.set(k, el);
+      last.set(k, el);
+    }
+    const pick = new Set([...first.values(), ...last.values()]);
+    return pick.size * 2 > kinds.size ? null : Array.from(kinds.keys()).filter((el) => pick.has(el));
+  }
+
+  const MOVED_KINDS_MAX = 0.1; // of the kinds on the page
+  /**
+   * Something happened that can recolor the page, but mostly doesn't: a style file of another host that we can't read
+   * (trekbikes.com's chat and popup widgets: 5800 elements read again for each, 4.180), a class or style on <html> or
+   * <body>. A sample of the page is read again; returns the elements to read again: none, those of the few kinds that
+   * look different now, or all of `parts` when many do or a sample won't do. parts: [<html>], or elements with all in them.
+   */
+  function recoloredParts(a, st, parts) {
+    const html = a.doc.documentElement;
+    if (!st.htmlDone || a.onIdle || a.carry.length || a.roots.has(html) || a.roots.has(a.doc.body)) return parts;
+    const all = new Set();
+    for (const p of parts) if (p.isConnected && !all.has(p)) for (const el of [p, ...Array.from(p.querySelectorAll('*'))]) all.add(el);
+    const list = Array.from(all);
+    const known = list.filter((el) => st.effBg.has(el));
+    if (parts[0] !== html) {
+      if (known.length < list.length / 2) return parts;
+      known.sort(st.shadowRoots.size ? docOrder : lightOrder);
+    }
+    const kinds = kindsOf(known);
+    const els = samplePage(kinds);
+    if (!els) return parts;
+    const now = a.opened ? parkHidden(els, a.win).now : els; // closed boxes are read when they open
+    // The color is compared as it shows: whether it is written or inherited depends on the rules we can read.
+    const look = (el) => [st.origBgCss.get(el), st.shownColor.get(el), ...Array.from(st.written.get(el) || []).filter(([p, v]) => !(p === 'color' ? st.shownColor.has(el) : /^(fill|stroke)$/.test(p) && v === st.shownColor.get(el))).map((w) => w.join(':')).sort()].join('|');
+    const before = now.map(look);
+    try {
+      applyToElements(a.doc, a.win, now);
+    } catch (e) { return parts; }
+    const moved = now.filter((el, i) => look(el) !== before[i]);
+    if (!moved.length) return [];
+    const names = new Set(moved.map((el) => kinds.get(el)));
+    if (moved.includes(html) || moved.includes(a.doc.body) || names.size > MOVED_KINDS_MAX * new Set(kinds.values()).size) return parts;
+    return Array.from(kinds.keys()).filter((el) => names.has(kinds.get(el)));
+  }
+
   function flush(force) {
     const a = active;
     if (!a) return null;
@@ -3222,6 +3362,15 @@
         scheduleFlush();
       }, hold);
       return null;
+    }
+    if (a.unsure) {
+      a.unsure = false;
+      a.doubt.clear();
+      for (const el of recoloredParts(a, st, [html])) a.roots.add(el);
+    } else if (a.doubt.size) {
+      const parts = Array.from(a.doubt);
+      a.doubt.clear();
+      for (const el of recoloredParts(a, st, parts)) a.roots.add(el);
     }
     const roots = Array.from(a.roots);
     a.roots.clear();
@@ -3319,6 +3468,10 @@
       shown: new WeakSet(), // elements re-read once after a script showed them
       late: new Set(), // elements that change too often, re-read at the end of the window
       lateTimer: 0,
+      repairs: new WeakMap(), // element -> how often its style was put right lately (repairStyle)
+      scratch: null, // an element of our own, to read an old style attribute
+      doubt: new Set(), // the same for parts of the page: what a late style file names
+      unsure: false, // something changed that may recolor the page, or nothing at all (recoloredParts)
       styles: new Set(), // <style> elements written late, not looked at yet (lateStyles)
       stylesTimer: 0,
       onIdle: typeof opts.onIdle === 'function' ? opts.onIdle : null,
@@ -3416,7 +3569,7 @@
 
   /** Elements and roots still queued for the observer (0 when idle or not observing). */
   function pendingWork() {
-    return active ? active.carry.length + active.roots.size : 0;
+    return active ? active.carry.length + active.roots.size + active.doubt.size + (active.unsure ? 1 : 0) : 0;
   }
 
   const COLOR_TRANSITION = /color$|shadow$|^--|^(background|background-image|border|border-(top|right|bottom|left|block|inline)|outline|fill|stroke|filter|text-decoration)$/;
@@ -4666,6 +4819,118 @@
     return !!m && Number(m[1]) / (m[2] ? 100 : 1) > 1;
   }
 
+  /** Pure: two colors nobody can tell apart, whatever their alpha. */
+  /** Does a picture lie under this box, before the first opaque color of the light page? */
+  function overPicture(st, win, el) {
+    for (let p = parentOf(el); p; p = parentOf(p)) {
+      const cs = win.getComputedStyle(p);
+      if (/url\(/.test(cs.backgroundImage)) return true;
+      const c = Color.parse(st.origBgCss.get(p) || cs.backgroundColor);
+      if (c && c.a > 0.9) return false;
+      if (p.children.length > 1 && cs.position !== 'static' && p.querySelector(':scope > img, :scope > picture, :scope > video')) return true;
+    }
+    return false;
+  }
+  const sameColor = (a, b) => !!a && !!b && Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b)) <= 3;
+
+  const TINT_MIN_C = 0.008;
+  const TINT_MAX_C = 0.06;
+  const TINT_GAP = 0.12; // OKLab L between a mapped pale box and its ground from which it is pulled closer
+  const TINT_STEP = 0.07;
+  /**
+   * Pure (4.182): a pale tinted box that hardly stands out on the light page (emag.ro's voucher pills,
+   * light pink on white) must not become the brightest block of the dark card, a muddy brown. It keeps
+   * its hue and sits a small step above its ground. `ground`: () => its original ground. Null = as mapped.
+   */
+  function calmTint(bg, ground, mapped, dark) {
+    const o = Color.rgbToOklch(bg);
+    if (!mapped || o.l < 0.9 || o.c < TINT_MIN_C || o.c > TINT_MAX_C) return null;
+    const d = Color.rgbToOklch(dark);
+    if (Color.rgbToOklch(mapped).l - d.l <= TINT_GAP) return null;
+    const under = ground();
+    if (!under || Color.contrast(bg, under) >= 1.3) return null;
+    const rgb = Color.oklchToRgb({ l: d.l + TINT_STEP, c: Math.min(0.045, Math.max(0.025, 1.5 * o.c)), h: o.h });
+    return { r: Math.round(rgb.r), g: Math.round(rgb.g), b: Math.round(rgb.b), a: 1 };
+  }
+
+  // 4.181 (nextcloud.com): client logos shown gray until the mouse is over them. A colored logo needs no
+  // change on the dark page, but its gray version can be as dark as the page. Such a logo is marked, and
+  // the site's own gray rule is repeated for it with the lightness turned over. The rule keeps the site's
+  // weight, so the site's hover rule still wins and shows the real colors.
+  const GRAY_ATTR = 'data-dp-gray';
+  const GRAY_STYLE_ID = 'dark-passenger-gray';
+  const GRAY_MAX = 125; // 0-255: mean gray of the logo's ink that still reads as dark
+  const GRAY_RULES_MAX = 60;
+  /** Pure: does this CSS filter take at least half of the color away? */
+  function graysOut(filter) {
+    const m = /grayscale\(\s*([0-9.]*)(%?)/i.exec(String(filter || ''));
+    return !!m && (m[1] === '' ? 1 : Number(m[1]) / (m[2] ? 100 : 1)) >= 0.5;
+  }
+  /** Pure: RGBA pixels of a logo (see-through or white around it) whose gray version is dark. */
+  function isDarkWhenGray(data, w, h) {
+    const boxed = isWhiteBoxPixels(data, w, h);
+    let shown = 0;
+    let sum = 0;
+    let clear = 0;
+    for (let i = 0; i < w * h * 4; i += 4) {
+      if (data[i + 3] < 51) { clear++; continue; }
+      const g = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+      if (boxed && g >= 235) continue;
+      shown += data[i + 3];
+      sum += g * data[i + 3];
+    }
+    return (boxed || clear >= 0.1 * w * h) && shown > 0 && sum / shown < GRAY_MAX;
+  }
+  /** The page's rules that gray things out at rest: [{ sel, value, media }]. */
+  function grayRules(sheets) {
+    const out = [];
+    const walk = (list, outer, media) => {
+      for (const r of Array.from(list)) {
+        if (out.length >= GRAY_RULES_MAX) return;
+        if (r.styleSheet !== undefined) {
+          let inner = null;
+          try { inner = r.styleSheet && r.styleSheet.cssRules; } catch (e) { /* another site's file */ }
+          if (inner) walk(inner, outer, media);
+          continue;
+        }
+        const sel = r.selectorText !== undefined && r.style ? nestSelector(r.selectorText, outer) : outer;
+        if (r.style && sel && graysOut(r.style.getPropertyValue('filter'))) {
+          for (const one of splitTop(sel, (ch) => ch === ',')) if (!STATE_RULE.test(one) && !one.includes('::')) out.push({ sel: one.trim(), value: r.style.getPropertyValue('filter'), media, important: r.style.getPropertyPriority('filter') });
+        }
+        if (r.cssRules && r.cssRules.length) walk(r.cssRules, sel, r.media && r.media.mediaText ? media.concat(r.media.mediaText) : media);
+      }
+    };
+    for (const s of sheets) {
+      let rules = null;
+      try { rules = s.disabled ? null : s.cssRules; } catch (e) { /* another site's file */ }
+      if (rules) walk(rules, '', s.media && s.media.mediaText ? [s.media.mediaText] : []);
+    }
+    return out;
+  }
+  /** Pure: our copy of those rules, for marked logos only. */
+  function grayCss(rules) {
+    return rules.filter((r) => !/[{}]/.test(r.sel + r.value + r.media.join(''))).map(({ sel, value, media, important }) => media.reduceRight((t, x) => `@media ${x}{${t}}`,
+      `${sel}:where([${GRAY_ATTR}]){filter:${value} invert(1)${important ? ' !important' : ''}}`)).join('\n');
+  }
+  /** Marks a logo that would be dark gray on the dark page. True when done. */
+  function liftGrayLogo(doc, img, filter, data, w, h) {
+    const st = states.get(doc);
+    const view = doc.defaultView;
+    if (!st || !view || !graysOut(filter)) return false;
+    if (img.hasAttribute(GRAY_ATTR)) return true;
+    if (!isDarkWhenGray(data, w, h) || onDarkGround(st, view, img)) return false;
+    if (!doc.getElementById(GRAY_STYLE_ID)) {
+      const css = grayCss(grayRules(sheetsOf(doc)));
+      if (!css) return false;
+      const el = doc.createElement('style');
+      el.id = GRAY_STYLE_ID;
+      el.textContent = css;
+      withPaused(() => doc.documentElement.appendChild(el));
+    }
+    withPaused(() => img.setAttribute(GRAY_ATTR, ''));
+    return true;
+  }
+
   // 4.75: product pictures on white that the site blends with 'multiply' (ikea.com's category chips):
   // on a light chip the white disappears, on our dark chip the whole picture turns black. Show what the
   // light page shows: the product in its own colors, without the white around it.
@@ -4871,9 +5136,11 @@
     const themed = states.get(doc);
     if (themed && doc.defaultView) dropBlend(doc, img, pre, originalParentBg(themed, doc.defaultView, img)); // then like any other picture
     // Our own earlier filter is stored in ATTR; only a filter the site set counts here.
-    if (img.dataset[ATTR] === undefined) {
+    let siteFilter = '';
+    if (img.dataset[ATTR] === undefined && !img.hasAttribute(GRAY_ATTR)) {
       const view = doc.defaultView;
-      if (view && keepsSiteFilter(pre ? pre.filter : view.getComputedStyle(img).filter)) return 'checked';
+      siteFilter = view ? (pre ? pre.filter : view.getComputedStyle(img).filter) : '';
+      if (keepsSiteFilter(siteFilter)) return 'checked';
     }
     const r = pre ? pre.rect : img.getBoundingClientRect();
     // The picture itself, without padding: debian.org's 60px icons in 80px boxes (4.145).
@@ -4906,6 +5173,7 @@
     const cls = classifyIconPixels(data, w, h);
     if ((cls.darkInk || cls.backdrop || cls.invert) && madeForDark(doc, img, cls)) return 'checked';
     if (cls.darkInk && recolorIcon(doc, img, img, 0, 0, { pixels: liftDarkInkPixels })) return 'recolored';
+    if (siteFilter && !cls.backdrop && !cls.invert && liftGrayLogo(doc, img, siteFilter, data, w, h)) return 'checked';
     if (textShaped && !cls.invert) return dimWhiteBoxImage(doc, img, r);
     if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h) && recolorIcon(doc, img, img, 0, 0, { clearWhite: true })) return 'recolored';
     if (cls.backdrop) {
@@ -5292,6 +5560,7 @@
         else if (!cls.backdrop && !cls.invert && isFlatWhiteLogo(data, w, h)) withPaused(() => recolorIcon(doc, img, src, nw, nh, { clearWhite: true }));
         else if (cls.backdrop) withPaused(() => { if (!recolorIcon(doc, img, src, nw, nh)) backdropIcon(img); });
         else if (cls.invert) withPaused(() => invertIcon(img));
+        else if (img.dataset[ATTR] === undefined && doc.defaultView) liftGrayLogo(doc, img, doc.defaultView.getComputedStyle(img).filter, data, w, h);
       })
       .catch(() => {});
   }
@@ -6287,8 +6556,8 @@
 
   const api = {
     addedStyles, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
-    glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
-    startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
+    glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
+    startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
 
   if (inNode) {

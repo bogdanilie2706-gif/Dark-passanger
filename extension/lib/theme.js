@@ -521,6 +521,8 @@
     }
   }
 
+  const WHITE_INK_L = 0.85;
+  const NEAR_TARGET = 0.9;
   /** Raise (dark bg) or lower (light bg) OKLCH lightness of rgb until contrast with bg >= 4.5. */
   function ensureContrast(rgb, bg, target = MIN_CONTRAST) {
     const bgArr = [bg.r, bg.g, bg.b];
@@ -539,6 +541,9 @@
       }
       return out;
     };
+    // White that almost gets there stays white: black on emag.ro's red labels (white 4.2:1) passed the
+    // number and read worse than the site's own white (4.182).
+    if (L0 >= WHITE_INK_L && M.contrast([255, 255, 255], bgArr) >= NEAR_TARGET * MIN_CONTRAST) return walk(1);
     const dir = M.rgbToOklab(bgArr)[0] < 0.6 ? 1 : -1;
     const out = walk(dir);
     if (M.contrast(out, bgArr) >= target) return out;

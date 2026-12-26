@@ -210,3 +210,66 @@ test('runSlice: stops when the time is up, always does one, Infinity does all (4
   assert.deepStrictEqual(go(Infinity, 100), [[1, 2, 3, 4], []]);
   assert.deepStrictEqual(runSlice([], () => assert.fail(), 24, () => 0), []);
 });
+
+const styleOf = (decls) => ({
+  length: Object.keys(decls).length,
+  ...Object.keys(decls),
+  getPropertyValue: (p) => (decls[p] || '').replace(' !important', ''),
+  getPropertyPriority: (p) => (/!important/.test(decls[p] || '') ? 'important' : ''),
+});
+
+test('samePageStyle: our colors written back by the page, or wiped, are no change of its own (4.180, miele.com)', () => {
+  const ours = new Map([['color', 'rgb(246, 245, 245)']]);
+  const was = styleOf({ opacity: '0', color: 'rgb(246, 245, 245) !important' });
+  assert.ok(A.samePageStyle(was, styleOf({ opacity: '0.4', transform: 'none', color: 'rgb(246, 245, 245)' }), ours));
+  assert.ok(A.samePageStyle(was, styleOf({ opacity: '0.4', 'margin-right': '24px' }), ours));
+  assert.ok(!A.samePageStyle(was, styleOf({ opacity: '0.4', color: 'red' }), ours));
+  assert.ok(!A.samePageStyle(was, styleOf({ color: 'rgb(246, 245, 245)', width: '10px' }), ours));
+  // The page's own inline color, which ours replaced, is back.
+  assert.ok(A.samePageStyle(was, styleOf({ color: 'navy' }), ours, new Map([['color', ['navy', '']]])));
+  assert.ok(!A.samePageStyle(was, styleOf({ color: 'teal' }), ours, new Map([['color', ['navy', '']]])));
+});
+
+test('samplePage: first and last of each kind, in page order; null when nearly all differ (4.180, trekbikes.com)', () => {
+  const el = (localName, cls, parentElement) => ({ localName, parentElement, getAttribute: () => cls });
+  const ul = el('ul', 'list', null);
+  const items = Array.from({ length: 10 }, () => el('li', 'item', ul));
+  const odd = el('li', 'item last', ul);
+  assert.deepStrictEqual(A.samplePage(A.kindsOf([ul, ...items, odd])), [ul, items[0], items[9], odd]);
+  assert.strictEqual(A.samplePage(A.kindsOf([ul, odd])), null);
+});
+
+test('gray logos: which filters take the color, which logos are dark without it, and our copy of the rule (4.181)', () => {
+  const A = require('../lib/apply.js');
+  assert.ok(A.graysOut('grayscale(1)') && A.graysOut('grayscale(100%) opacity(0.5)') && A.graysOut('grayscale()'));
+  assert.ok(!A.graysOut('grayscale(0)') && !A.graysOut('grayscale(20%)') && !A.graysOut('none') && !A.graysOut(''));
+  const px = (fn) => { const d = new Uint8ClampedArray(20 * 20 * 4); for (let i = 0; i < 400; i++) d.set(fn(i % 20, Math.floor(i / 20)), i * 4); return d; };
+  const mark = (c, back) => px((x, y) => (x > 5 && x < 14 && y > 5 && y < 14 ? c : back));
+  assert.ok(A.isDarkWhenGray(mark([226, 0, 116, 255], [0, 0, 0, 0]), 20, 20)); // magenta on nothing
+  assert.ok(A.isDarkWhenGray(mark([226, 0, 116, 255], [255, 255, 255, 255]), 20, 20)); // on a white box
+  assert.ok(!A.isDarkWhenGray(mark([250, 210, 60, 255], [0, 0, 0, 0]), 20, 20)); // yellow
+  assert.ok(!A.isDarkWhenGray(px((x, y) => [x * 9, y * 9, 60, 255]), 20, 20)); // a photo
+  assert.strictEqual(A.grayCss([{ sel: '.logos img', value: 'grayscale(1)', media: ['(min-width: 1px)'], important: '' }]),
+    '@media (min-width: 1px){.logos img:where([data-dp-gray]){filter:grayscale(1) invert(1)}}');
+});
+
+test('calmTint: a pale pink pill on white stays a quiet dark red, other boxes are left as mapped (4.182)', () => {
+  const A = require('../lib/apply.js');
+  const C = require('../lib/color.js');
+  const rgb = (r, g, b) => ({ r, g, b, a: 1 });
+  const white = () => rgb(255, 255, 255);
+  const card = rgb(25, 29, 30);
+  const out = A.calmTint(rgb(253, 238, 238), white, rgb(76, 64, 60), card);
+  assert.ok(out && C.contrast(out, card) < 1.35 && out.r > out.g, JSON.stringify(out));
+  assert.strictEqual(A.calmTint(rgb(245, 245, 245), white, rgb(76, 76, 76), card), null); // neutral
+  assert.strictEqual(A.calmTint(rgb(253, 238, 238), white, rgb(40, 34, 34), card), null); // close already
+  assert.strictEqual(A.calmTint(rgb(255, 200, 200), white, rgb(90, 50, 50), card), null); // clearly pink
+  assert.ok(A.sameColor(rgb(255, 255, 255), rgb(254, 253, 255)) && !A.sameColor(rgb(255, 255, 255), rgb(245, 245, 245)));
+});
+
+test('ensureContrast: white on a vivid red that almost reaches 4.5:1 stays white (4.182)', () => {
+  const T = require('../lib/theme.js');
+  assert.deepStrictEqual(T.ensureContrast([249, 251, 250], { r: 239, g: 33, b: 0 }), [255, 255, 255]);
+  assert.ok(Math.max(...T.ensureContrast([255, 255, 255], { r: 5, g: 149, b: 98 })) < 60); // 3.6:1: dark text
+  assert.ok(Math.max(...T.ensureContrast([20, 20, 20], { r: 239, g: 33, b: 0 })) < 60); // dark text stays dark
+});
