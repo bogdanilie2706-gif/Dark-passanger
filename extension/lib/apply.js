@@ -1804,6 +1804,12 @@
                   writes.push(['background-color', Color.toCss(seen)]);
                 }
                 m = mapCached('text', pbgCss, pbg, bgEff);
+              } else if (pseudo === '::after' && content === '""' && pbg.a >= 0.9 && parseFloat(ps.width) <= 34 && Color.rgbToOklch(pbg).l >= 0.93) {
+                const track = win.getComputedStyle(el, '::before'); // Bootstrap 4: both parts are pseudo-elements of the label
+                const tbg = track.content === '""' && Color.parse(track.backgroundColor);
+                if (tbg && isSwitchKnob({ width: ps.width, height: ps.height, radius: ps.borderRadius, bg: pbg }, { width: track.width, height: track.height, radius: track.borderRadius, bg: tbg })) {
+                  m = mapCached('text', pbgCss, pbg, bgEff);
+                }
               }
               if (!m.same) decls.push(['background-color', m.css]);
               const mp = Color.parse(m.css);
