@@ -708,3 +708,14 @@ test('isCssStroke: half of a plus sign drawn with a border, not a divider or a b
   assert.strictEqual(A.isCssStroke(box('16px', '16px', { top: '1px' })), false);
   assert.strictEqual(A.isCssStroke(box('16px', '0px', { top: '1px', left: '1px' })), false);
 });
+
+test('iconOnOwnDisc: a chat icon on its own disc, not a bare glyph (delonghi.com)', () => {
+  const shape = (size, fill, opacity = '1') => ({ namespaceURI: 'http://www.w3.org/2000/svg', getBoundingClientRect: () => ({ width: size, height: size }), cs: { fill, fillOpacity: opacity } });
+  const win = { innerWidth: 60, innerHeight: 60, getComputedStyle: (e) => e.cs };
+  const frame = (...s) => ({ querySelectorAll: () => s });
+  assert.strictEqual(A.iconOnOwnDisc(frame(shape(52, 'rgb(93, 95, 105)')), win), true);
+  assert.strictEqual(A.iconOnOwnDisc(frame(shape(20, 'rgb(93, 95, 105)')), win), false);
+  assert.strictEqual(A.iconOnOwnDisc(frame(shape(52, 'none')), win), false);
+  assert.strictEqual(A.iconOnOwnDisc(frame(shape(52, 'rgb(93, 95, 105)', '0')), win), false);
+  assert.strictEqual(A.iconOnOwnDisc(frame(), win), false);
+});

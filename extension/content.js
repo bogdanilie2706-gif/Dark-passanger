@@ -599,7 +599,7 @@
     if (getComputedStyle(root).colorScheme !== 'normal' || !clear(root) || !clear(document.body)) return;
     const ownDark = DPDetect.hasDarkSchemeSupport(document).supported;
     // A frame too small to be themed (who.int's Donate button, 4.144) lost its see-through canvas the same
-    // way: a white box on our dark page. Only when its texts stand on boxes of their own.
+    // way: a white box on our dark page. Only when its texts or its icon stand on boxes of their own.
     const tiny = (window.innerWidth < FRAME_MIN || window.innerHeight < FRAME_MIN) && DPApply.textOnOwnBoxes(document.body, window);
     if (!(await browser.runtime.sendMessage({ type: 'dp-page-themed', cover: ownDark || tiny ? null : cover })) || root.hasAttribute('data-dp-applied')) return;
     const set = [];
