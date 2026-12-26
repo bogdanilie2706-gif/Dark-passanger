@@ -665,3 +665,23 @@ test('sheerControlLine: the see-through black outline of an unticked box turns l
   assert.strictEqual(A.sheerControlLine({ r: 0, g: 90, b: 200, a: 0.5 }, dark), null);
   assert.strictEqual(A.sheerControlLine(line, null), null);
 });
+
+test('freezeColors: a transition the site set inline is held back and comes back as it was (haba-play.com)', () => {
+  const el = (own) => {
+    const props = new Map(own ? [['transition-property', own]] : []);
+    return { props, style: {
+      getPropertyValue: (p) => (props.get(p) || [''])[0],
+      getPropertyPriority: (p) => (props.get(p) || ['', ''])[1],
+      setProperty: (p, v, i) => props.set(p, [v, i || '']),
+      removeProperty: (p) => props.delete(p),
+    } };
+  };
+  const frozen = new Map();
+  const a = el(['all', '']);
+  const b = el(null);
+  for (const e of [a, b]) A.freezeColors(e, 'transform', frozen);
+  for (const e of [a, b]) assert.deepStrictEqual(e.props.get('transition-property'), ['transform', 'important']);
+  for (const [e, own] of frozen) A.unfreezeColors(e, own);
+  assert.deepStrictEqual(a.props.get('transition-property'), ['all', '']);
+  assert.strictEqual(b.props.size, 0);
+});

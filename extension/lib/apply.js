@@ -654,6 +654,19 @@
     }
   }
 
+  // Stop the color transitions of one element for the time of a pass. A site can set its own transition inline
+  // (haba-play.com's arrow: all 200ms): it is held back too, else the read gets our color, still fading out, for the
+  // site's, and the element is left without a color of ours.
+  function freezeColors(el, value, frozen) {
+    const own = el.style.getPropertyValue('transition-property');
+    frozen.set(el, own ? [own, el.style.getPropertyPriority('transition-property')] : null);
+    el.style.setProperty('transition-property', value, 'important');
+  }
+  function unfreezeColors(el, own) {
+    if (own) el.style.setProperty('transition-property', own[0], own[1]);
+    else el.style.removeProperty('transition-property');
+  }
+
   // Undo our own inline writes on one element, keeping any style the page set meanwhile.
   function restoreOwn(st, el) {
     const w = st.written.get(el);
@@ -1245,7 +1258,7 @@
       // Only color transitions stop: a slide that has just been told to move must still glide there
       // (mailchimp.com carousel jumped to its last frame, 4.109). Reading the list here, before any
       // write, also starts those movements with the page's own timing.
-      const frozen = [];
+      const frozen = new Map(); // element -> its own inline transition-property, or null
       const motion = new Map();
       for (const el of elements) {
         // Read before but never written (mailchimp.com's see-through bar): a class that gives it a
@@ -1258,12 +1271,11 @@
       for (const el of elements) {
         if (!motion.has(el)) continue;
         restoreOwn(st, el);
-        if (el.style && !el.style.getPropertyValue('transition-property')) {
+        if (el.style && !frozen.has(el)) {
           // Record the page's own style first, so a later revert never keeps our freeze. A recolored
           // background copy still in place is ours, not the page's: its saved style stays (4.87).
           if (!keepsOwnBg(el)) el.dataset[ATTR] = el.hasAttribute('style') ? el.getAttribute('style') : NONE;
-          el.style.setProperty('transition-property', motion.get(el), 'important');
-          frozen.push(el);
+          freezeColors(el, motion.get(el), frozen);
         }
       }
 
@@ -1977,10 +1989,7 @@
         }
         // Pass 1 just computed its original (light) colors: with a transition, writing ours would
         // animate light -> dark in front of the reader (vuejs.org buttons). Freeze it like re-themes.
-        if (animated && !el.style.getPropertyValue('transition-property')) {
-          el.style.setProperty('transition-property', animated, 'important');
-          frozen.push(el);
-        }
+        if (animated && !frozen.has(el)) freezeColors(el, animated, frozen);
         let w = st.written.get(el);
         if (!w) {
           w = new Map();
@@ -2004,15 +2013,15 @@
       // Commit the new values (elements and pseudos) with transitions still off, in ONE style flush,
       // then give the page its transitions back.
       for (const el of held) win.getComputedStyle(el, '::before').color;
-      for (const el of frozen) win.getComputedStyle(el).backgroundColor;
+      for (const el of frozen.keys()) win.getComputedStyle(el).backgroundColor;
       // Kept labels and light logos are read again with the new values. With nothing frozen there was no style flush so
       // far, and asking for one here cost duolingo.com 170 ms: they wait for the flush of the next frame, before it is drawn (4.159).
-      const flushed = frozen.length || held.length || typeof win.requestAnimationFrame !== 'function';
+      const flushed = frozen.size || held.length || typeof win.requestAnimationFrame !== 'function';
       const movedLabels = flushed && st.keptLabels.size ? readKeptLabels(win, st) : null; // same style flush
       for (const el of held) el.removeAttribute('data-dp-hold');
-      if (frozen.length) {
-        for (const el of frozen) {
-          el.style.removeProperty('transition-property');
+      if (frozen.size) {
+        for (const [el, own] of frozen) {
+          unfreezeColors(el, own);
           if (el.getAttribute('style') !== null && el.getAttribute('style').trim() === '') el.removeAttribute('style');
           if (!st.written.has(el) && !keepsOwnBg(el)) delete el.dataset[ATTR];
         }
@@ -4005,7 +4014,7 @@
   function isSwitchKnob(knob, track) {
     const w = parseFloat(knob.width), h = parseFloat(knob.height);
     const tw = parseFloat(track.width), th = parseFloat(track.height);
-    if (!(w >= 8 && w <= 34 && Math.abs(w - h) <= 1)) return false;
+    if (!(w >= 8 && w <= 44 && Math.abs(w - h) <= 1)) return false;
     const round = (r, side, share) => parseFloat(r) >= (/%/.test(r) ? share * 100 : share * side);
     if (!round(knob.radius, h, 0.45)) return false;
     if (!(tw >= 1.4 * w && tw <= 3.2 * w && th >= 0.5 * h && th <= 2 * h) || !round(track.radius, th, 0.4)) return false;
@@ -6868,7 +6877,8 @@
           ? null : spriteCrop(cs.backgroundPosition, cs.backgroundSize, el.clientWidth, el.clientHeight);
         if (!crop && isIcon) continue;
       }
-      if (!(r.width >= (only && isIcon ? 12 : 24) && r.height >= 12) || !(isLogoSized(r.width, r.height, 0, 0) || (r.width <= 400 && r.height <= 96 && r.width >= 2 * r.height) ||
+      // A link can be a small icon as well (thonet.de's 20 px search link).
+      if (!(r.width >= (only && (isIcon || isIconBox(el)) ? 12 : 24) && r.height >= 12) || !(isLogoSized(r.width, r.height, 0, 0) || (r.width <= 400 && r.height <= 96 && r.width >= 2 * r.height) ||
         // A logo centered in a wide row (dictionary.cambridge.org's privacy dialog, 650x45): its drawn size counts, below.
         (!isIcon && r.height <= 96 && /\bno-repeat\b/.test(cs.backgroundRepeat) && /^(contain|auto( auto)?)$/.test(String(cs.backgroundSize).trim())))) continue;
       bgLogoDone.set(el, 'pending');
@@ -6928,7 +6938,7 @@
   }
 
   const api = {
-    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, sheerControlLine, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };
