@@ -1234,7 +1234,8 @@
       while (root.ownerSVGElement) root = root.ownerSVGElement;
       if (!iconKept.has(root)) {
         const r = root.getBoundingClientRect();
-        iconKept.set(root, r.width > 0 && Math.max(r.width, r.height) <= 64 && onOpaqueMedia(root));
+        // ... and so does a wordmark (iittala.com's, 340 px wide on a light film).
+        iconKept.set(root, r.width > 0 && (Math.max(r.width, r.height) <= 64 || (r.width <= 480 && r.height <= 120 && r.width >= 2 * r.height)) && onOpaqueMedia(root));
       }
       return iconKept.get(root);
     };
@@ -1733,7 +1734,7 @@
             const c = Color.parse(css);
             if (!c || c.a === 0) continue;
             if (around && around.mixed && keepsTextOverMedia(c)) continue; // the outline of a button on such a gradient
-            if (corner === null) corner = isCssCorner(cs);
+            if (corner === null) corner = isCssCorner(cs) || isCssStroke(cs);
             if (corner) { // a tick or a chevron
               const m = mapCached('text', css, c, bgEff);
               if (!m.same) writes.push([`border-${side}-color`, m.css]);
@@ -4036,6 +4037,14 @@
     const [t, r, b, l] = SIDES.map((s) => (parseFloat(cs.getPropertyValue(`border-${s}-width`)) || 0));
     const lines = [t, r, b, l].filter((w) => w > 0);
     return lines.length === 2 && Math.max(...lines) <= 6 && (t > 0) !== (b > 0) && (r > 0) !== (l > 0);
+  }
+  /** Pure: one short line drawn with the border of a box without height or width: half of a plus sign (iittala.com), a menu bar. */
+  function isCssStroke(cs) {
+    const [w, h] = [parseFloat(cs.width), parseFloat(cs.height)];
+    const [t, r, b, l] = SIDES.map((s) => (parseFloat(cs.getPropertyValue(`border-${s}-width`)) || 0));
+    // The computed size can hold the border itself (box-sizing: border-box).
+    const flat = (size, line, across, others) => size <= line + 0.5 && across >= 6 && across <= 32 && line > 0 && line <= 4 && !others;
+    return flat(h, t + b, w, r + l) || flat(w, r + l, h, t + b);
   }
   const CONTROL_SEL = 'input,select,textarea,[role=checkbox],[role=radio],[role=switch]';
   /** Pure: a see-through black outline of a control (Bootstrap 5's unticked boxes) turned light on a dark ground, or null. */
@@ -6963,7 +6972,7 @@
   }
 
   const api = {
-    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, pillUnder, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, isCssStroke, pillUnder, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

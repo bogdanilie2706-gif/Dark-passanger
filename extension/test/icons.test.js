@@ -698,3 +698,13 @@ test('pillUnder: a white label finds the colored pill it lies on, the other half
   assert.strictEqual(A.pillUnder(b, win, white, () => undefined), 'rgb(215, 0, 11)');
   assert.strictEqual(A.pillUnder(a, win, white, () => undefined), null);
 });
+
+test('isCssStroke: half of a plus sign drawn with a border, not a divider or a box (iittala.com)', () => {
+  const box = (width, height, borders) => ({ width, height, getPropertyValue: (p) => borders[/border-(\w+)-/.exec(p)[1]] || '0px' });
+  assert.strictEqual(A.isCssStroke(box('16px', '0px', { top: '1px' })), true);
+  assert.strictEqual(A.isCssStroke(box('16px', '1px', { top: '1px' })), true);
+  assert.strictEqual(A.isCssStroke(box('1px', '14px', { left: '1px' })), true);
+  assert.strictEqual(A.isCssStroke(box('300px', '0px', { top: '1px' })), false);
+  assert.strictEqual(A.isCssStroke(box('16px', '16px', { top: '1px' })), false);
+  assert.strictEqual(A.isCssStroke(box('16px', '0px', { top: '1px', left: '1px' })), false);
+});
