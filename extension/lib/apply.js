@@ -331,8 +331,18 @@
   // ---- observer plumbing (declared early: applyToElements pauses it while writing) ----
   let active = null; // { doc, win, mo, roots:Set, carry:[], scheduled, pausedDepth, waitSince, ... }
 
+  // Components that show their state only by an attribute (Radix, ARIA tabs): the page's rules recolor them by it.
+  const STATE_ATTRS = ['aria-selected', 'aria-checked', 'aria-pressed', 'aria-current', 'aria-expanded', 'aria-disabled', 'data-state', 'data-active', 'data-selected', 'data-checked', 'disabled', 'open'];
+  const TICK_PART_MAX = 60; // elements inside: a part of a form, not the page
+  const STATE_ATTR = new Set(STATE_ATTRS);
+  /** A state attribute got another value on a control or another small part of the page. */
+  function stateChanged(r) {
+    const t = r.target;
+    return t.nodeType === 1 && t.localName !== 'html' && t.localName !== 'body' && r.oldValue !== t.getAttribute(r.attributeName) &&
+      t.getElementsByTagName('*').length <= TICK_PART_MAX;
+  }
   function observeOpts() {
-    return { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'], attributeOldValue: true };
+    return { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', ...STATE_ATTRS], attributeOldValue: true };
   }
 
   function drainRecords() {
@@ -356,6 +366,7 @@
       const closed = r.type === 'attributes' && a.parked.get(r.target);
       if (closed && closed.els && r.target.checkVisibility()) a.roots.add(closed.box);
       if (r.type === 'attributes' && r.attributeName === 'class' && classChangeInert(r, getIdx)) continue; // 4.104
+      if (r.type === 'attributes' && STATE_ATTR.has(r.attributeName) && !stateChanged(r)) continue;
       const t = r.target;
       if (r.type === 'attributes' && t && (t === a.doc.documentElement || t === a.doc.body)) {
         if (r.attributeName === 'class') {
@@ -1554,7 +1565,7 @@
               // 4.101: a wide picture whose text all sits on boxes of their own (inkscape.org's hero
               // slides: a caption chip and link cards) is an illustration, not a texture behind text.
               if (remove && !isRoot && hasText && String(cs.backgroundRepeat).split(',').every((x) => x.trim() === 'no-repeat') &&
-                textOnOwnBoxes(el, win)) remove = false;
+                (parseFloat(cs.textIndent) <= -500 || parseFloat(cs.fontSize) === 0 || textOnOwnBoxes(el, win))) remove = false;
               // 4.84: a kept picture behind text may be a washed-out near-white texture (investopedia's
               // sidebar): read it later and drop it if so; once known, every re-theme drops it again.
               const inline = !isRoot && /url\(["']?data:image\/svg/i.test(img);
@@ -1697,6 +1708,7 @@
           const blendMode = cs.mixBlendMode;
           const blend = DARK_BLEND[blendMode];
           if (blend && !isBlendOverlay(el)) writes.push(['mix-blend-mode', blend]);
+          let corner = null;
           let lightUnder = null; // the light-page color around this element's border (4.55)
           if (cs.borderWidth !== '0px') for (const side of SIDES) {
             if (!(parseFloat(cs.getPropertyValue(`border-${side}-width`)) > 0)) continue;
@@ -1704,6 +1716,12 @@
             const c = Color.parse(css);
             if (!c || c.a === 0) continue;
             if (around && around.mixed && keepsTextOverMedia(c)) continue; // the outline of a button on such a gradient
+            if (corner === null) corner = isCssCorner(cs);
+            if (corner) { // a tick or a chevron
+              const m = mapCached('text', css, c, bgEff);
+              if (!m.same) writes.push([`border-${side}-color`, m.css]);
+              continue;
+            }
             let m = mapCached('border', css, c, null);
             if (c.a >= 0.99) {
               if (!lightUnder) lightUnder = bg && bg.a >= 0.99 ? bg : originalParentBg(st, win, el);
@@ -1780,6 +1798,11 @@
                 m = mapCached('text', pbgCss, pbg, bgEff); // a bar of an icon drawn by a pseudo (4.92)
               } else if (content === '""' && pbg.a >= 0.9 && !(el.textContent || '').trim() &&
                 isSwitchKnob({ width: ps.width, height: ps.height, radius: ps.borderRadius, bg: pbg }, { width: cs.width, height: cs.height, radius: cs.borderRadius, bg })) {
+                const seen = switchTrack(bgEff, st.effBg.get(parentOf(el)));
+                if (seen) {
+                  if (!jobOf.has(el)) { jobs.push([el, writes, '']); jobOf.set(el, writes); }
+                  writes.push(['background-color', Color.toCss(seen)]);
+                }
                 m = mapCached('text', pbgCss, pbg, bgEff);
               }
               if (!m.same) decls.push(['background-color', m.css]);
@@ -1827,7 +1850,7 @@
               const c = Color.parse(css);
               if (!c || c.a === 0) continue;
               // An arrow drawn with borders (0x0 box, the other sides see-through) is a glyph (vatican.va, 4.146).
-              const arrow = isCssTriangle(ps);
+              const arrow = isCssTriangle(ps) || isCssCorner(ps);
               const m = arrow ? mapCached('text', css, c, pctx) : mapCached('border', css, c, null);
               if (!m.same) decls.push([`border-${side}-color`, m.css]);
             }
@@ -3533,6 +3556,14 @@
       if (a.roots.size) scheduleFlush();
     };
     a.mo = new win.MutationObserver(a.onRecords);
+    // Ticking a box changes no attribute, but the page's :checked rules recolor it and what stands beside it.
+    a.onTick = (e) => {
+      if (active !== a) return;
+      const t = (e.composedPath && e.composedPath()[0]) || e.target; // 'input' also comes out of components
+      for (const el of tickedParts(t)) a.roots.add(el);
+      if (a.roots.size) scheduleFlush();
+    };
+    doc.addEventListener('input', a.onTick, { capture: true, passive: true });
     // A stylesheet that finishes loading after we themed elements changes their computed
     // colors: re-queue the whole body.
     a.sheetListener = (e) => {
@@ -3594,6 +3625,7 @@
     if (a.seen) a.seen.disconnect();
     a.doc.removeEventListener('load', a.sheetListener, true);
     a.doc.removeEventListener('error', a.sheetListener, true);
+    a.doc.removeEventListener('input', a.onTick, true);
     if (a.paleLoad) {
       a.doc.removeEventListener('DOMContentLoaded', a.paleReady);
       a.win.removeEventListener('load', a.paleLoad);
@@ -3859,7 +3891,8 @@
       for (let p = t.parentElement; p && p !== el; p = p.parentElement) {
         if (known.has(p)) { ok = known.get(p); if (ok) break; continue; }
         const cs = win.getComputedStyle(p);
-        if (cs.display === 'none' || cs.visibility === 'hidden') { ok = true; known.set(p, true); break; }
+        // Also a name only for screen readers, 1 px big: the picture is the logo itself (embl.org).
+        if (cs.display === 'none' || cs.visibility === 'hidden' || (cs.position === 'absolute' && parseFloat(cs.width) <= 1 && parseFloat(cs.height) <= 1)) { ok = true; known.set(p, true); break; }
         const c = Color.parse(cs.backgroundColor);
         const own = (c && c.a >= OWN_BOX_ALPHA) || (cs.backgroundImage && cs.backgroundImage !== 'none');
         known.set(p, own);
@@ -3969,6 +4002,27 @@
     if (!knob.bg || knob.bg.a < 0.9 || !track.bg || track.bg.a < 0.1) return false;
     const o = Color.rgbToOklch(knob.bg);
     return o.l >= 0.93 && o.c <= 0.03 && Color.contrast(knob.bg, track.bg) >= 1.1;
+  }
+
+  /** Pure: a tick or chevron drawn with two borders of a small turned box; nothing else draws it, so it is a glyph. */
+  function isCssCorner(cs) {
+    if (!(parseFloat(cs.width) <= 24 && parseFloat(cs.height) <= 24)) return false;
+    const m = /^matrix\(([^)]+)\)$/.exec(cs.transform || '');
+    if (!m || Math.abs(parseFloat(m[1].split(',')[1])) < 0.1) return false;
+    const [t, r, b, l] = SIDES.map((s) => (parseFloat(cs.getPropertyValue(`border-${s}-width`)) || 0));
+    const lines = [t, r, b, l].filter((w) => w > 0);
+    return lines.length === 2 && Math.max(...lines) <= 6 && (t > 0) !== (b > 0) && (r > 0) !== (l > 0);
+  }
+  const TRACK_MIN_CONTRAST = 1.5;
+  /** Pure: a lighter color for the track of a switch that does not show on its dark ground (leifheit.com: black on white), or null. */
+  function switchTrack(track, ground) {
+    if (!track || !ground || Color.luminance(ground) >= DARK_GROUND_LUM || Color.contrast(track, ground) >= TRACK_MIN_CONTRAST) return null;
+    const o = Color.rgbToOklch(track);
+    for (let l = o.l; l <= 0.6; l += 0.02) {
+      const c = Color.oklchToRgb({ l, c: o.c, h: o.h });
+      if (Color.contrast(c, ground) >= TRACK_MIN_CONTRAST) return { r: Math.round(c.r), g: Math.round(c.g), b: Math.round(c.b), a: 1 };
+    }
+    return null;
   }
 
   /**
@@ -6437,7 +6491,11 @@
   }
   /** Pure: the width a `contain` picture is drawn at in a box (one value for one layer), else the box's. Unit-tested (4.131). */
   function drawnWidth(size, boxW, boxH, natW, natH) {
-    return String(size).trim() === 'contain' && natW > 0 && natH > 0 ? Math.min(boxW, boxH * natW / natH) : boxW;
+    if (!(natW > 0 && natH > 0)) return boxW;
+    const fit = Math.min(boxW, boxH * natW / natH);
+    if (String(size).trim() === 'contain') return fit;
+    // Its own size; an SVG without one fills the box (embl.org's logo in a row as wide as the page).
+    return /^auto( auto)?$/.test(String(size).trim()) ? Math.min(natW, fit) : boxW;
   }
   const BG_LOGO_SEL = 'a, [class*="logo" i], [id*="logo" i]';
   const BG_ICON_SEL = '[class*="icon" i]:not(a):not(svg):not(img)';
@@ -6542,6 +6600,27 @@
   }
   function isLogoNamed(el) {
     return /logo/i.test(`${el.id} ${el.getAttribute('class') || ''}`);
+  }
+  const TICK_GROUP_MAX = 40;
+  /** What may look different after this checkbox or radio button was used: its surroundings, for a radio those of its whole group. */
+  function tickedParts(input) {
+    const isBox = (e) => !!e && e.localName === 'input' && /^(checkbox|radio)$/i.test(e.type);
+    if (!isBox(input)) return [];
+    const root = input.getRootNode();
+    const group = /radio/i.test(input.type) && input.name && root.querySelectorAll
+      ? Array.from(root.querySelectorAll('input[type="radio" i]')).filter((e) => e.name === input.name && e.form === input.form).slice(0, TICK_GROUP_MAX) : [];
+    const small = (e) => e.getElementsByTagName('*').length <= TICK_PART_MAX;
+    const out = new Set();
+    for (const box of new Set([input, ...group])) {
+      const up = box.parentElement;
+      if (up && up.localName !== 'body' && small(up)) out.add(up);
+      else {
+        out.add(box);
+        for (let s = box.nextElementSibling, n = 0; s && n < 4; s = s.nextElementSibling, n++) if (small(s)) out.add(s);
+      }
+      for (const l of Array.from(box.labels || [])) if (small(l)) out.add(l);
+    }
+    return Array.from(out);
   }
   /** A box whose picture may follow a checkbox, which changes without a sign: a picture written here would stay. */
   function followsCheckbox(el) {
@@ -6774,7 +6853,7 @@
       }
       if (!(r.width >= (only && isIcon ? 12 : 24) && r.height >= 12) || !(isLogoSized(r.width, r.height, 0, 0) || (r.width <= 400 && r.height <= 96 && r.width >= 2 * r.height) ||
         // A logo centered in a wide row (dictionary.cambridge.org's privacy dialog, 650x45): its drawn size counts, below.
-        (!isIcon && r.height <= 96 && /\bno-repeat\b/.test(cs.backgroundRepeat) && String(cs.backgroundSize).trim() === 'contain'))) continue;
+        (!isIcon && r.height <= 96 && /\bno-repeat\b/.test(cs.backgroundRepeat) && /^(contain|auto( auto)?)$/.test(String(cs.backgroundSize).trim())))) continue;
       bgLogoDone.set(el, 'pending');
       let abs;
       try { abs = new URL(url, doc.baseURI).href; } catch (e) { continue; }
@@ -6832,7 +6911,7 @@
   }
 
   const api = {
-    addedStyles, isSwitchKnob, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

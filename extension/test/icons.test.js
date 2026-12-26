@@ -334,7 +334,10 @@ test('drawnWidth: a contained logo in a wide row counts at its drawn size (4.131
   const { drawnWidth } = require('../lib/apply.js');
   assert.strictEqual(drawnWidth('contain', 650, 45, 300, 100), 135);
   assert.strictEqual(drawnWidth('contain', 100, 45, 300, 100), 100);
-  assert.strictEqual(drawnWidth('auto', 200, 45, 300, 100), 200);
+  assert.strictEqual(drawnWidth('auto', 200, 45, 300, 100), 135); // our copy is fitted to the box
+  assert.strictEqual(drawnWidth('auto', 1109, 48, 418, 179), 48 * 418 / 179); // embl.org: a row as wide as the page
+  assert.strictEqual(drawnWidth('auto', 1109, 48, 100, 40), 100);
+  assert.strictEqual(drawnWidth('50px', 200, 45, 300, 100), 200);
 });
 
 test('sampleScale: thin wordmarks keep 16 px of height, other pictures are sampled at 64 px (4.134, link.springer.com)', () => {
@@ -614,4 +617,42 @@ test('isSwitchKnob: the light circle in the pill of a switch (nordsee.com cookie
   assert.strictEqual(A.isSwitchKnob(knob, { ...track, radius: '0px' }), false);
   assert.strictEqual(A.isSwitchKnob(knob, { ...track, bg: null }), false);
   assert.strictEqual(A.isSwitchKnob({ ...knob, width: 'auto' }, track), false);
+});
+
+test('switchTrack: a black track on a dark dialog is made visible, others stay (leifheit.com)', () => {
+  const Color = require('../lib/color.js');
+  const c = (r, g, b) => ({ r, g, b, a: 1 });
+  const got = A.switchTrack(c(20, 20, 20), c(28, 28, 29));
+  assert.ok(Color.contrast(got, c(28, 28, 29)) >= 1.5 && Color.contrast(got, c(255, 255, 255)) > 4);
+  assert.strictEqual(A.switchTrack(c(0, 110, 180), c(28, 28, 29)), null);
+  assert.strictEqual(A.switchTrack(c(20, 20, 20), c(255, 255, 255)), null);
+  assert.strictEqual(A.switchTrack(c(20, 20, 20), undefined), null);
+});
+
+test('tickedParts: a ticked box re-reads its small surroundings, a radio button its group', () => {
+  const box = (type, name, inside, next) => {
+    const e = { localName: 'input', type, name, form: null, labels: [], nextElementSibling: next || null, getElementsByTagName: () => [] };
+    e.parentElement = { localName: 'label', getElementsByTagName: () => ({ length: inside }) };
+    e.getRootNode = () => ({ querySelectorAll: () => all });
+    return e;
+  };
+  const slider = { localName: 'span', nextElementSibling: null, getElementsByTagName: () => [] };
+  const one = box('checkbox', '', 1), wide = box('checkbox', '', 500, slider), a = box('radio', 'x', 1), b = box('radio', 'x', 1), c = box('radio', 'y', 1);
+  const all = [a, b, c];
+  assert.deepStrictEqual(A.tickedParts(one), [one.parentElement]);
+  assert.deepStrictEqual(A.tickedParts(wide), [wide, slider]);
+  assert.deepStrictEqual(A.tickedParts(a), [a.parentElement, b.parentElement]);
+  assert.deepStrictEqual(A.tickedParts({ localName: 'input', type: 'text' }), []);
+});
+
+test('isCssCorner: a tick or chevron of two borders on a small turned box', () => {
+  const cs = (w, transform, t, r, b, l) => ({ width: w, height: '10px', transform, getPropertyValue: (p) => ({ top: t, right: r, bottom: b, left: l })[p.split('-')[1]] + 'px' });
+  const turned = 'matrix(0.707, 0.707, -0.707, 0.707, 0, 0)';
+  assert.strictEqual(A.isCssCorner(cs('5px', turned, 0, 3, 3, 0)), true);
+  assert.strictEqual(A.isCssCorner(cs('5px', 'none', 0, 3, 3, 0)), false);
+  assert.strictEqual(A.isCssCorner(cs('5px', 'matrix(1, 0, 0, 1, 5, 0)', 0, 3, 3, 0)), false);
+  assert.strictEqual(A.isCssCorner(cs('5px', turned, 1, 1, 1, 1)), false);
+  assert.strictEqual(A.isCssCorner(cs('5px', turned, 3, 0, 3, 0)), false);
+  assert.strictEqual(A.isCssCorner(cs('80px', turned, 0, 3, 3, 0)), false);
+  assert.strictEqual(A.isCssCorner(cs('auto', turned, 0, 3, 3, 0)), false);
 });
