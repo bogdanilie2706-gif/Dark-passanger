@@ -204,3 +204,18 @@ test('isToneOnTone: a glow in the color of its button is not ink (todoist.com)',
   assert.strictEqual(A.isToneOnTone(c(120, 20, 10), red), false);
   assert.strictEqual(A.isToneOnTone(c(120, 120, 120), c(125, 125, 125)), false);
 });
+
+test('glyphOnSvgShape: a dark disc under a light gray arrow stays dark (specialized.com)', () => {
+  const make = (discFill, signFill) => {
+    const svg = { getAttribute: () => '0 0 40 40' };
+    const node = (localName, fill, x, w) => ({ localName, fill, ownerSVGElement: svg, closest: () => null, getAttribute: () => null,
+      getBoundingClientRect: () => ({ left: x, top: x, width: w, height: w }), compareDocumentPosition: () => 2 });
+    svg.nodes = [node('circle', discFill, 2, 36), node('path', signFill, 11, 17)];
+    svg.querySelectorAll = () => svg.nodes;
+    return svg.nodes[0];
+  };
+  const win = { getComputedStyle: (e) => ({ fill: e.fill, stroke: 'none' }) };
+  const keeps = (disc, sign) => A.glyphOnSvgShape(make(disc, sign), win, new Map(), disc);
+  assert.strictEqual(keeps('rgb(70, 70, 70)', 'rgb(184, 184, 184)'), true);
+  assert.notStrictEqual(keeps('rgb(70, 70, 70)', 'rgb(90, 90, 90)'), true);
+});

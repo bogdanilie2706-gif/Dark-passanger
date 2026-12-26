@@ -4025,10 +4025,11 @@
     if (info.plate === el) return true;
     // A box with light lettering drawn on it is a plate, whatever its color (prosport.ro's red and black halves
     // turned pink and gray under their white letters).
-    // A disc too (nivea.com's blue logo turned pale, its white name with it, 4.171).
+    // A disc too (nivea.com's blue logo turned pale, its white name with it, 4.171); under a dark one a light gray
+    // sign counts as well (specialized.com's arrow buttons: both came out the same gray).
     const disc = /^(circle|ellipse)$/.test(el.localName);
     if ((disc || isBoxShape(el)) && info.order.has(el) &&
-      isLetterPlate(el.getBoundingClientRect(), info.shapes.filter((s) => s.L >= PLATE_LETTER_L && info.order.get(s.node) > info.order.get(el)), disc ? 0.1 : 0.2)) return true;
+      isLetterPlate(el.getBoundingClientRect(), info.shapes.filter((s) => (s.L >= PLATE_LETTER_L || disc && L < SVG_GLYPH_MAX_L && Color.contrast(s.rgb, c) >= 3) && info.order.get(s.node) > info.order.get(el)), disc ? 0.1 : 0.2)) return true;
     const dark = L < SVG_GLYPH_MAX_L;
     if (info.multi && !dark) return true;
     if (!dark) return false;
