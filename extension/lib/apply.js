@@ -1395,8 +1395,18 @@
               const f = invertedBox(el, win, flipSeen);
               if (f) flips.add(f);
             }
+            const pill = el.parentElement;
+            if (pill && pill !== body && bg.a >= 0.9 && !el.firstElementChild && /%|px/.test(cs.borderRadius) && parseFloat(cs.borderRadius) > 0 && !pill.textContent.trim()) {
+              const ts = win.getComputedStyle(pill);
+              if (isSwitchKnob({ width: cs.width, height: cs.height, radius: cs.borderRadius, bg },
+                { width: ts.width, height: ts.height, radius: ts.borderRadius, bg: Color.parse(st.origBgCss.get(pill) || ts.backgroundColor) })) {
+                iconBar = true; // not a surface for anything
+                m = mapCached('text', bgCss, bg, bgEff);
+              }
+            }
+            const knob = iconBar;
             // A strong face on a span inside a button (ikea.com's "Accept all") is the button, not a highlight.
-            const btnFace = !!el.parentElement && isButtonEl(el.parentElement) && Color.contrast(bg, originalParentBg(st, win, el)) >= PLAIN_BTN_LIGHT_CONTRAST;
+            const btnFace = knob || !!el.parentElement && isButtonEl(el.parentElement) && Color.contrast(bg, originalParentBg(st, win, el)) >= PLAIN_BTN_LIGHT_CONTRAST;
             if (el !== html && el !== body && !btnFace && /^inline/.test(cs.display) && isTextHighlight({
               tag: el.localName, display: cs.display, textLength: (el.textContent || '').trim().length,
               ownBg: bg, parentBg: originalParentBg(st, win, el),
@@ -1428,11 +1438,11 @@
                 }
               }
             }
-            if (el !== html && el !== body && !onHighlight) {
+            if (el !== html && el !== body && !onHighlight && !knob) {
               const f = st.faces.get(el);
               m = f && f.from === bgCss ? f.m : liftIfButton(el, bg, bgCss, m, cs.color, faceOf ? null : bgEff);
             }
-            if (el !== html && el !== body && !onHighlight && Color.rgbToOklch(bg).l >= 0.8) {
+            if (el !== html && el !== body && !onHighlight && !knob && Color.rgbToOklch(bg).l >= 0.8) {
               const mp0 = Color.parse(m.css);
               const fs = mp0 && fieldSurface(mp0, bgEff);
               if (fs && isFieldBox(el)) {
@@ -1766,6 +1776,9 @@
               let m = glyph ? null : liftIfButton(el, pbg, pbgCss, mapCached('bg', pbgCss, pbg, null), cs.color);
               if (glyph || isIconBar(parseFloat(ps.width), parseFloat(ps.height), pbg, bg && bg.a >= 0.99 && !iconBar ? bg : originalParentBg(st, win, el), ps.transform !== 'none' ? 5 : 8)) {
                 m = mapCached('text', pbgCss, pbg, bgEff); // a bar of an icon drawn by a pseudo (4.92)
+              } else if (content === '""' && pbg.a >= 0.9 && !(el.textContent || '').trim() &&
+                isSwitchKnob({ width: ps.width, height: ps.height, radius: ps.borderRadius, bg: pbg }, { width: cs.width, height: cs.height, radius: cs.borderRadius, bg })) {
+                m = mapCached('text', pbgCss, pbg, bgEff);
               }
               if (!m.same) decls.push(['background-color', m.css]);
               const mp = Color.parse(m.css);
@@ -3939,6 +3952,22 @@
   }
 
   /**
+   * Pure: is this light circle the knob of a switch: alone in a pill with a color of its own? Values are computed
+   * ones: { width, height, radius, bg }. A dark theme keeps the knob light, or on and off look the same.
+   */
+  function isSwitchKnob(knob, track) {
+    const w = parseFloat(knob.width), h = parseFloat(knob.height);
+    const tw = parseFloat(track.width), th = parseFloat(track.height);
+    if (!(w >= 8 && w <= 34 && Math.abs(w - h) <= 1)) return false;
+    const round = (r, side, share) => parseFloat(r) >= (/%/.test(r) ? share * 100 : share * side);
+    if (!round(knob.radius, h, 0.45)) return false;
+    if (!(tw >= 1.4 * w && tw <= 3.2 * w && th >= 0.5 * h && th <= 2 * h) || !round(track.radius, th, 0.4)) return false;
+    if (!knob.bg || knob.bg.a < 0.9 || !track.bg || track.bg.a < 0.1) return false;
+    const o = Color.rgbToOklch(knob.bg);
+    return o.l >= 0.93 && o.c <= 0.03 && Color.contrast(knob.bg, track.bg) >= 1.1;
+  }
+
+  /**
    * Pure: a near-white bar on a "white" page can't be seen, so what it lies on is painted by another layer
    * (nextcloud.com's menu lines: a see-through header over the blue hero).
    */
@@ -4584,17 +4613,23 @@
 
   /**
    * An empty box just before `el`, painted and laid under all of `r`: the plate of a badge whose text is drawn over
-   * it (fashiondays.ro's PREMIUM on product photos).
+   * it (fashiondays.ro's PREMIUM on product photos). Or the field a floating <label> stands on, which comes after it
+   * (nationalrail.co.uk's "Departing from" on a field over a photo).
    */
   function plateBefore(el, r, win, veiled) {
+    const under = (b) => b.top <= r.top + 2 && b.bottom >= r.bottom - 2 && b.left <= r.left + 2 && b.right >= r.right - 2;
+    const field = el.localName === 'label' && el.nextElementSibling;
+    if (field && /^(input|textarea|select)$/.test(field.localName)) {
+      const c = Color.parse(win.getComputedStyle(field).backgroundColor);
+      if (c && c.a > 0.3 && under(field.getBoundingClientRect())) return true;
+    }
     let s = el.previousElementSibling;
     for (let n = 0; s && n < 3; n++, s = s.previousElementSibling) {
       if (s.childElementCount || (s.textContent || '').trim()) continue;
       const cs = win.getComputedStyle(s);
       const c = Color.parse(cs.backgroundColor);
       if ((!c || c.a <= 0.3) && !(veiled && veiled(s, cs, r))) continue;
-      const b = s.getBoundingClientRect();
-      if (b.top <= r.top + 2 && b.bottom >= r.bottom - 2 && b.left <= r.left + 2 && b.right >= r.right - 2) return true;
+      if (under(s.getBoundingClientRect())) return true;
     }
     return false;
   }
@@ -6507,7 +6542,8 @@
   /** A box whose picture may follow a checkbox, which changes without a sign: a picture written here would stay. */
   function followsCheckbox(el) {
     const box = (e) => !!e && e.localName === 'input' && /^(checkbox|radio)$/i.test(e.type);
-    return box(el) || box(el.previousElementSibling);
+    if (box(el)) return el.getAttribute('role') !== 'switch' && !(el.offsetWidth >= 1.4 * el.offsetHeight); // a switch shows its knob always (Bootstrap)
+    return box(el.previousElementSibling);
   }
   const INLINE_SVG_MAX = 20000; // characters
   const INLINE_ICON_MAX = 64; // px drawn, each side
@@ -6792,7 +6828,7 @@
   }
 
   const api = {
-    addedStyles, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, isSwitchKnob, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

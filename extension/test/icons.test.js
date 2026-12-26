@@ -601,3 +601,17 @@ test('layerDrawnSize: how big a background picture is drawn', () => {
   assert.deepStrictEqual(A.layerDrawnSize('auto 20px', box, { w: 10, h: 5, ratio: true }), { w: 40, h: 20 });
   assert.deepStrictEqual(A.layerDrawnSize('50% auto', box, { w: 10, h: 5, ratio: true }), { w: 100, h: 50 });
 });
+
+test('isSwitchKnob: the light circle in the pill of a switch (nordsee.com cookie dialog)', () => {
+  const c = (r, g, b, a = 1) => ({ r, g, b, a });
+  const knob = { width: '26px', height: '26px', radius: '50%', bg: c(255, 255, 255) };
+  const track = { width: '60px', height: '34px', radius: '34px', bg: c(204, 204, 204) };
+  assert.strictEqual(A.isSwitchKnob(knob, track), true);
+  assert.strictEqual(A.isSwitchKnob({ ...knob, radius: '9999px' }, { ...track, bg: c(0, 39, 79) }), true);
+  assert.strictEqual(A.isSwitchKnob({ ...knob, bg: c(80, 80, 80) }, track), false);
+  assert.strictEqual(A.isSwitchKnob({ ...knob, radius: '4px' }, track), false);
+  assert.strictEqual(A.isSwitchKnob(knob, { ...track, width: '300px' }), false); // a round button in a bar
+  assert.strictEqual(A.isSwitchKnob(knob, { ...track, radius: '0px' }), false);
+  assert.strictEqual(A.isSwitchKnob(knob, { ...track, bg: null }), false);
+  assert.strictEqual(A.isSwitchKnob({ ...knob, width: 'auto' }, track), false);
+});

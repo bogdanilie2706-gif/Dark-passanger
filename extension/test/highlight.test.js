@@ -119,3 +119,15 @@ test('plateBefore: an empty painted box under the text is what it stands on (fas
   assert.strictEqual(at(box('rgb(247, 247, 247)', 4, 7, 72, 30, 'New')), false);
   assert.strictEqual(at(null), false);
 });
+
+test('plateBefore: the field after a floating label is what the label stands on (nationalrail.co.uk)', () => {
+  const field = (name, bg, w) => ({ localName: name, bg, getBoundingClientRect: () => ({ left: 0, top: 0, right: w, bottom: 56 }) });
+  const win = { getComputedStyle: (e) => ({ backgroundColor: e.bg }) };
+  const r = { left: 10, top: 10, right: 60, bottom: 27 };
+  const at = (tag, next) => A.plateBefore({ localName: tag, nextElementSibling: next, previousElementSibling: null }, r, win);
+  assert.strictEqual(at('label', field('input', 'rgb(255, 255, 255)', 355)), true);
+  assert.strictEqual(at('label', field('input', 'rgba(0, 0, 0, 0)', 355)), false);
+  assert.strictEqual(at('label', field('input', 'rgb(255, 255, 255)', 40)), false);
+  assert.strictEqual(at('span', field('input', 'rgb(255, 255, 255)', 355)), false);
+  assert.strictEqual(at('label', field('div', 'rgb(255, 255, 255)', 355)), false);
+});
