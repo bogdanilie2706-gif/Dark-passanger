@@ -1216,6 +1216,21 @@
       const w = st.written.get(p);
       return !!(w && w.has('background-image')) || Color.rgbToOklch(veil).l >= VEIL_LIGHT_L;
     };
+    // A panel drawn as a ::before/::after that fills the box, under its texts (rosendahl.com's 80% white one on a photo).
+    const panels = new Map(); // element -> true/false
+    const panelOf = (p, r) => {
+      if (!panels.has(p)) {
+        panels.set(p, ['::before', '::after'].some((which) => {
+          const ps = win.getComputedStyle(p, which);
+          if (ps.content === 'none' || ps.position !== 'absolute' || !isUnderPanel(which, ps.zIndex)) return false;
+          const c = Color.parse(ps.backgroundColor);
+          return !!c && c.a * parseFloat(ps.opacity) > 0.3 && parseFloat(ps.width) >= p.clientWidth - 2 && parseFloat(ps.height) >= p.clientHeight - 2;
+        }));
+      }
+      if (!panels.get(p)) return false;
+      const b = p.getBoundingClientRect();
+      return r.left >= b.left - 2 && r.right <= b.right + 2 && r.top >= b.top - 2 && r.bottom <= b.bottom + 2;
+    };
     // `ownBg`: the background of el itself does not count as a card between it and the photo.
     const onOpaqueMedia = (el, ownBg) => {
       if (!cardMedia) {
@@ -1236,7 +1251,7 @@
         const pcs = win.getComputedStyle(p);
         const pb = Color.parse(pcs.backgroundColor);
         if (pb && pb.a > 0.3 && !(ownBg && p === el)) return false; // a card or scrim between text and photo
-        if (veiled(p, pcs, r) || plateBefore(p, r, win, veiled)) return false;
+        if (veiled(p, pcs, r) || plateBefore(p, r, win, veiled) || panelOf(p, r)) return false;
       }
       if (m.localName === 'video') return true;
       let data = mediaAlpha.get(m);
@@ -4793,6 +4808,11 @@
     return null;
   }
 
+  /** Pure: is an absolute ::before/::after with this z-index painted under the texts of its box? */
+  function isUnderPanel(which, z) {
+    return parseInt(z, 10) < 0 || (which === '::before' && (z === 'auto' || z === '0'));
+  }
+
   function plateBefore(el, r, win, veiled) {
     const under = (b) => b.top <= r.top + 2 && b.bottom >= r.bottom - 2 && b.left <= r.left + 2 && b.right >= r.right - 2;
     const field = el.localName === 'label' && el.nextElementSibling;
@@ -6613,6 +6633,17 @@
     const crop = spriteCrop(ps.backgroundPosition, m ? 'auto' : ps.backgroundSize, w, h);
     return crop && { ...crop, sheetW: m ? parseFloat(m[1]) : null };
   }
+  /**
+   * Pure: the part of a sheet a small ::before/::after shows when the sheet is placed in percent, as the svg-sprite tool
+   * writes it (brabantia.com's menu arrows and cart): 0% is the sheet's start, 100% its end. Needs the sheet's own size;
+   * null for a picture that is no sheet. Unit-tested.
+   */
+  function percentCrop(position, boxW, boxH, natW, natH) {
+    const m = /^([\d.]+)% ([\d.]+)%$/.exec(String(position).trim());
+    if (!m || !(boxW >= 6 && boxH >= 6) || !(natW >= boxW && natH >= boxH) || natW * natH < 3 * boxW * boxH) return null;
+    const x = parseFloat(m[1]) / 100, y = parseFloat(m[2]) / 100;
+    return x > 1 || y > 1 ? null : { x: x * (natW - boxW), y: y * (natH - boxH), w: boxW, h: boxH };
+  }
   /** Pure: the width a `contain` picture is drawn at in a box (one value for one layer), else the box's. Unit-tested (4.131). */
   function drawnWidth(size, boxW, boxH, natW, natH) {
     if (!(natW > 0 && natH > 0)) return boxW;
@@ -6881,7 +6912,10 @@
     try { abs = new URL(url, doc.baseURI).href; } catch (e) { return null; }
     if (!/^https?:/i.test(abs)) return null;
     const size = ps.backgroundSize;
-    const key = (part ? [part.x, part.y, part.w, part.h].join() : maxW) + (filled ? ' in ' + boxW + 'x' + boxH : '') + ' ' + size + ' ' + abs;
+    const position = ps.backgroundPosition; // the style is live: read before the wait
+    const percent = !part && boxW <= maxW && boxH <= maxW && /^auto( auto)?$/.test(String(size).trim()) && /%/.test(ps.backgroundPosition) &&
+      ['paddingLeft', 'paddingTop', 'borderLeftWidth', 'borderTopWidth'].every((p) => !(parseFloat(ps[p]) > 0));
+    const key = (part ? [part.x, part.y, part.w, part.h].join() : maxW) + (percent ? ' at ' + ps.backgroundPosition + ' of ' + boxW + 'x' + boxH : '') + (filled ? ' in ' + boxW + 'x' + boxH : '') + ' ' + size + ' ' + abs;
     const known = st.pseudoPics.get(key);
     if (known) {
       if (known.els) known.els.add(el);
@@ -6898,6 +6932,12 @@
         return;
       }
       const natW = src && (src.naturalWidth || src.width);
+      const cut = src && percent ? percentCrop(position, boxW, boxH, natW, src.naturalHeight || src.height) : null;
+      if (cut) {
+        const made = recoloredBg(doc, src, cut, boxW, maxW);
+        entry.copy = made && { url: made.url, crop: boxW + 'px ' + boxH + 'px' };
+        return;
+      }
       const w = src && smallDrawnWidth(size, natW, maxW);
       if (filled && !(w && w >= boxW - 0.5 && w * (src.naturalHeight || src.height) / natW >= boxH - 0.5)) return;
       entry.copy = w ? recoloredBg(doc, src, null, w, maxW) : null;
@@ -7036,7 +7076,7 @@
   }
 
   const api = {
-    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, isHomeAddress, isCopiedColor, lightKnob, iconOnOwnDisc, isCssStroke, pillUnder, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, isHomeAddress, isCopiedColor, percentCrop, isUnderPanel, lightKnob, iconOnOwnDisc, isCssStroke, pillUnder, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

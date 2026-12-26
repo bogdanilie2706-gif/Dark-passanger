@@ -735,3 +735,19 @@ test('isHomeAddress and isNamedLogo: a picture alone in the link to the start pa
   assert.strictEqual(A.isNamedLogo('/m/triennale.svg', 'Triennale Milano', 'w-11', 108, 108, ''), false);
   assert.strictEqual(A.isNamedLogo('/m/hero.jpg', '', '', 1200, 160, ' to-home-page'), false);
 });
+
+test('percentCrop: the part of a sheet placed in percent (brabantia.com)', () => {
+  const c = A.percentCrop('50% 25%', 20, 20, 2020, 1020);
+  assert.deepStrictEqual(c, { x: 1000, y: 250, w: 20, h: 20 });
+  assert.deepStrictEqual(A.percentCrop('0% 0%', 20, 20, 200, 200), { x: 0, y: 0, w: 20, h: 20 });
+  assert.strictEqual(A.percentCrop('50% 50%', 20, 20, 24, 24), null); // one centered picture
+  assert.strictEqual(A.percentCrop('50% 50%', 20, 20, 16, 16), null);
+  assert.strictEqual(A.percentCrop('-20px 0px', 20, 20, 200, 200), null);
+});
+
+test('isUnderPanel: which pseudo panels lie under the texts of their box (rosendahl.com)', () => {
+  assert.strictEqual(A.isUnderPanel('::after', '-1'), true);
+  assert.strictEqual(A.isUnderPanel('::before', 'auto'), true);
+  assert.strictEqual(A.isUnderPanel('::after', 'auto'), false);
+  assert.strictEqual(A.isUnderPanel('::before', '2'), false);
+});
