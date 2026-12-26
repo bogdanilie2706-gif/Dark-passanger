@@ -1652,6 +1652,11 @@
           // A label on a face painted by its button's ::before is on that face, not on the photo around the button
           // (oceanconservancy.org's "Donate": the face turned dark and the label stayed black).
           const onFace = !!pseudoFace || (pEl && st.onPseudoFace.has(pEl));
+          // The chosen half of a two-part switch: its white label lies on a colored pill that slides beside it.
+          if (tc0 && ownText && !onFace && (!bg || bg.a === 0) && Color.contrast(tc0, originalParentBg(st, win, el)) < PILL_LABEL_MAX_CONTRAST) {
+            const pill = pillUnder(el, win, tc0, (s) => st.origBgCss.get(s));
+            if (pill) bgEff = Color.parse(mapCached('bg', pill, Color.parse(pill), null).css) || bgEff;
+          }
           if (onFace) st.onPseudoFace.add(el);
           else st.onPseudoFace.delete(el);
           if (!onFace && (boxless || (tc0 && ((bgEff && bgEff.mixed) || overMedia(el))) || (ownText ? onOpaqueMedia(el) : iconOnMedia(el)))) { // text first: the photo check reads the layout (4.104)
@@ -4700,6 +4705,26 @@
    * it (fashiondays.ro's PREMIUM on product photos). Or the field a floating <label> stands on, which comes after it
    * (nationalrail.co.uk's "Departing from" on a field over a photo).
    */
+  const PILL_LABEL_MAX_CONTRAST = 2;
+  /** The color of an empty colored box beside a label that lies under it (slovenia.info's "I don't allow"), or null. */
+  function pillUnder(el, win, ink, original) {
+    const kids = el.parentElement ? el.parentElement.children : [];
+    if (kids.length < 2 || kids.length > 8) return null;
+    let r = null;
+    for (const s of kids) {
+      if (s === el || s.childElementCount || (s.textContent || '').trim() || /^(input|img|svg|br)$/i.test(s.localName)) continue;
+      const css = original(s) || win.getComputedStyle(s).backgroundColor;
+      const c = Color.parse(css);
+      if (!c || c.a < 0.9 || Color.contrast(ink, c) < 2.5) continue;
+      r = r || el.getBoundingClientRect();
+      const b = s.getBoundingClientRect();
+      const x = (r.left + r.right) / 2;
+      const y = (r.top + r.bottom) / 2;
+      if (r.width && b.height >= 0.6 * r.height && x > b.left && x < b.right && y > b.top && y < b.bottom) return css;
+    }
+    return null;
+  }
+
   function plateBefore(el, r, win, veiled) {
     const under = (b) => b.top <= r.top + 2 && b.bottom >= r.bottom - 2 && b.left <= r.left + 2 && b.right >= r.right - 2;
     const field = el.localName === 'label' && el.nextElementSibling;
@@ -6938,7 +6963,7 @@
   }
 
   const api = {
-    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
+    addedStyles, isSwitchKnob, isCssCorner, tickedParts, switchTrack, pillUnder, sheerControlLine, freezeColors, unfreezeColors, filterPaint, paintsDark, inlineSvgText, inlineSvgSize, layerDrawnSize, lightenInlineSvg, inlineIcons, sheetColorRules, rootRuleMatters, varPart, rootKind, keepsTextOverMedia, isPaleOn, lightGroundColor, opaqueShare, textOnOwnBoxes, isLightTexturePixels, mayBeStrip, darkenStripPixels, isLightGroundPixels, isFlagField, isFullInvert, dropBlend, darkenSvgGround, isCssTriangle, textureCrop, isSpritePosition, spriteCrop, outlineRole, coversViewBox, isIconBar, liftDarkInkPixels, isNamedLogo, isFlatWhiteLogo, logoFetchAllowed, isBlendOverlay, readLimitedImage, bgLogoUrl, bgLayerUrls, pseudoPaintsButton,
     glyphOnSvgShape, isLightTextGradient, isPaleBar, leaveBlanket, copyAllowed, fetchSheetText, sheetsOf, templatePaint, usePaintVars, smallDrawnWidth, pseudoCrop, onDarkGround, isBoxShape, isLetterPlate, textShowsOn, isFadePixels, isIconRing, fieldMask, holdForLabel, plateBefore, isToneOnTone, isDarkSymbol, rereadPage, lightOrder, expandRoots, isJpegUrl, isMaskIcon, parseWait, sizelessAt, widthOnlyAt, varUseIndex, subtreesReach, sampleScale, lateShadowHosts, drawnWidth, classIndexFor, motionOnly, setMapFn, getMapFn, sheetColorSelectors, colorRuleIndex, withoutHas, colorOnlyInherited, insideBigArtwork, customPropMayColor, sameSheetLoaded, sheetApplies, perSheetIndex, plainRule, plainStyle, mergeClassIndex, mergePseudoIndex, isStylesheetLink, rootClassTargets, colorClassIndex, classAttrTest, classAttrFlips, pseudoBoxIndex, subjectKey, mayHavePseudoBox, changedClasses, classChangeInert, originalTextColor, isBodyText, isInlineBodyLink, isPrintOnly, withoutLooseNot, applyBaseline, applyToElements, originalLook, revertBaseline, cleanLeftovers, warmSheets, readUncovered, withOriginalLook, applyIconRules, classifyIconPixels, recolorIconPixels, keepsSiteFilter, graysOut, isDarkWhenGray, grayCss, sameColor, calmTint, glyphOnShapes, isMulticolorArtwork, isWhiteBoxPixels, isBannerShaped, evenGradientAnchor, shiftLike, shouldDropBgImage, lightTextIn, isLogoSized, withoutTransitions, isTextHighlight, subtleHighlight, liftAccentButton, liftPlainButton, stateBgRules, fillVars, stateBg, stateCss, restSelector, hiderOf, shownBox, cutOffFrom, gradientAt, weakestStop, shadowHost, ancestorsOf, forcesSlotted, fieldSurface, keepsBrightCta, visibleOutline, blendStack, twoToneInk, mapShadowColors, shadowLayerRole, isLineSize, isTextClip, lineGray,
     startObserver, stopObserver, watchBlended, recolor, recolorTest, flushObserver, isObserving, pendingWork, keepCanvasClear, clearCanvasScheme, splitBatch, parkHidden, parkBoxes, runSlice, prioritize, collectFromRecords, isMotionOnly, samePageStyle, kindsOf, samplePage, isRootStyleInert, isSizeVarUpdate, firstSizeVars, varUse, varUseSelectors, isInertSheet, isShowHide, colorMarkMask, defaultSizeRect, isBlackAndWhite, keepsMapLook, isScrimIcon, restoreOwn, sameInk, cutOutWhite, isUnreadable, churnDelay, needsHalo, withShadows, docOrder, MAX_BATCH,
   };

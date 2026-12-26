@@ -685,3 +685,16 @@ test('freezeColors: a transition the site set inline is held back and comes back
   assert.deepStrictEqual(a.props.get('transition-property'), ['all', '']);
   assert.strictEqual(b.props.size, 0);
 });
+
+test('pillUnder: a white label finds the colored pill it lies on, the other half does not (slovenia.info)', () => {
+  const box = (left, extra) => Object.assign({ localName: 'label', childElementCount: 0, textContent: 'I allow', getBoundingClientRect: () => ({ left, right: left + 128, top: 0, bottom: 30, width: 128, height: 30 }) }, extra);
+  const a = box(0);
+  const b = box(128);
+  const pill = box(128, { localName: 'span', textContent: '', bg: 'rgb(215, 0, 11)' });
+  const parent = { children: [a, b, pill] };
+  for (const e of parent.children) e.parentElement = parent;
+  const win = { getComputedStyle: (e) => ({ backgroundColor: e.bg || 'rgba(0, 0, 0, 0)' }) };
+  const white = { r: 255, g: 255, b: 255, a: 1 };
+  assert.strictEqual(A.pillUnder(b, win, white, () => undefined), 'rgb(215, 0, 11)');
+  assert.strictEqual(A.pillUnder(a, win, white, () => undefined), null);
+});
