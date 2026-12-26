@@ -470,6 +470,61 @@
   }
 
   /**
+   * A faded photo that the page's text is written on (a newsletter's sky and beach, 7.36) is paper: it is
+   * darkened with the page, else its text boxes stay light beside dark ones. `over`: pictures on top of it.
+   */
+  const BACKDROP_MIN_AREA = 0.12; // of the page
+  const BACKDROP_MIN_TEXT = 0.12; // of the picture lies under text
+  const BACKDROP_LIGHT_L = 0.78;
+  const BACKDROP_LIGHT_SHARE = 0.85; // of what shows between the text
+  function isPaleBackdrop(data, w, h, box, runs, over = []) {
+    const x0 = Math.max(0, Math.floor(box[0]));
+    const y0 = Math.max(0, Math.floor(box[1]));
+    const x1 = Math.min(w, Math.ceil(box[2]));
+    const y1 = Math.min(h, Math.ceil(box[3]));
+    const area = (x1 - x0) * (y1 - y0);
+    if (x1 <= x0 || y1 <= y0 || area < BACKDROP_MIN_AREA * w * h) return false;
+    const inside = runs.filter((r) => r[0] >= x0 - 2 && r[2] <= x1 + 2 && r[1] >= y0 - 2 && r[3] <= y1 + 2);
+    if (inside.reduce((a, r) => a + (r[2] - r[0]) * (r[3] - r[1]), 0) < BACKDROP_MIN_TEXT * area) return false;
+    const covers = inside.concat(over);
+    let n = 0;
+    let light = 0;
+    for (let i = 0; i < 48; i++) {
+      for (let k = 0; k < 48; k++) {
+        const x = Math.floor(x0 + ((k + 0.5) / 48) * (x1 - x0));
+        const y = Math.floor(y0 + ((i + 0.5) / 48) * (y1 - y0));
+        if (covers.some((r) => x >= r[0] - 1 && x <= r[2] + 1 && y >= r[1] - 1 && y <= r[3] + 1)) continue;
+        const q = (y * w + x) * 4;
+        n++;
+        if (rgbToOklab(data[q], data[q + 1], data[q + 2])[0] >= BACKDROP_LIGHT_L) light++;
+      }
+    }
+    return n >= 50 && light >= BACKDROP_LIGHT_SHARE * n;
+  }
+
+  // Its light colors become nearly gray, so the mapping takes them for paper: a strong pale blue would stay
+  // half light, and the text on it could be neither dark nor light.
+  function muteBackdrop(data, w, h, box, over = []) {
+    const x0 = Math.max(0, Math.floor(box[0]));
+    const y0 = Math.max(0, Math.floor(box[1]));
+    const x1 = Math.min(w, Math.ceil(box[2]));
+    const y1 = Math.min(h, Math.ceil(box[3]));
+    for (let y = y0; y < y1; y++) {
+      const row = over.filter((r) => y >= r[1] - 1 && y <= r[3] + 1);
+      for (let x = x0; x < x1; x++) {
+        if (row.length && row.some((r) => x >= r[0] - 1 && x <= r[2] + 1)) continue;
+        const i = (y * w + x) * 4;
+        const gray = 0.3 * data[i] + 0.6 * data[i + 1] + 0.1 * data[i + 2];
+        const o = rgbToOklab(data[i], data[i + 1], data[i + 2]);
+        // A beige box, already near gray, may go on beyond the picture: left as it is.
+        const k = 0.75 * Math.min(1, Math.max(0, (o[0] - 0.7) / 0.06)) * Math.min(1, Math.max(0, (Math.hypot(o[1], o[2]) - 0.035) / 0.02));
+        if (!k) continue;
+        for (let c = 0; c < 3; c++) data[i + c] += (gray - data[i + c]) * k;
+      }
+    }
+  }
+
+  /**
    * Is this picture a QR code? Three corners hold the finder mark: dark-light-dark-light-dark runs of
    * 1:1:3:1:1 through its middle, both ways. Many phones cannot read an inverted one (7.37).
    */
@@ -1684,7 +1739,7 @@
     return kept;
   }
 
-  const api = { keepWhiteGlyphs, textPieces, unifyText, contrast, joinPanels, isPaper, panelBackground, lightPanels, paintPanel, PAGE_L, INK_L, TONE_MAX_L, darkLab, paperTone, mapColor, imageRects, imageDraws, whiteFills, uncoverPaper, isSoftShadow, blendLayer, trimEdges, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, isQrCode, darkenPixels, rgbToOklab };
+  const api = { keepWhiteGlyphs, textPieces, unifyText, contrast, joinPanels, isPaper, panelBackground, lightPanels, paintPanel, PAGE_L, INK_L, TONE_MAX_L, darkLab, paperTone, mapColor, imageRects, imageDraws, whiteFills, uncoverPaper, isSoftShadow, blendLayer, trimEdges, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, isQrCode, isPaleBackdrop, muteBackdrop, darkenPixels, rgbToOklab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPPdfDark = api;
 })(typeof self !== 'undefined' ? self : this);

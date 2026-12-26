@@ -201,6 +201,8 @@ window.addEventListener('afterprint', () => {
 // Map every pixel outside the page's images to the dark palette (hue kept, lightness inverted).
 const SHADING_MIN_AREA = 0.05; // of the page
 const SHADING_DARK_L = 0.45; // mean OKLab L below this: the panel is already dark
+const BAND_WIDTH = 0.95; // of the page: a dark band from edge to edge (a footer) is kept whatever its height (7.36)
+const BAND_MIN_HEIGHT = 0.02;
 const FILL_DARK_SHARE = 0.85; // a flat fill is kept when this share of it is darker than SHADING_DARK_L
 // A picture's bitmap when it is see-through (a cut-out object, a shadow) or turned, else null.
 const LAYER_MIN = 8; // px: smaller pictures are left alone
@@ -260,12 +262,23 @@ async function darken(page, viewport, ratio, id) {
   const { images, shadings, fills = [], whites = [] } = state.rects.get(n);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  // Text runs (horizontal ones) in canvas pixels, for one ink color per run (7.25-7.27).
+  const textBoxes = [];
+  for (const it of state.rects.get(n).text || []) {
+    if (!it.str || !it.str.trim() || !it.transform) continue;
+    const m = pdfjsLib.Util.transform(t, it.transform);
+    if (Math.abs(m[1]) > 0.1 * Math.abs(m[0]) || m[0] <= 0) continue;
+    const fh = Math.hypot(m[2], m[3]);
+    const x = m[4]; const y = m[5];
+    textBoxes.push([x * ratio, (y - 0.8 * fh) * ratio, (x + it.width * viewport.scale) * ratio, (y + 0.2 * fh) * ratio]);
+  }
   // Photos stay as they are; flat graphics on white (logos, icons, diagrams) are darkened (7.11).
   const skip = [];
   let flat = 0;
   const solid = []; // photos without see-through parts, and dark panels
   const shadows = [];
   const cutouts = [];
+  const backdrops = []; // faded photos under the text: paper (7.36)
   const covered = []; // photos with white shapes drawn over them later
   for (const d of images) {
     const r = toPx(d.box);
@@ -282,7 +295,11 @@ async function darken(page, viewport, ratio, id) {
       // The box of a turned picture holds much of the page around it: look at the picture alone.
       if (layered.turned) look = [flatLook(layered), layered.w, layered.h, [0, 0, layered.w, layered.h]];
     }
-    if (DPPdfDark.isFlatGraphic(...look) && !DPPdfDark.isQrCode(...look)) flat++;
+    const later = () => images.filter((o) => o.order > d.order).map((o) => toPx(o.box));
+    if (!layered && DPPdfDark.isPaleBackdrop(img.data, canvas.width, canvas.height, r, textBoxes, later())) {
+      flat++;
+      backdrops.push({ r, over: later() });
+    } else if (DPPdfDark.isFlatGraphic(...look) && !DPPdfDark.isQrCode(...look)) flat++;
     else {
       skip.push(r);
       if (layered) cutouts.push({ d, r });
@@ -320,11 +337,12 @@ async function darken(page, viewport, ratio, id) {
   let darkFills = 0;
   for (const r of fills.map(toPx)) {
     const area = (r[2] - r[0]) * (r[3] - r[1]);
-    if (area < SHADING_MIN_AREA * pageArea) continue;
+    const band = r[2] - r[0] >= BAND_WIDTH * canvas.width && r[3] - r[1] >= BAND_MIN_HEIGHT * canvas.height;
+    if (area < SHADING_MIN_AREA * pageArea && !band) continue;
     if (skip.some((s) => s[0] <= r[0] && s[1] <= r[1] && s[2] >= r[2] && s[3] >= r[3])) continue;
     if (DPPdfDark.darkShare(img.data, canvas.width, canvas.height, r, SHADING_DARK_L) < FILL_DARK_SHARE) continue;
     const lab = DPPdfDark.meanLab(img.data, canvas.width, canvas.height, r);
-    if (lab) { for (let i = 0; i < 3; i++) tone[i] += lab[i] * area; toneW += area; }
+    if (lab && area >= SHADING_MIN_AREA * pageArea) { for (let i = 0; i < 3; i++) tone[i] += lab[i] * area; toneW += area; }
     skip.push(r);
     solid.push(r);
     darkFills++;
@@ -344,16 +362,8 @@ async function darken(page, viewport, ratio, id) {
   const backs = panels.map((r) => DPPdfDark.panelBackground(img.data, canvas.width, canvas.height, r));
   const twins = DPPdfDark.lightPanels(img.data, canvas.width, canvas.height, panels).filter((t) => backs[t.like]);
   if (deckBack) { backs.push(deckBack); twins.push({ rect: [0, 0, canvas.width, canvas.height], like: backs.length - 1 }); }
-  // Text runs (horizontal ones) in canvas pixels, for one ink color per run (7.25-7.27).
-  const textBoxes = [];
-  for (const it of state.rects.get(n).text || []) {
-    if (!it.str || !it.str.trim() || !it.transform) continue;
-    const m = pdfjsLib.Util.transform(t, it.transform);
-    if (Math.abs(m[1]) > 0.1 * Math.abs(m[0]) || m[0] <= 0) continue;
-    const fh = Math.hypot(m[2], m[3]);
-    const x = m[4]; const y = m[5];
-    textBoxes.push([x * ratio, (y - 0.8 * fh) * ratio, (x + it.width * viewport.scale) * ratio, (y + 0.2 * fh) * ratio]);
-  }
+  for (const b of backdrops) DPPdfDark.muteBackdrop(img.data, canvas.width, canvas.height, b.r, b.over);
+  root.dataset.backdrops = backdrops.length;
   const before = img.data.slice();
   DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip, paper);
   for (const r of solid) DPPdfDark.trimEdges(before, img.data, canvas.width, canvas.height, r, paper);
