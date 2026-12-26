@@ -470,6 +470,48 @@
   }
 
   /**
+   * Is this picture a QR code? Three corners hold the finder mark: dark-light-dark-light-dark runs of
+   * 1:1:3:1:1 through its middle, both ways. Many phones cannot read an inverted one (7.37).
+   */
+  function isQrCode(data, w, h, box) {
+    const x0 = Math.max(0, Math.floor(box[0]));
+    const y0 = Math.max(0, Math.floor(box[1]));
+    const x1 = Math.min(w, Math.ceil(box[2]));
+    const y1 = Math.min(h, Math.ceil(box[3]));
+    if (Math.min(x1 - x0, y1 - y0) < 21 || Math.abs((x1 - x0) / (y1 - y0) - 1) > 0.1) return false;
+    const dark = (x, y) => { const i = (y * w + x) * 4; return data[i] * 0.3 + data[i + 1] * 0.6 + data[i + 2] * 0.1 < 128; };
+    // the code itself, without the white margin
+    let [l, t, r, b] = [x1, y1, x0 - 1, y0 - 1];
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (dark(x, y)) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y; }
+    const size = r - l + 1;
+    if (size < 21 || Math.abs(size - (b - t + 1)) > 0.05 * size + 1) return false;
+    // `at(k)`: is the k-th pixel from the outer edge dark? Gives the size of one module, or 0.
+    const mark = (at) => {
+      const runs = [];
+      let k = 0;
+      for (let want = true; runs.length < 5; want = !want) {
+        const from = k;
+        while (k < size && at(k) === want) k++;
+        if (k === from || k >= size) return 0;
+        runs.push(k - from);
+      }
+      const m = k / 7;
+      const slack = Math.max(1.1, 0.4 * m);
+      return runs.every((n, i) => Math.abs(n - (i === 2 ? 3 : 1) * m) <= slack) ? m : 0;
+    };
+    const corner = (right, low) => {
+      const X = (k) => (right ? r - k : l + k);
+      const Y = (k) => (low ? b - k : t + k);
+      for (let d = Math.floor(size / 60); d <= size / 5; d++) {
+        const m = mark((k) => dark(X(k), Y(d)));
+        if (m && d >= 2 * m && d <= 5 * m && mark((k) => dark(X(d), Y(k)))) return true;
+      }
+      return false;
+    };
+    return [corner(false, false), corner(true, false), corner(false, true), corner(true, true)].filter(Boolean).length === 3;
+  }
+
+  /**
    * Colored shapes and what is drawn on them (7.20, 7.22). Mapping each pixel alone breaks soft
    * edges: the mix of a red slice and a white label is pink, and pink maps to neither of their
    * new colors. So the page is split into fills (flat or smoothly shaded areas); a pixel between
@@ -1533,6 +1575,22 @@
   // near-white shape enclosed by one colored fill that is still that color after darkening keeps
   // its designed pixels, with its anti-aliased edge.
   const GLYPH_MAX = 0.08; // of the longer page side
+  // The color of such a shape: white, or its own pale color (a light blue number on green, 7.35).
+  function letterColor(before, comp) {
+    const white = [255, 255, 255];
+    const bins = new Map();
+    for (const p of comp) {
+      const i = p * 4;
+      if (Math.min(before[i], before[i + 1], before[i + 2]) >= 225) return white;
+      const k = (before[i] << 16) | (before[i + 1] << 8) | before[i + 2];
+      bins.set(k, (bins.get(k) || 0) + 1);
+    }
+    let key = 0;
+    let most = 0;
+    for (const [k, n] of bins) if (n > most) { most = n; key = k; }
+    return most >= 0.3 * comp.length ? [key >> 16, (key >> 8) & 255, key & 255] : white;
+  }
+
   // `runs`: boxes of the page's text runs. The holes of bold colored letters (A, D, R) on white paper
   // look like white drawings on a color too (7.33); there the paper is white all around the run.
   function keepWhiteGlyphs(before, data, w, h, skip = [], runs = []) {
@@ -1587,7 +1645,8 @@
       const C = [0, 0, 0]; let nc = 0;
       for (const i of win) if ((((before[i] >> 4) << 8) | ((before[i + 1] >> 4) << 4) | (before[i + 2] >> 4)) === mk) { for (let c = 0; c < 3; c++) C[c] += before[i + c]; nc++; }
       for (let c = 0; c < 3; c++) C[c] /= nc;
-      const v = [255 - C[0], 255 - C[1], 255 - C[2]];
+      const top1 = letterColor(before, comp);
+      const v = [top1[0] - C[0], top1[1] - C[1], top1[2] - C[2]];
       const vv = v[0] * v[0] + v[1] * v[1] + v[2] * v[2] || 1;
       const along = (i) => { // where the pixel lies between the fill (0) and white (1), or -1 off that line
         const d = [before[i] - C[0], before[i + 1] - C[1], before[i + 2] - C[2]];
@@ -1604,13 +1663,14 @@
         if (Math.abs(data[i] - before[i]) + Math.abs(data[i + 1] - before[i + 1]) + Math.abs(data[i + 2] - before[i + 2]) <= 30) stays++;
       }
       if (same < 0.85 * win.length || fill < 0.4 * win.length || stays < 0.85 * fill) continue;
-      if (Math.max(...C) - Math.min(...C) < 40 || contrast([255, 255, 255], C) < 1.5) continue; // gray or pale: not a colored fill
+      if (Math.max(...C) - Math.min(...C) < 40 || contrast(top1, C) < 1.5) continue; // gray or pale: not a colored fill
       // something of the letter went dark: a core pixel, or an edge pixel darker than the fill now
       const fillSum = C[0] + C[1] + C[2];
+      const pale = Math.min(...top1) < 255; // its own color: lost once it is much darker than it was
       let dark = 0;
       for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
         const i = (y * w + x) * 4;
-        if (along(i) >= 0.15 && data[i] + data[i + 1] + data[i + 2] < Math.min(3 * 160, fillSum - 60)) dark++;
+        if (along(i) >= 0.15 && data[i] + data[i + 1] + data[i + 2] < (pale ? before[i] + before[i + 1] + before[i + 2] - 120 : Math.min(3 * 160, fillSum - 60))) dark++;
       }
       if (dark < 2) continue;
       // restore the shape and its edge (pixels between the fill and white)
@@ -1624,7 +1684,7 @@
     return kept;
   }
 
-  const api = { keepWhiteGlyphs, textPieces, unifyText, contrast, joinPanels, isPaper, panelBackground, lightPanels, paintPanel, PAGE_L, INK_L, TONE_MAX_L, darkLab, paperTone, mapColor, imageRects, imageDraws, whiteFills, uncoverPaper, isSoftShadow, blendLayer, trimEdges, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, darkenPixels, rgbToOklab };
+  const api = { keepWhiteGlyphs, textPieces, unifyText, contrast, joinPanels, isPaper, panelBackground, lightPanels, paintPanel, PAGE_L, INK_L, TONE_MAX_L, darkLab, paperTone, mapColor, imageRects, imageDraws, whiteFills, uncoverPaper, isSoftShadow, blendLayer, trimEdges, shadingRects, fillRects, darkShare, isLightTextPanel, meanL, meanLab, isFlatGraphic, isQrCode, darkenPixels, rgbToOklab };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DPPdfDark = api;
 })(typeof self !== 'undefined' ? self : this);

@@ -302,3 +302,39 @@ test('darkenPixels: the slanted outline of a shape is light along its whole leng
     assert.ok(row.every((c) => Math.min(...c) <= 120), `no light dots at ${y}: ${row.join(' | ')}`);
   }
 });
+
+test('isQrCode: a code with its three corner marks, not a plain pattern (7.37)', () => {
+  const N = 21;
+  const cell = 4;
+  const w = (N + 8) * cell;
+  const draw = (marks) => {
+    const data = new Uint8ClampedArray(w * w * 4).fill(255);
+    const on = (x, y) => {
+      for (const [X, Y] of marks) {
+        const [dx, dy] = [x - X, y - Y];
+        if (dx < -1 || dy < -1 || dx > 7 || dy > 7) continue;
+        const ring = Math.max(Math.abs(dx - 3), Math.abs(dy - 3));
+        return ring === 3 || ring <= 1;
+      }
+      return (x * 7 + y * 5 + x * y) % 3 === 0 || x === 0 || y === 0 || x === N - 1 || y === N - 1;
+    };
+    for (let y = 0; y < N * cell; y++) for (let x = 0; x < N * cell; x++) if (on(Math.floor(x / cell), Math.floor(y / cell))) data.set([0, 0, 0], ((y + 4 * cell) * w + x + 4 * cell) * 4);
+    return D.isQrCode(data, w, w, [0, 0, w, w]);
+  };
+  assert.equal(draw([[0, 0], [14, 0], [0, 14]]), true);
+  assert.equal(draw([]), false);
+  assert.equal(draw([[0, 0]]), false);
+});
+
+test('keepWhiteGlyphs: a pale blue number on a green page keeps its color (7.35)', () => {
+  const w = 300;
+  const h = 300;
+  const data = new Uint8ClampedArray(w * h * 4);
+  const blue = [165, 205, 225];
+  const inNumber = (x, y) => (x >= 100 && x < 108 && y >= 100 && y < 122);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set([...(inNumber(x, y) ? blue : [51, 153, 102]), 255], (y * w + x) * 4);
+  const before = data.slice();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (inNumber(x, y)) data.set([80, 95, 110], (y * w + x) * 4);
+  assert.equal(D.keepWhiteGlyphs(before, data, w, h), 1);
+  assert.deepEqual([...data.slice((110 * w + 104) * 4, (110 * w + 104) * 4 + 3)], blue);
+});

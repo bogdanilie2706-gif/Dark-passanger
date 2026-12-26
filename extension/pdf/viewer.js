@@ -282,7 +282,7 @@ async function darken(page, viewport, ratio, id) {
       // The box of a turned picture holds much of the page around it: look at the picture alone.
       if (layered.turned) look = [flatLook(layered), layered.w, layered.h, [0, 0, layered.w, layered.h]];
     }
-    if (DPPdfDark.isFlatGraphic(...look)) flat++;
+    if (DPPdfDark.isFlatGraphic(...look) && !DPPdfDark.isQrCode(...look)) flat++;
     else {
       skip.push(r);
       if (layered) cutouts.push({ d, r });
