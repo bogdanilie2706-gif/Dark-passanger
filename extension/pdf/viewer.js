@@ -202,12 +202,52 @@ window.addEventListener('afterprint', () => {
 const SHADING_MIN_AREA = 0.05; // of the page
 const SHADING_DARK_L = 0.45; // mean OKLab L below this: the panel is already dark
 const FILL_DARK_SHARE = 0.85; // a flat fill is kept when this share of it is darker than SHADING_DARK_L
+// A picture's bitmap when it is see-through (a cut-out object, a shadow) or turned, else null.
+const LAYER_MIN = 8; // px: smaller pictures are left alone
+function layerOf(page, d) {
+  if (d.layer !== undefined) return d.layer;
+  d.layer = null;
+  try {
+    const store = typeof d.src === 'string' ? (d.src.startsWith('g_') ? page.commonObjs : page.objs) : null;
+    const obj = store ? (store.has(d.src) ? store.get(d.src) : null) : d.src;
+    if (!obj || !(obj.width > 0 && obj.height > 0)) return null;
+    let source = obj.bitmap || null;
+    if (!source) {
+      if (!obj.data || obj.kind !== pdfjsLib.ImageKind.RGBA_32BPP) return null;
+      source = new OffscreenCanvas(obj.width, obj.height);
+      source.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(obj.data), obj.width, obj.height), 0, 0);
+    }
+    const small = new OffscreenCanvas(32, 32).getContext('2d', { willReadFrequently: true });
+    small.drawImage(source, 0, 0, 32, 32);
+    const px = small.getImageData(0, 0, 32, 32).data;
+    let clear = 0;
+    for (let i = 3; i < px.length; i += 4) if (px[i] < 245) clear++;
+    const turned = Math.min(Math.hypot(d.m[1], d.m[2]), Math.hypot(d.m[0], d.m[3])) > 0.01 * Math.hypot(...d.m.slice(0, 4));
+    if (clear >= 5 || turned) d.layer = { source, w: obj.width, h: obj.height, turned };
+  } catch { /* a picture we cannot read stays a plain box */ }
+  return d.layer;
+}
+// Draws such a picture alone, as it lies on the page, onto a canvas whose corner is at (x, y).
+function drawLayer(ctx, d, x, y, viewport, ratio) {
+  const m = pdfjsLib.Util.transform([ratio, 0, 0, ratio, -x, -y], pdfjsLib.Util.transform(viewport.transform, d.m));
+  ctx.setTransform(...pdfjsLib.Util.transform(m, [1 / d.layer.w, 0, 0, -1 / d.layer.h, 0, 1]));
+  ctx.drawImage(d.layer.source, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+// The picture alone on white paper, as RGBA pixels.
+function flatLook(layer) {
+  const ctx = new OffscreenCanvas(layer.w, layer.h).getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, layer.w, layer.h);
+  ctx.drawImage(layer.source, 0, 0);
+  return ctx.getImageData(0, 0, layer.w, layer.h).data;
+}
 async function darken(page, viewport, ratio, id) {
   const n = page.pageNumber;
   if (!state.rects.has(n)) {
     const ops = await page.getOperatorList();
     const text = await page.getTextContent().catch(() => ({ items: [] }));
-    state.rects.set(n, { images: DPPdfDark.imageRects(ops, pdfjsLib.OPS), shadings: DPPdfDark.shadingRects(ops, pdfjsLib.OPS), fills: DPPdfDark.fillRects(ops, pdfjsLib.OPS), text: text.items });
+    state.rects.set(n, { images: DPPdfDark.imageDraws(ops, pdfjsLib.OPS), shadings: DPPdfDark.shadingRects(ops, pdfjsLib.OPS), fills: DPPdfDark.fillRects(ops, pdfjsLib.OPS), whites: DPPdfDark.whiteFills(ops, pdfjsLib.OPS), text: text.items });
   }
   if (id !== state.renderId) return false; // a newer render took over the canvas
   const t = viewport.transform;
@@ -217,15 +257,41 @@ async function darken(page, viewport, ratio, id) {
     const [x1, y1] = pt(r[2], r[3]);
     return [Math.min(x0, x1) * ratio, Math.min(y0, y1) * ratio, Math.max(x0, x1) * ratio, Math.max(y0, y1) * ratio];
   };
-  const { images, shadings, fills = [] } = state.rects.get(n);
+  const { images, shadings, fills = [], whites = [] } = state.rects.get(n);
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
   // Photos stay as they are; flat graphics on white (logos, icons, diagrams) are darkened (7.11).
   const skip = [];
   let flat = 0;
-  for (const r of images.map(toPx)) {
-    if (DPPdfDark.isFlatGraphic(img.data, canvas.width, canvas.height, r)) flat++;
-    else skip.push(r);
+  const solid = []; // photos without see-through parts, and dark panels
+  const shadows = [];
+  const cutouts = [];
+  const covered = []; // photos with white shapes drawn over them later
+  for (const d of images) {
+    const r = toPx(d.box);
+    const at = [Math.max(0, Math.floor(r[0])), Math.max(0, Math.floor(r[1]))];
+    at.push(Math.min(canvas.width, Math.ceil(r[2])) - at[0], Math.min(canvas.height, Math.ceil(r[3])) - at[1]);
+    const layered = at[2] >= LAYER_MIN && at[3] >= LAYER_MIN && layerOf(page, d);
+    let look = [img.data, canvas.width, canvas.height, r]; // where to see whether it is a flat graphic
+    if (layered) {
+      const lctx = new OffscreenCanvas(at[2], at[3]).getContext('2d', { willReadFrequently: true });
+      drawLayer(lctx, d, at[0], at[1], viewport, ratio);
+      const layer = lctx.getImageData(0, 0, at[2], at[3]).data;
+      // A shadow is part of the page under it: the page is darkened, then shaded again (7.34).
+      if (DPPdfDark.isSoftShadow(layer, at[2], at[3])) { shadows.push({ layer, at }); continue; }
+      // The box of a turned picture holds much of the page around it: look at the picture alone.
+      if (layered.turned) look = [flatLook(layered), layered.w, layered.h, [0, 0, layered.w, layered.h]];
+    }
+    if (DPPdfDark.isFlatGraphic(...look)) flat++;
+    else {
+      skip.push(r);
+      if (layered) cutouts.push({ d, r });
+      else {
+        solid.push(r);
+        const over = whites.filter((f) => f.order > d.order).map((f) => toPx(f.box)).filter((c) => c[0] < r[2] && c[2] > r[0] && c[1] < r[3] && c[3] > r[1]);
+        if (over.length) covered.push({ r, over });
+      }
+    }
   }
   const photos = skip.slice();
   root.dataset.flatImages = flat;
@@ -244,6 +310,7 @@ async function darken(page, viewport, ratio, id) {
     const lab = DPPdfDark.meanLab(img.data, canvas.width, canvas.height, r);
     if (lab) { for (let i = 0; i < 3; i++) tone[i] += lab[i] * area; toneW += area; }
     skip.push(r);
+    solid.push(r);
     panels.push(r);
     darkShadings++;
   }
@@ -259,6 +326,7 @@ async function darken(page, viewport, ratio, id) {
     const lab = DPPdfDark.meanLab(img.data, canvas.width, canvas.height, r);
     if (lab) { for (let i = 0; i < 3; i++) tone[i] += lab[i] * area; toneW += area; }
     skip.push(r);
+    solid.push(r);
     darkFills++;
   }
   root.dataset.darkFills = darkFills;
@@ -288,12 +356,29 @@ async function darken(page, viewport, ratio, id) {
   }
   const before = img.data.slice();
   DPPdfDark.darkenPixels(img.data, canvas.width, canvas.height, skip, paper);
+  for (const r of solid) DPPdfDark.trimEdges(before, img.data, canvas.width, canvas.height, r, paper);
+  for (const c of covered) DPPdfDark.uncoverPaper(before, img.data, canvas.width, canvas.height, c.r, c.over, paper);
+  for (const s of shadows) DPPdfDark.blendLayer(before, img.data, canvas.width, canvas.height, s.layer, s.at, skip, paper, true);
+  // Around and inside cut-out pictures the page shows: dark, not the white they were drawn on (7.33).
+  if (cutouts.length) {
+    const lctx = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d', { willReadFrequently: true });
+    for (const c of cutouts) drawLayer(lctx, c.d, 0, 0, viewport, ratio);
+    const x0 = Math.max(0, Math.floor(Math.min(...cutouts.map((c) => c.r[0]))));
+    const y0 = Math.max(0, Math.floor(Math.min(...cutouts.map((c) => c.r[1]))));
+    const x1 = Math.min(canvas.width, Math.ceil(Math.max(...cutouts.map((c) => c.r[2]))));
+    const y1 = Math.min(canvas.height, Math.ceil(Math.max(...cutouts.map((c) => c.r[3]))));
+    const layer = lctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    // Outside the cut-outs' own boxes nothing is touched: keep = the solid photos there.
+    DPPdfDark.blendLayer(before, img.data, canvas.width, canvas.height, layer, [x0, y0, x1 - x0, y1 - y0], solid, paper, false, cutouts.map((c) => c.r));
+  }
+  root.dataset.cutouts = cutouts.length;
+  root.dataset.shadows = shadows.length;
   for (const t of twins) {
     DPPdfDark.paintPanel(before, img.data, canvas.width, t.rect, backs[t.like], skip);
     if (!deckBack) DPPdfDark.joinPanels(img.data, canvas.width, canvas.height, t.rect);
   }
   root.dataset.twinPanels = twins.length;
-  root.dataset.whiteGlyphs = DPPdfDark.keepWhiteGlyphs(before, img.data, canvas.width, canvas.height, photos);
+  root.dataset.whiteGlyphs = DPPdfDark.keepWhiteGlyphs(before, img.data, canvas.width, canvas.height, photos, textBoxes);
   root.dataset.unifiedText = textBoxes.length ? DPPdfDark.unifyText(before, img.data, canvas.width, canvas.height, textBoxes, photos, paper) : 0;
   ctx.putImageData(img, 0, 0);
   root.dataset.images = skip.length;
