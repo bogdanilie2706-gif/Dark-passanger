@@ -324,6 +324,42 @@
       "type": "page",
       "url": "https://www.smithsonianmag.com/",
       "approved": "2026-12-24"
+    },
+    {
+      "id": "pdf-emotions-deck-p8",
+      "type": "pdf",
+      "page": 8,
+      "approved": "2026-12-25"
+    },
+    {
+      "id": "pdf-crs-report-p2",
+      "type": "pdf",
+      "page": 2,
+      "approved": "2026-12-25"
+    },
+    {
+      "id": "pdf-artemis-sheet-p1",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-25"
+    },
+    {
+      "id": "pdf-imap-sheet-p1",
+      "type": "pdf",
+      "page": 1,
+      "approved": "2026-12-25"
+    },
+    {
+      "id": "www.lmu.de_en",
+      "type": "page",
+      "url": "https://www.lmu.de/en/",
+      "approved": "2026-12-25"
+    },
+    {
+      "id": "www.rijksmuseum.nl_en",
+      "type": "page",
+      "url": "https://www.rijksmuseum.nl/en",
+      "approved": "2026-12-25"
     }
   ]
 }

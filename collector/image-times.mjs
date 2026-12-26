@@ -1,5 +1,5 @@
 // When are the pictures on a page loaded, with the extension off and on?
-// node image-times.mjs <url>... [--runs 3] [--ext dir]
+// node image-times.mjs <url>... [--runs 3] [--ext dir] [--vs dir]   (--vs: a second copy of the extension, measured as "vs")
 // Opens the page and scrolls six screens down like a reader. For pictures bigger than 80 px, medians in ms:
 // request-after-view (request start minus coming into view; negative = asked for earlier), network time, shown-late (file here
 // and in view, but the page was too busy to show it), EMPTY (in view until decoded and drawn), and the frames over 100 ms.
@@ -13,6 +13,8 @@ const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i < 0 ? fallback : args.splice(i, 2)[1]; };
 const runs = Number(opt('runs', 3));
 const ext = path.resolve(opt('ext', '../extension'));
+const vs = opt('vs', null);
+const MODES = vs ? ['off', 'on', 'vs'] : ['off', 'on'];
 const median = (a) => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)];
 
 // Before the page: per frame, when each picture first is in view, loaded and drawn; also the frames that took long.
@@ -51,12 +53,12 @@ const READ = async () => {
 };
 
 for (const url of args) {
-  const got = { off: [], on: [] };
+  const got = Object.fromEntries(MODES.map((m) => [m, []]));
   for (let n = 0; n < runs; n++) {
-    for (const mode of n % 2 ? ['on', 'off'] : ['off', 'on']) {
+    for (const mode of MODES.map((_, i) => MODES[(i + n) % MODES.length])) { // another one first in each round
       const browser = await puppeteer.launch({ timeout: 120000, browser: 'firefox', executablePath: findFirefox(), headless: true, protocolTimeout: 90000, extraPrefsFirefox: { 'layout.css.prefers-color-scheme.content-override': FIREFOX_SCHEME_PREF.light } });
       try {
-        if (mode === 'on') await browser.installExtension(ext);
+        if (mode !== 'off') await browser.installExtension(mode === 'vs' ? path.resolve(vs) : ext);
         const page = await browser.newPage();
         await page.setViewport({ width: 1280, height: 800 });
         await page.evaluateOnNewDocument(WATCH);
@@ -74,7 +76,7 @@ for (const url of args) {
   const p90 = (l) => l.slice().sort((x, y) => x - y)[Math.floor(l.length * 0.9)] || 0;
   const n = (v) => String(Math.round(v || 0)).padStart(6);
   console.log('                 pics  request-after-view  network  shown-late  EMPTY median   p90 | frames>100ms: count  sum  worst');
-  for (const mode of ['off', 'on']) for (const early of [true, false]) {
+  for (const mode of MODES) for (const early of [true, false]) {
     const g = got[mode];
     if (!g.length) continue;
     const rows = g.flatMap((r) => r.rows).filter((r) => r.early === early);
